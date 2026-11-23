@@ -23,14 +23,15 @@ import { fetchRoomSummary, type RoomLookup } from '../lib/rooms.ts'
 import { Link } from '../lib/router.tsx'
 import { useCompact } from '../lib/useMediaQuery.ts'
 import { useRoom } from '../lib/useRoom.ts'
-import { memberName, withBotNames } from '../lib/memberName.ts'
+import { withBotNames } from '../lib/memberName.ts'
 import { useParams } from '../lib/useRouter.ts'
 import { clippedFill, displayType, monoType, SLANT, slantClip } from '../styles/esports.ts'
 import { color, fontSize, space } from '../styles/tokens.ts'
 import { RoomWatch } from '../achievements/RoomWatch.tsx'
 
-// e7-t11: its own chunk, with its strings
-const Reactions = lazy(() => import('../components/Reactions.tsx'))
+// e7-t11's reactions, grown into emotes, phrases and player cards (2026-11-23): one chunk of its own,
+// with its strings, over every screen of the room
+const SocialLayer = lazy(() => import('../components/social/SocialLayer.tsx'))
 
 // Only a room that has not started shows it: a game's first screen does not wait for the seats and
 // the options form (every new game's lobby strings come out of the same 150 kB)
@@ -133,6 +134,8 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
   const { session, retry } = room
   // Here, not in the panel: what someone was writing outlives a connection problem and the retry
   const [chatDraft] = useState(() => new ChatDraft())
+  // The room bar's place for the emote button (the app shell's buttons; SocialLayer fills it)
+  const [emoteSlot, setEmoteSlot] = useState<HTMLElement | null>(null)
   const compact = useCompact()
   // The room waits for its game's room strings (results, errors, the options form) the first time;
   // a host's later pick of another game shows the room as it is while the new one's arrive
@@ -243,19 +246,18 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
         gameId={view.room.gameId}
         status={view.room.status}
         edition={view.room.options.edition === 'full' ? 'full' : 'simple'}
-        extra={
-          <Suspense>
-            <Reactions
-              reactions={room.reactions}
-              onReact={room.react}
-              nameOf={(member) => {
-                const one = view.members[member]
-                return one ? memberName(one, view.room.gameId) : ''
-              }}
-            />
-          </Suspense>
-        }
+        emoteSlot={setEmoteSlot}
       />
+      <Suspense>
+        <SocialLayer
+          view={view}
+          you={you}
+          reactions={room.reactions}
+          onReact={room.react}
+          onSendProfile={room.sendProfile}
+          slot={view.room.gameId === 'kart' ? null : emoteSlot}
+        />
+      </Suspense>
       {view.room.status === 'waiting' ? (
         <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
           <WaitingRoom
@@ -320,9 +322,11 @@ function RoomHeading({
   members,
   gameId,
   edition,
-  extra,
   status,
+  emoteSlot,
 }: {
+  /** 2026-11-23 (app shell): the place in the bar the emote button goes to (SocialLayer) */
+  emoteSlot?(element: HTMLElement | null): void
   /** 2026-11-23 (app shell): the way out, at the start of the bar as a game's exit button */
   back?: ReactNode
   title: string
@@ -330,8 +334,6 @@ function RoomHeading({
   gameId?: string
   /** Which rules "how to play" opens, for a game with two editions */
   edition?: RulesEdition
-  /** Beside "how to play": the reactions (e7-t11), so that they take no row of their own */
-  extra?: ReactNode
   /** Once in the room: waiting, live or final, on a ticker beside the title (2026-11-23) */
   status?: RoomStatus
 }) {
@@ -349,7 +351,7 @@ function RoomHeading({
       <MemberCount>{t('room.memberCount', { count: members })}</MemberCount>
       {gameId !== undefined && (
         <HeadingAction>
-          {extra}
+          {emoteSlot && <EmoteSlot ref={emoteSlot} data-emote-slot="" />}
           {/* 2026-11-23 (QA sweep): not while Promotion is played, whose board has its own full
               screen (the board and the roll, #29): two buttons called "Full screen" that do
               different things */}
@@ -554,6 +556,10 @@ const StatusTag = styled.p<{ $live: boolean }>`
       animation: none;
     }
   }
+`
+
+const EmoteSlot = styled.span`
+  display: contents;
 `
 
 const HeadingAction = styled.div`
