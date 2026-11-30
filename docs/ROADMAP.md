@@ -265,7 +265,7 @@ worktree 開分支、只讀需要的段落、lint+typecheck+test+build 只看最
 | [ ] Q3 | **修 Q1 量到的其他長幀**（照投報率，一個來源一個 PR）：比賽中才載入的 chunk、每幀建物件造成的 GC、HUD 每幀重畫 React、陰影／後處理的尖峰。**第一輪 2026-11-30**（`KART-PERF.md` §16）：電腦車進 rAF、HUD 自己訂閱（RaceView 重畫 9 → 2 次/秒）、煞車痕只送變的段；CPU 4× 單機低畫質 p95 83–100 → 67 ms。下一輪：three.js 畫圖的 CPU 端 | Q1 |
 | [ ] Q4 | **多人延遲**：量按鍵到畫面反應、別人的車插值的延遲與抖動（`KART-NETCODE.md`），修跳車與拉回 | Q1 |
 | [ ] Q5 | **桌遊與大廳的反應速度**：量點擊到畫面更新（INP）、動畫掉幀；修最慢的幾款 | — |
-| [ ] Q6 | **收尾，把做到一半的合進來**（各自先和 main 同步、過 CI）：#180 房間固定畫面（`feat/app-shell-no-scroll`）→ 表情鈕搬進面板（#181 留下的）→ 賽道編輯器介面（`feat/kart-editor-ux`，2026-11-30 存成 WIP）→ 第二季（`feat/kart-season-2`，WIP）。後兩個若會拖慢畫面就先擱著 | Q2 |
+| [ ] Q6 | **收尾，把做到一半的合進來**（各自先和 main 同步、過 CI）：#180 房間固定畫面（`feat/app-shell-no-scroll`）→ 表情鈕搬進面板（#181 留下的）→ 賽道編輯器介面（`feat/kart-editor-ux`，#185 收尾合併 2026-11-30：重活只在按下或編輯停下後做，`ARCHITECTURE.md` §4.100）→ 第二季（`feat/kart-season-2`，WIP）。後兩個若會拖慢畫面就先擱著 | Q2 |
 
 ---
 
