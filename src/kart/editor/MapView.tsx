@@ -13,8 +13,12 @@ interface MapViewProps {
   readonly built: Built
   readonly selected: number
   readonly faulty: ReadonlySet<number>
+  /** 2026-11-23: the other pieces picked with it (multi-select) */
+  readonly chosen?: ReadonlySet<number>
+  /** 2026-11-23: where the expert check found trouble (botCheck.ts), numbered from 1 */
+  readonly marks?: readonly { readonly x: number; readonly z: number; readonly label: string }[]
   readonly label: string
-  onSelect(piece: number): void
+  onSelect(piece: number, event: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }): void
 }
 
 /** Room round the road, metres */
@@ -26,6 +30,8 @@ export const MapView = memo(function MapView({
   built,
   selected,
   faulty,
+  chosen,
+  marks = [],
   label,
   onSelect,
 }: MapViewProps) {
@@ -95,19 +101,20 @@ export const MapView = memo(function MapView({
           fill={
             faulty.has(piece)
               ? kartEditor.problem
-              : piece === selected
+              : piece === selected || chosen?.has(piece)
                 ? kartEditor.selected
                 : kartEditor.road
           }
+          fillOpacity={piece !== selected && chosen?.has(piece) && !faulty.has(piece) ? 0.6 : 1}
           stroke={
             faulty.has(piece)
               ? kartEditor.problem
-              : piece === selected
+              : piece === selected || chosen?.has(piece)
                 ? kartEditor.selected
                 : kartEditor.road
           }
           strokeWidth={0.6}
-          onClick={() => onSelect(piece)}
+          onClick={(event) => onSelect(piece, event)}
           data-piece={piece}
         />
       ))}
@@ -214,6 +221,30 @@ export const MapView = memo(function MapView({
         d={`M0 ${-24 * scale}L${-6 * scale} ${-12 * scale}L${6 * scale} ${-12 * scale}Z`}
         fill={kartEditor.arrow}
       />
+      {/* 2026-11-23: the expert check's trouble spots */}
+      {marks.map((mark, index) => (
+        <g key={`mark-${index}`} data-testid="kart-editor-bot-mark" aria-label={mark.label} role="img">
+          <circle
+            cx={mark.x}
+            cy={mark.z}
+            r={9 * scale}
+            fill={kartEditor.mark}
+            stroke={kartEditor.finish}
+            strokeWidth={1.5 * scale}
+          />
+          <text
+            x={mark.x}
+            y={mark.z}
+            fill={kartEditor.finish}
+            fontSize={11 * scale}
+            fontWeight={700}
+            textAnchor="middle"
+            dominantBaseline="central"
+          >
+            {index + 1}
+          </text>
+        </g>
+      ))}
       {/* Where the last piece ends: on the start line when the loop is closed */}
       <circle
         cx={end.x}
