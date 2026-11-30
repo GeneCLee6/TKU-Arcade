@@ -1,4 +1,4 @@
-import { createElement, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { createElement, lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import styled, { keyframes } from 'styled-components'
 import type { RoomStatus } from '../../shared/protocol.ts'
 import { isRoomId } from '../../shared/room-id.ts'
@@ -143,6 +143,64 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
   const [detailsShown, setDetailsShown] = useState(false)
   if (details !== undefined && !detailsShown) setDetailsShown(true)
 
+  // 2026-11-30 (ROADMAP Q5, docs/BOARD-PERF.md §3.2): the room's parts and the game's screen are kept
+  // from one render to the next while what they show is the same, so that what the game does not
+  // show (an emote floating up, a profile, the social layer's state) re-renders only its own part,
+  // not the whole board. Before every early return: they are hooks
+  const joined = session.phase === 'joined' ? session : null
+  const joinedView = joined?.view ?? null
+  const joinedYou = joined?.you ?? ''
+  const chatLocked = joinedView?.game?.chatLocked ?? false
+  const {
+    timers,
+    sit,
+    cover,
+    kick,
+    transfer,
+    dissolve,
+    reopen,
+    rematch,
+    act,
+    realtime,
+    setLook,
+    actFor,
+    leave,
+    chat,
+    sendChat,
+  } = room
+  const parts = useMemo<RoomParts | null>(
+    () =>
+      joinedView === null
+        ? null
+        : {
+            // Computer members by the names people read (the screens show `member.name` as it is)
+            view: withBotNames(joinedView),
+            you: joinedYou,
+            timers,
+            onSit: sit,
+            onCover: cover,
+            onKick: kick,
+            onTransfer: transfer,
+            onDissolve: dissolve,
+            onReopen: reopen,
+            onRematch: rematch,
+            act,
+            realtime,
+            onSetLook: setLook,
+            actFor,
+            onLeave: leave,
+            chat: { messages: chat, locked: chatLocked, onSend: sendChat, draftStore: chatDraft },
+          },
+    [joinedView, joinedYou, timers, sit, cover, kick, transfer, dissolve, reopen, rematch, act, realtime,
+      setLook, actFor, leave, chat, chatLocked, sendChat, chatDraft],
+  )
+  const Screen = joinedView ? gameScreen(joinedView.room.gameId, joinedView.game?.view) : null
+  const joinedGame = joinedView?.game ?? null
+  const screen = useMemo(
+    () => (Screen && parts && joinedGame ? createElement(Screen, { room: parts, game: joinedGame }) : null),
+    [Screen, parts, joinedGame],
+  )
+
   if (session.phase === 'ended') {
     switch (session.end) {
       case 'notFound':
@@ -206,31 +264,7 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
 
   // From here on the room itself says: the summary was read before this person joined
   const { view, you } = session
-  const parts: RoomParts = {
-    // Computer members by the names people read (the screens show `member.name` as it is)
-    view: withBotNames(view),
-    you,
-    timers: room.timers,
-    onSit: room.sit,
-    onCover: room.cover,
-    onKick: room.kick,
-    onTransfer: room.transfer,
-    onDissolve: room.dissolve,
-    onReopen: room.reopen,
-    onRematch: room.rematch,
-    act: room.act,
-    realtime: room.realtime,
-    onSetLook: room.setLook,
-    actFor: room.actFor,
-    onLeave: room.leave,
-    chat: {
-      messages: room.chat,
-      locked: view.game?.chatLocked ?? false,
-      onSend: room.sendChat,
-      draftStore: chatDraft,
-    },
-  }
-  const Screen = gameScreen(view.room.gameId, view.game?.view)
+  if (parts === null) return null
   // 2026-11-22: the race room's waiting room covers the screen, its chat behind a button of its own
   const kartLobby = view.room.status === 'waiting' && view.room.gameId === 'kart'
   return (
@@ -305,7 +339,7 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
             </GameLayout>
           }
         >
-          {createElement(Screen, { room: parts, game: view.game })}
+          {screen}
         </Suspense>
       ) : (
         <GameLayout room={parts} />

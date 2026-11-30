@@ -385,7 +385,7 @@ describe('sound', () => {
 
 describe('zoom', () => {
   const svgWidth = (container: HTMLElement) =>
-    (container.querySelector('svg[role="group"]') as SVGElement).style.width
+    (container.querySelector('[data-board-frame]') as HTMLElement).style.width
 
   it('goes up and back with the buttons, within its limits', () => {
     const { container } = render(screenOf(parts(), projection(state())))
