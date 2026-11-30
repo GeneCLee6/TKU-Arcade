@@ -15,13 +15,12 @@ import type { RoomRealtime } from '../../lib/useRoom.ts'
 import { createServerClock } from '../watch/serverClock.ts'
 import { createBotRace, type BotRace, type BotSeat } from './botRace.ts'
 import { isDifficulty } from './skill.ts'
+import { BOT_STEPS_PER_FRAME, runEachFrame } from './eachFrame.ts'
 
-/** How often the bots are run up to the room's clock, ms: they step at 60 Hz on their own count */
-const RUN_EVERY_MS = 16
 /** A hidden tab's timers slow to once a second or worse: the bots catch up rather than lag */
 const MAX_BEHIND_MS = 2_000
 /** Steps a run at most while the page shows (botRace.ts `maxStepsPerRun`): 133 ms of race */
-const MAX_STEPS_PER_RUN = 8
+const MAX_STEPS_PER_RUN = BOT_STEPS_PER_FRAME
 
 /** One computer seat as the room shows it: RoomMember.bot, its seat and its look */
 export interface RoomBot {
@@ -64,7 +63,9 @@ export function startRoomBots(options: RoomBotsOptions): () => void {
   // Only from the grid: a page that comes in later (a reload) cannot pick up where the last one was,
   // and the room has already dropped those karts out (their host's socket closed)
   const fromGrid = options.view().phase === 'loading'
-  const timer = window.setInterval(() => {
+  // 2026-11-30 (docs/KART-PERF.md §16): once a frame, not on a timer between two frames; on a timer
+  // in a hidden tab
+  const stopRunning = runEachFrame(() => {
     const view = options.view()
     if (view.phase === 'finished' || !fromGrid) return
     if (!race) {
@@ -96,9 +97,9 @@ export function startRoomBots(options: RoomBotsOptions): () => void {
       })
     }
     race.advance(clock.now())
-  }, RUN_EVERY_MS)
+  })
   return () => {
-    window.clearInterval(timer)
+    stopRunning()
     race?.stop()
     clock.stop()
   }

@@ -34,6 +34,7 @@ import { loadBody, loadDriver, loadOutfit } from '../bodies.ts'
 import { formatTime } from '../../../shared/kart/timeTrial.ts'
 import { podiumSeats, type PodiumEntry } from '../ceremony/podium.ts'
 import { trackAchievement } from '../../achievements/track.ts'
+import { BOT_STEPS_PER_FRAME, runEachFrame } from './eachFrame.ts'
 
 // 2026-11-20 (docs/KART-NETCODE.md §11.4): the race again, as in a room
 const ReplayView = lazy(() => import('../watch/ReplayView.tsx'))
@@ -42,8 +43,6 @@ const PodiumCeremony = lazy(() => import('../ceremony/PodiumCeremony.tsx'))
 
 registerMessages(KART_MESSAGES)
 
-/** How often the bots are run up to the clock, ms: they step at 60 Hz on their own count */
-const RUN_EVERY_MS = 16
 
 /**
  * A race of a Grand Prix (src/kart/cup/, docs/ARCHITECTURE.md §4.24): the cup's own opponents and
@@ -133,11 +132,14 @@ function BotRound({
       players: [game.playerSeat],
       seed: game.seed,
       now: raceEpochNow(),
+      maxStepsPerRun: BOT_STEPS_PER_FRAME,
+      busy: () => !document.hidden,
     })
     show()
-    const timer = window.setInterval(() => race.advance(raceEpochNow()), RUN_EVERY_MS)
+    // 2026-11-30 (docs/KART-PERF.md §16): once a frame, not on a timer between two frames
+    const stopRunning = runEachFrame(() => race.advance(raceEpochNow()))
     return () => {
-      window.clearInterval(timer)
+      stopRunning()
       stopWatching()
       race.stop()
     }
