@@ -71,8 +71,10 @@ export interface JankLog {
   }[]
   /** The loop's start (performance.now()) */
   readonly started: number
-  /** HUD changes handed to the page (each one a React render of the race screen) */
+  /** HUD changes handed to the page (until 2026-11-30 each one a React render of the race screen) */
   hud: number
+  /** 2026-11-30 (docs/KART-PERF.md §16): the race screen's (RaceView's) own React renders */
+  renders: number
   /** The race's moment as of the last frame */
   phase: JankPhase
   race: number
@@ -91,6 +93,7 @@ interface Pending {
 }
 
 let pending: Pending | null = null
+let measured: JankLog | null = null
 
 declare global {
   interface Window {
@@ -101,6 +104,11 @@ declare global {
 /** Whether a race is being measured now (to skip building a mark's label otherwise) */
 export function jankActive(): boolean {
   return pending !== null
+}
+
+/** The race screen drew (React); while measuring only */
+export function jankRender(): void {
+  if (measured) measured.renders++
 }
 
 /** Something happened that may cost a frame (a model built, a script loaded); while measuring only */
@@ -153,9 +161,11 @@ export function startJank(): JankRecorder | null {
     samples: [],
     started: performance.now(),
     hud: 0,
+    renders: 0,
     phase: 'free',
     race: 0,
   }
+  measured = log
   const observers: PerformanceObserver[] = []
   const observe = (type: string, seen: (entry: PerformanceEntry) => void) => {
     try {
@@ -244,6 +254,7 @@ export function startJank(): JankRecorder | null {
     stop() {
       for (const observer of observers) observer.disconnect()
       if (pending === state) pending = null
+      if (measured === log) measured = null
     },
   }
 }

@@ -370,6 +370,12 @@ export function createKartEffects(
   world.add(skids)
   let nextSkid = 0
   let skidsShowing = false
+  // 2026-11-30 (docs/KART-PERF.md §16): the pieces by the order they were laid. Every piece before
+  // `skidsFaded` is drawn faded out (or laid over); after it, the ones still fading come first and
+  // the fresh ones, held at their full darkness, after them. Only the fading ones are written and
+  // sent to the GPU each frame, not the whole ring (6 000 pieces, 384 kB a kart, every frame)
+  let skidsLaid = 0
+  let skidsFaded = 0
 
   // ── The boost flames: a shaded jet riding on each thruster ──
   const flameUniforms = {
@@ -583,22 +589,51 @@ export function createKartEffects(
     )
     skidBorn[nextSkid] = clock
     skidDark[nextSkid] = dark
+    // Its opacity as laid (the fading below leaves the fresh pieces alone)
+    writeSkidAlpha(nextSkid, skidShare(nextSkid))
+    skidPositionAttribute.addUpdateRange(nextSkid * 12, 12)
+    skidColourAttribute.addUpdateRange(nextSkid * 16, 16)
     nextSkid = (nextSkid + 1) % SKIDS
+    skidsLaid++
     skidPositionAttribute.needsUpdate = true
+    skidColourAttribute.needsUpdate = true
   }
 
-  /** Each skid piece's opacity by its age; says whether any piece still shows */
-  const fadeSkids = () => {
-    let showing = false
-    for (let piece = 0; piece < SKIDS; piece++) {
-      const share = Math.max(0, 1 - (clock - skidBorn[piece]!) / SKID_FADE)
-      if (share > 0) showing = true
-      // Holds dark for most of its life, then fades
-      const alpha = Math.min(1, share * 2.5) * SKID_OPACITY * skidDark[piece]!
-      for (let corner = 0; corner < 4; corner++) skidColours[(piece * 4 + corner) * 4 + 3] = alpha
-    }
+  /** How much of a skid piece's life is left, 1 (just laid) to 0 */
+  const skidShare = (piece: number) => Math.max(0, 1 - (clock - skidBorn[piece]!) / SKID_FADE)
+  /** Holds dark for most of its life (a share of 0.4 and more), then fades */
+  const writeSkidAlpha = (piece: number, share: number) => {
+    const alpha = Math.min(1, share * 2.5) * SKID_OPACITY * skidDark[piece]!
+    for (let corner = 0; corner < 4; corner++) skidColours[(piece * 4 + corner) * 4 + 3] = alpha
+  }
+  /** The pieces from `from` (by laying order), `count` of them, sent to the GPU: one or two runs */
+  const sendSkidColours = (from: number, count: number) => {
+    if (count <= 0) return
+    const first = from % SKIDS
+    const head = Math.min(count, SKIDS - first)
+    skidColourAttribute.addUpdateRange(first * 16, head * 16)
+    if (count > head) skidColourAttribute.addUpdateRange(0, (count - head) * 16)
     skidColourAttribute.needsUpdate = true
-    return showing
+  }
+
+  /**
+   * Each fading skid piece's opacity by its age; says whether any piece still shows. The pieces
+   * were laid oldest first, so the faded ones, the fading ones and the held ones each come in a run
+   */
+  const fadeSkids = () => {
+    skidsFaded = Math.max(skidsFaded, skidsLaid - SKIDS)
+    const from = skidsFaded
+    let serial = from
+    for (; serial < skidsLaid; serial++) {
+      const piece = serial % SKIDS
+      const share = skidShare(piece)
+      // Held at its full darkness, as laid, and so is every newer one
+      if (share * 2.5 >= 1) break
+      writeSkidAlpha(piece, share)
+      if (share === 0 && serial === skidsFaded) skidsFaded = serial + 1
+    }
+    sendSkidColours(from, serial - from)
+    return skidsFaded < skidsLaid
   }
 
   /** Each trail piece's brightness by its age; says whether any piece still shows */

@@ -394,7 +394,7 @@ async function measureJank(screenName, track, quality) {
       const one = window.__kartSpike.jank
       let work = 0
       for (let i = 0; i < Math.min(one.count, one.works.length); i++) work += one.works[i]
-      return { hud: one.hud, work, count: one.count }
+      return { hud: one.hud, renders: one.renders ?? 0, work, count: one.count }
     })
     return { ...log, script: await script(), wall: Date.now() }
   }
@@ -405,6 +405,8 @@ async function measureJank(screenName, track, quality) {
   const raceSeconds = (end.wall - go.wall) / 1000
   const outsideFrames = {
     hudPerSecond: Math.round((end.hud - go.hud) / raceSeconds),
+    // 2026-11-30 (docs/KART-PERF.md §16): the race screen's own React renders
+    rendersPerSecond: Math.round(((end.renders - go.renders) / raceSeconds) * 10) / 10,
     scriptMsPerSecond: Math.round((end.script - go.script) / raceSeconds),
     frameJsMsPerSecond: Math.round((end.work - go.work) / raceSeconds),
   }
@@ -478,7 +480,7 @@ async function measureJank(screenName, track, quality) {
   const line = (name, one) =>
     `  ${name.padEnd(10)} n ${String(one.frames).padStart(5)}  p50 ${one.p50}  p95 ${one.p95}  p99 ${one.p99}  max ${one.max}  >33 ${one.over33}  >50 ${one.over50}`
   console.log(`${label}  (${row.wallSeconds}s)  load: longest ${row.load.longest} ms, ${row.load.over50} over 50`)
-  console.log(`  from GO: ${outsideFrames.hudPerSecond} HUD renders/s, JS ${outsideFrames.scriptMsPerSecond} ms/s all told, ${outsideFrames.frameJsMsPerSecond} ms/s in the frames`)
+  console.log(`  from GO: ${outsideFrames.hudPerSecond} HUD changes/s, ${outsideFrames.rendersPerSecond} race-screen renders/s, JS ${outsideFrames.scriptMsPerSecond} ms/s all told, ${outsideFrames.frameJsMsPerSecond} ms/s in the frames`)
   console.log(line('opening', row.opening))
   console.log(line('racing', row.racing))
   row.segments.forEach((one, i) => console.log(line(`${i * segmentSeconds}-${(i + 1) * segmentSeconds}s`, one)))

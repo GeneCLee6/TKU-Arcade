@@ -109,6 +109,7 @@ import {
   totalStars,
   type ChallengeProgress,
 } from './store.ts'
+import { BOT_STEPS_PER_FRAME, runEachFrame } from '../bots/eachFrame.ts'
 
 registerMessages(KART_MESSAGES)
 // This screen's own strings, in its own chunk: the menu and a race never load them (2026-11-22)
@@ -118,8 +119,6 @@ registerMessages(kartMessages)
 
 const EMPTY_HUD: SpikeHud = { speed: 0, gauge: 0, storedBoosts: 0, boosting: false, chain: 0, hits: 0 }
 const CALLOUT_MS = 900
-/** How often the bots are run up to the clock, ms (as BotRaceView.tsx) */
-const RUN_EVERY_MS = 16
 /** The tracks of the medal wall: every built-in race track, and (2026-11-23, #131) each reversed */
 const MEDAL_TRACKS = ALL_RACE_TRACK_IDS
 
@@ -794,11 +793,14 @@ function MissionRace({ mission, onResult, onAgain, onNext, onList }: RunProps) {
       players: [game.playerSeat],
       seed: game.seed,
       now: raceEpochNow(),
+      maxStepsPerRun: BOT_STEPS_PER_FRAME,
+      busy: () => !document.hidden,
     })
     show()
-    const timer = window.setInterval(() => race.advance(raceEpochNow()), RUN_EVERY_MS)
+    // 2026-11-30 (docs/KART-PERF.md §16): once a frame, not on a timer between two frames
+    const stopRunning = runEachFrame(() => race.advance(raceEpochNow()))
     return () => {
-      window.clearInterval(timer)
+      stopRunning()
       stopWatching()
       race.stop()
     }
