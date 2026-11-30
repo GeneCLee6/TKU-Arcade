@@ -36,7 +36,11 @@
 //            textures, programs, scene objects, DOM elements), and each long frame's likely cause,
 //            ranked. `--cpu 4` slows the processor four times (CDP Emulation.setCPUThrottlingRate),
 //            a mid phone; `--room` races in a room (host and seven room bots; needs the Worker:
-//            `npm run preview`) instead of /kart's computer race
+//            `npm run preview`) instead of /kart's computer race. 2026-11-30 (§17): also the draw
+//            calls a frame from GO to the finish (the wrapped WebGL's, every pass); `--profile 15`
+//            takes a CPU profile (CDP Profiler) of that many race seconds from 20 s after GO and
+//            says where the drawing's time goes (three.js by function, inclusive, and the busiest
+//            functions by self time); build with `vite build --minify false` for the names
 // Those other counts take frames from the page's own requestAnimationFrame, draw calls from the
 // wrapped WebGL, and JS time from the DevTools protocol (`Performance.getMetrics`, ScriptDuration)
 import { writeFileSync } from 'node:fs'
@@ -74,6 +78,9 @@ const segmentSeconds = Number(option('segment', '10'))
 const cpuRate = Number(option('cpu', '1'))
 const inRoom = args.includes('--room')
 const verbose = args.includes('--verbose')
+const profileSeconds = Number(option('profile', '0'))
+// With `--profile`: who calls these functions (comma separated), by their self time
+const callersOf = option('callers', '').split(',').filter(Boolean)
 // A stutter is a frame the screen waited for: counted with the frame rate locked to the screen
 const uncapped = sceneName !== 'jank' || args.includes('--uncapped')
 const rows = []
@@ -357,6 +364,78 @@ function causeOf(frame, tasks) {
   return outside ? 'long task outside the frame (react, browser)' : 'none seen (gpu, compositor)'
 }
 
+/**
+ * three.js's drawing, by function (inclusive: a function's time with all it called, counted once
+ * where it calls itself): what each part of WebGLRenderer.render costs. Names as an unminified build
+ * keeps them
+ */
+const PROFILED = [
+  'render', 'updateMatrixWorld', 'projectObject', 'renderScene', 'renderObjects', 'renderObject',
+  'renderBufferDirect', 'setProgram', 'getProgram', 'upload', 'setValue', 'refreshMaterialUniforms',
+  'setup', 'bindVertexArrayObject', 'drawElements', 'drawArrays', 'onBeforeRender',
+  'renderTransmissionPass', 'intersectsObject', 'intersectsSphere', 'computeBoundingSphere',
+  'setMaterial', 'setFromProjectionMatrix', 'getProgramCacheKey', 'getParameters', 'materialNeedsLights',
+  'needsUpdate', 'updateMatrix', 'compose', 'multiplyMatrices', 'draw', 'frame', 'present', 'advance',
+]
+
+/** A CPU profile of `profileSeconds` race seconds from 20 s after GO, summed by function */
+async function profileRace(page, cdp) {
+  await page.waitForTimeout(20_000)
+  await cdp.send('Profiler.enable')
+  await cdp.send('Profiler.setSamplingInterval', { interval: 200 })
+  await cdp.send('Profiler.start')
+  await page.waitForTimeout(profileSeconds * 1000)
+  const { profile } = await cdp.send('Profiler.stop')
+  const seconds = (profile.endTime - profile.startTime) / 1e6
+  const nodes = new Map(profile.nodes.map((node) => [node.id, node]))
+  const parent = new Map()
+  for (const node of profile.nodes) for (const child of node.children ?? []) parent.set(child, node.id)
+  const self = new Map()
+  const deltas = profile.timeDeltas
+  for (let i = 0; i < profile.samples.length; i++) {
+    const ms = (deltas[i + 1] ?? 0) / 1000
+    self.set(profile.samples[i], (self.get(profile.samples[i]) ?? 0) + ms)
+  }
+  const label = (frame) => {
+    const file = frame.url.split('/').pop()?.replace(/-[\w-]{8}\.js$/, '.js') ?? ''
+    return `${frame.functionName || '(anonymous)'} ${file}`.trim()
+  }
+  const inclusive = new Map()
+  const bySelf = new Map()
+  for (const [id, ms] of self) {
+    const node = nodes.get(id)
+    bySelf.set(label(node.callFrame), (bySelf.get(label(node.callFrame)) ?? 0) + ms)
+    const seen = new Set()
+    for (let at = id; at !== undefined; at = parent.get(at)) {
+      const name = nodes.get(at).callFrame.functionName
+      if (seen.has(name)) continue
+      seen.add(name)
+      inclusive.set(name, (inclusive.get(name) ?? 0) + ms)
+    }
+  }
+  const perSecond = (ms) => Math.round(ms / seconds)
+  const callers = new Map()
+  for (const [id, ms] of self) {
+    const node = nodes.get(id)
+    if (!callersOf.includes(node.callFrame.functionName)) continue
+    const up = nodes.get(parent.get(id))
+    const up2 = up && nodes.get(parent.get(up.id))
+    const key = `${node.callFrame.functionName} <- ${up ? label(up.callFrame) : '?'} <- ${up2 ? label(up2.callFrame) : '?'}`
+    callers.set(key, (callers.get(key) ?? 0) + ms)
+  }
+  return {
+    callers: [...callers].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([name, ms]) => [name, perSecond(ms)]),
+    seconds,
+    inclusive: [
+      ...PROFILED.filter((name) => inclusive.has(name)).map((name) => [name, perSecond(inclusive.get(name))]),
+      ['(program)', perSecond(inclusive.get('(program)') ?? 0)],
+      ['(garbage collector)', perSecond(inclusive.get('(garbage collector)') ?? 0)],
+      ['(idle)', perSecond(inclusive.get('(idle)') ?? 0)],
+    ],
+    self: [...bySelf].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([name, ms]) => [name, perSecond(ms)]),
+  }
+}
+
 /** Until the race (jank.ts's log) is at this phase; `--verbose` says where it is meanwhile */
 async function waitPhase(page, phase, timeout, every) {
   const until = Date.now() + timeout
@@ -394,12 +473,13 @@ async function measureJank(screenName, track, quality) {
       const one = window.__kartSpike.jank
       let work = 0
       for (let i = 0; i < Math.min(one.count, one.works.length); i++) work += one.works[i]
-      return { hud: one.hud, renders: one.renders ?? 0, work, count: one.count }
+      return { hud: one.hud, renders: one.renders ?? 0, work, count: one.count, gl: window.__webgl() }
     })
     return { ...log, script: await script(), wall: Date.now() }
   }
   await waitPhase(page, 'racing', 300_000, 100)
   const go = await atGo()
+  const profile = profileSeconds > 0 ? await profileRace(page, cdp) : null
   await waitPhase(page, 'finished', 900_000, 1000)
   const end = await atGo()
   const raceSeconds = (end.wall - go.wall) / 1000
@@ -409,6 +489,8 @@ async function measureJank(screenName, track, quality) {
     rendersPerSecond: Math.round(((end.renders - go.renders) / raceSeconds) * 10) / 10,
     scriptMsPerSecond: Math.round((end.script - go.script) / raceSeconds),
     frameJsMsPerSecond: Math.round((end.work - go.work) / raceSeconds),
+    // 2026-11-30 (§17): every pass's draw calls (shadow, scene, post), a frame
+    callsPerFrame: Math.round((end.gl.calls - go.gl.calls) / Math.max(1, end.gl.frames - go.gl.frames)),
   }
   const got = await page.evaluate(() => {
     const log = window.__kartSpike.jank
@@ -480,7 +562,16 @@ async function measureJank(screenName, track, quality) {
   const line = (name, one) =>
     `  ${name.padEnd(10)} n ${String(one.frames).padStart(5)}  p50 ${one.p50}  p95 ${one.p95}  p99 ${one.p99}  max ${one.max}  >33 ${one.over33}  >50 ${one.over50}`
   console.log(`${label}  (${row.wallSeconds}s)  load: longest ${row.load.longest} ms, ${row.load.over50} over 50`)
-  console.log(`  from GO: ${outsideFrames.hudPerSecond} HUD changes/s, ${outsideFrames.rendersPerSecond} race-screen renders/s, JS ${outsideFrames.scriptMsPerSecond} ms/s all told, ${outsideFrames.frameJsMsPerSecond} ms/s in the frames`)
+  console.log(`  from GO: ${outsideFrames.hudPerSecond} HUD changes/s, ${outsideFrames.rendersPerSecond} race-screen renders/s, JS ${outsideFrames.scriptMsPerSecond} ms/s all told, ${outsideFrames.frameJsMsPerSecond} ms/s in the frames, ${outsideFrames.callsPerFrame} draw calls a frame`)
+  if (profile) {
+    row.profile = profile
+    console.log(`  profile over ${profile.seconds.toFixed(1)} s (ms a second, inclusive):`)
+    for (const [name, ms] of profile.inclusive) console.log(`    ${String(ms).padStart(6)}  ${name}`)
+    console.log('  busiest by self time (ms a second):')
+    for (const [name, ms] of profile.self) console.log(`    ${String(ms).padStart(6)}  ${name}`)
+    if (profile.callers.length > 0) console.log('  callers (ms a second of the callee self time):')
+    for (const [name, ms] of profile.callers) console.log(`    ${String(ms).padStart(6)}  ${name}`)
+  }
   console.log(line('opening', row.opening))
   console.log(line('racing', row.racing))
   row.segments.forEach((one, i) => console.log(line(`${i * segmentSeconds}-${(i + 1) * segmentSeconds}s`, one)))

@@ -72,6 +72,9 @@ export function createSpeedLines(camera: Object3D): SpeedLines {
     depthWrite: false,
     fog: false,
     side: DoubleSide,
+    // 2026-11-30 (docs/KART-PERF.md §17): added light, no depth: one pass, not three.js's
+    // back-then-front two for a see-through two-sided material (and its shader looked up twice a frame)
+    forceSinglePass: true,
   })
   const mesh = new Mesh(geometry, material)
   mesh.frustumCulled = false

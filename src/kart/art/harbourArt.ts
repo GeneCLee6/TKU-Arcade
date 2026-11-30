@@ -468,6 +468,8 @@ export function buildHarbour(kit: ArtKit): { update(seconds: number): void } {
       blending: AdditiveBlending,
       depthWrite: false,
       side: DoubleSide,
+      // 2026-11-30 (docs/KART-PERF.md §17): added light, no depth: one pass, not two
+      forceSinglePass: true,
     }),
   )
   const beams = new Group()

@@ -6,6 +6,8 @@
 // All our own low-poly shapes in kartFestival's colours; no model or image files (docs/ASSETS.md),
 // nothing taken from any game. Counts follow the quality's density; each kind is one instanced draw.
 import {
+  BufferAttribute,
+  BufferGeometry,
   Color,
   ConeGeometry,
   CylinderGeometry,
@@ -39,6 +41,30 @@ export interface Festival {
 
 const pick = <T>(list: readonly T[], at: number): T => list[Math.abs(Math.floor(at)) % list.length]!
 
+/** Indexed shapes with the same attributes as one shape: their vertices one after another */
+function mergeShapes(shapes: readonly BufferGeometry[]): BufferGeometry {
+  const merged = new BufferGeometry()
+  for (const name of Object.keys(shapes[0]!.attributes)) {
+    const size = shapes[0]!.getAttribute(name).itemSize
+    const total = shapes.reduce((sum, shape) => sum + shape.getAttribute(name).array.length, 0)
+    const values = new Float32Array(total)
+    let at = 0
+    for (const shape of shapes) {
+      values.set(shape.getAttribute(name).array, at)
+      at += shape.getAttribute(name).array.length
+    }
+    merged.setAttribute(name, new BufferAttribute(values, size))
+  }
+  const indices: number[] = []
+  let offset = 0
+  for (const shape of shapes) {
+    for (const index of shape.index!.array) indices.push(index + offset)
+    offset += shape.attributes.position!.count
+  }
+  merged.setIndex(indices)
+  return merged
+}
+
 export function buildFestival(kit: ArtKit, options: FestivalOptions): Festival {
   const { track, level, group, keep, own, standard, shadowed, place } = kit
   const { groundAt, fits } = options
@@ -56,14 +82,21 @@ export function buildFestival(kit: ArtKit, options: FestivalOptions): Festival {
   const archHalf = archPoint.width / 2 + 2.5
   const arch = new Group()
   const bands = 14
-  for (let band = 0; band < bands; band++) {
-    const piece = new Mesh(
-      keep(new TorusGeometry(archHalf, 1.25, 8, 6, Math.PI / bands)),
-      standard(pick(kartFestival.arch, band)),
-    )
-    piece.rotation.z = (band / bands) * Math.PI
-    arch.add(shadowed(piece))
-  }
+  // 2026-11-30 (docs/KART-PERF.md §17): the bands as one mesh, each band's colour in its vertices
+  // (white material times the vertex colour is the band's colour as before): one draw, not fourteen
+  const archMaterial = standard('#ffffff')
+  archMaterial.vertexColors = true
+  const archBands = Array.from({ length: bands }, (_, band) => {
+    const piece = new TorusGeometry(archHalf, 1.25, 8, 6, Math.PI / bands)
+    piece.rotateZ((band / bands) * Math.PI)
+    const colour = new Color(pick(kartFestival.arch, band))
+    const colours = new Float32Array(piece.attributes.position!.count * 3)
+    for (let at = 0; at < colours.length; at += 3) colours.set([colour.r, colour.g, colour.b], at)
+    piece.setAttribute('color', new BufferAttribute(colours, 3))
+    return piece
+  })
+  arch.add(shadowed(new Mesh(keep(mergeShapes(archBands)), archMaterial)))
+  for (const piece of archBands) piece.dispose()
   // Squashed a little, so it is wide rather than tall
   arch.scale.y = 0.55
   arch.position.set(archPoint.x, 0, archPoint.z)

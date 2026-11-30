@@ -326,6 +326,7 @@ export function createKartEffects(
   const marks = new Mesh(markGeometry, markMaterial)
   // Its bounds change all the time; never culled
   marks.frustumCulled = false
+  marks.visible = false
   world.add(marks)
   const trailColour = new Color(kart.glow)
   let nextMark = 0
@@ -364,6 +365,7 @@ export function createKartEffects(
   })
   const skids = new Mesh(skidGeometry, skidMaterial)
   skids.frustumCulled = false
+  skids.visible = false
   // Before the glowing trails, so that they add their light over the dark marks
   skids.renderOrder = 1
   marks.renderOrder = 2
@@ -390,6 +392,9 @@ export function createKartEffects(
     uniforms: flameUniforms,
     vertexShader: FLAME_VERTEX,
     fragmentShader: FLAME_FRAGMENT,
+    // Added light, nothing written to depth: the order does not matter, so one pass, not three.js's
+    // back-then-front two for a see-through two-sided material (2026-11-30, docs/KART-PERF.md §17)
+    forceSinglePass: true,
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
@@ -428,6 +433,8 @@ export function createKartEffects(
   // ── The ribbons of light a full boost leaves behind each thruster (two at most) ──
   const ribbonMaterial = new MeshBasicMaterial({
     vertexColors: true,
+    // One pass (added light, no depth written: the flame's note above)
+    forceSinglePass: true,
     transparent: true,
     blending: AdditiveBlending,
     depthWrite: false,
@@ -500,6 +507,8 @@ export function createKartEffects(
   // The same, standing up behind the kart and facing along the road: a full boost's shock wave
   const waveMaterial = new MeshBasicMaterial({
     color: kartScene.flameCore,
+    // One pass (added light, no depth written: the flame's note above)
+    forceSinglePass: true,
     transparent: true,
     opacity: 0,
     blending: AdditiveBlending,
@@ -696,6 +705,10 @@ export function createKartEffects(
       // Faded every frame while a trail or a skid mark still shows, then left alone
       if ((sliding && !lite) || fading) fading = fadeMarks()
       if (marking || skidsShowing) skidsShowing = fadeSkids()
+      // 2026-11-30 (docs/KART-PERF.md §17): nothing showing (all faded, or none laid: another racer's
+      // kart never lays a glowing trail), nothing drawn: a draw a kart saved
+      marks.visible = fading
+      skids.visible = skidsShowing
 
       // Tyre smoke: thick from a deep slide, rolling away to the outside of the drift; a faint
       // stream under boost
