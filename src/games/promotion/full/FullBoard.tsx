@@ -154,7 +154,7 @@ export function FullBoard({
             board again (three quarters of a slowed phone's time while the game waits on a roll);
             here the pulse and the moves are transforms of a box of its own, the compositor's */}
         {activeSeat !== null && points.get(activeSeat) && (
-          <RingLayer aria-hidden="true">
+          <RingLayer>
             <Ring
               key={activeSeat}
               point={points.get(activeSeat) as Point}
@@ -912,7 +912,7 @@ function Ring({
       $glide={!reducedMotion && !trail}
       style={{ width: `${((2 * RING_HALF) / boardWidth) * 100}%`, transform: at(point) }}
     >
-      <RingPulse viewBox={`${-RING_HALF} ${-RING_HALF} ${2 * RING_HALF} ${2 * RING_HALF}`} $still={reducedMotion}>
+      <RingPulse aria-hidden="true" viewBox={`${-RING_HALF} ${-RING_HALF} ${2 * RING_HALF} ${2 * RING_HALF}`} $still={reducedMotion}>
         <TurnRing r={RING_RADIUS} />
       </RingPulse>
     </RingSpot>
