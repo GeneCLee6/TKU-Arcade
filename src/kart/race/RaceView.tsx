@@ -43,6 +43,7 @@ import { jankRender } from '../jank.ts'
 import { RACE_ENGINE } from '../load/kartLoad.ts'
 import { KartLoading } from '../load/KartLoading.tsx'
 import { useKartLoad } from '../load/useKartLoad.ts'
+import { withWarm } from '../load/kartLoad.ts'
 import { createAutopilot } from './autopilot.ts'
 import { useRaceFullscreen } from './useRaceFullscreen.ts'
 import { ITEM_SLOT_UPRIGHT_TOP, ItemNote, ItemSlot, MAP_UNDER_ITEM_SLOT } from './ItemHud.tsx'
@@ -343,9 +344,15 @@ export default function RaceView({
     `${track?.id}|${gridBodies.join()}`,
   )
   const engine = load.engine
+  // 2026-11-30 (docs/KART-PERF.md §18): how far the scene is made ready (the loading screen stays up)
+  const [warm, setWarm] = useState(0)
 
   useEffect(() => {
     if (!stage.current || !track || failure || !engine) return
+    // The room hears "loaded" once the scene is ready and the clock settled (below)
+    let warmed = false
+    let settled = false
+    let ready = () => {}
     const net = createRaceNet({
       realtime,
       track,
@@ -386,6 +393,12 @@ export default function RaceView({
         onPose: (x, z, heading, nextGate, tick) => minimap.current?.place(x, z, heading, nextGate, tick),
         onTrial: setTrial,
         onClock: (total, lap) => clock.current?.set(total, lap),
+        onWarm: (share) => {
+          setWarm(share)
+          if (share < 1 || warmed) return
+          warmed = true
+          ready()
+        },
         touch: touchSource,
         onStep: (step) => {
           if (!autopiloted) coachStep(step, settings.tuning)
@@ -403,7 +416,9 @@ export default function RaceView({
     }
     // Drawn and on the grid: the room can count this kart in. 2026-11-23 (#152): once the room's
     // clock is settled here too (or after SETTLE_WAIT_MS at most), so that the opening the room then
-    // starts shows every screen the same driver at the same moment
+    // starts shows every screen the same driver at the same moment. 2026-11-30 (docs/KART-PERF.md §18):
+    // and once the scene is made ready (`onWarm`), so that the opening does not start on a screen
+    // still building it
     let settleWait: ReturnType<typeof setTimeout> | null = null
     const tellLoaded = () => {
       if (settleWait !== null) clearTimeout(settleWait)
@@ -420,8 +435,15 @@ export default function RaceView({
         told = true
         tellLoaded()
       }
-      settleWait = setTimeout(once, SETTLE_WAIT_MS)
-      net.whenSettled(once)
+      ready = () => {
+        if (warmed && settled) once()
+      }
+      const settle = () => {
+        settled = true
+        ready()
+      }
+      settleWait = setTimeout(settle, SETTLE_WAIT_MS)
+      net.whenSettled(settle)
     }
     return () => {
       told = true
@@ -601,11 +623,11 @@ export default function RaceView({
     >
       <Stage ref={stage} role="img" aria-label={t('games.kart.race.canvas')} />
       <SoundTap label={t('kart.race.soundTap')} />
-      {!engine && (
+      {(!engine || (warm < 1 && !failure)) && (
         <KartLoading
           t={t}
           track={courseTitle}
-          progress={load.progress}
+          progress={withWarm(load.progress, !!engine, warm)}
           failed={load.failed}
           onRetry={load.retry}
           bindings={settings.bindings}

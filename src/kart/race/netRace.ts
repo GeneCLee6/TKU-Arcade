@@ -735,6 +735,7 @@ export function createRaceNet(options: RaceNetOptions): RaceNet {
       })
     },
     adjust,
+    itemRace: () => options.view().mode === 'items',
     props(pose) {
       const view = options.view()
       if (view.mode !== 'items') return { boxes: [], shields: [], shots: [] }

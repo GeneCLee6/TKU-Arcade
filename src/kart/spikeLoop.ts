@@ -69,6 +69,7 @@ import {
   inIntro,
   openingShot,
   pickGroupAngle,
+  groupAngleSteps,
   type CameraShot,
   type GroupAngle,
 } from './director.ts'
@@ -116,6 +117,7 @@ import {
   type Pose,
   type RenderStats,
 } from './Scene.ts'
+import { nextFrame } from './art/warm.ts'
 import type { KartLook } from './art/kartModel.ts'
 import type { HitBurst, ItemCue } from './hitFx.ts'
 import type { ShotItem } from '../../shared/kart/shots.ts'
@@ -312,6 +314,10 @@ export interface SpikeDebug {
    * with what happened in them; only when the page set `window.__kartJank` before the race
    */
   jank?: JankLog
+  /** 2026-11-30 (docs/KART-PERF.md §18): how long making the scene ready took, ms, once done */
+  warmMs?: number
+  /** While measuring (jank.ts): each piece of the warming done, its share and ms since it began */
+  warmSteps?: [number, number][]
   /** 2026-11-20 (§4.46): the song and its part asked for this frame, `song:section` */
   music?: string
   /**
@@ -404,6 +410,8 @@ export interface SpikeNet {
   readonly adjust?: (run: Run, input: KartInput) => Run
   /** Each frame, before drawing: the item boxes and the shields to draw, this kart's at `own` */
   readonly props?: (own: Pose) => ItemProps
+  /** 2026-11-30 (docs/KART-PERF.md §18): whether this is an item race (its things made ready first) */
+  readonly itemRace?: () => boolean
   /** 2026-11-17: each frame, before drawing: a hit's spins, bursts and shake, and the item sounds */
   readonly fx?: (own: Pose) => (HitFrame & { readonly cues: readonly ItemCue[] }) | null
 }
@@ -452,6 +460,14 @@ export interface SpikeOptions {
   readonly onTrial?: (trial: SpikeTrial) => void
   /** On a track, every frame: the race time and the lap's, seconds, written straight into the page */
   readonly onClock?: (total: number, lap: number) => void
+  /**
+   * 2026-11-30 (docs/KART-PERF.md §18, ROADMAP Q2): given, the race waits (no frame drawn, no time
+   * passing) while the scene is made ready (KartScene.prewarm: the other karts, the item race's
+   * things, every shader), hearing how far along it is, 1 when done; the page keeps its loading
+   * screen up until then (and a room hears "loaded" only after). Left out, the warming goes on
+   * beside the race
+   */
+  readonly onWarm?: (share: number) => void
   /** Called once, with a way to start the race over from the grid */
   readonly onReady?: (handle: { restart: () => void }) => void
   /** A race against others in a room (e9); see `SpikeNet` */
@@ -749,13 +765,27 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
 
   let firstFrameAt: number | null = null
   let loadMs = 0
+  // 2026-11-30 (docs/KART-PERF.md §18): while the scene is made ready, no frame (see `onWarm`); then,
+  // in a room (held on the grid until this kart is "loaded"), a few frames drawn still behind the
+  // loading screen, so that the race screen's first render (the clock, the intro's card: tens of
+  // components the first trial brings) is not the opening's first frame
+  let warming = options.onWarm !== undefined
+  let shown = !warming
+  let behind = warming && options.net ? WARM_FRAMES : 0
+  const reveal = () => {
+    if (shown || stopped) return
+    shown = true
+    if (jank) jank.log.warmed = performance.now() - jank.log.started
+    options.onWarm?.(1)
+  }
   // 2026-11-23 (QA follow-up): a browser test's clock in place of the wall's (testClock.ts); null
   // whenever no test asked for it
   const manual = testClock()
   const frame = (now: number) => {
     handle = requestAnimationFrame(frame)
+    if (warming) return
     const workFrom = performance.now()
-    jank?.begin()
+    if (shown) jank?.begin()
     if (firstFrameAt === null) {
       firstFrameAt = now
       // (2026-11-23, QA sweep: a first frame in the very frame the loop started is stamped with that
@@ -1088,7 +1118,7 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
       const aspect = window.innerWidth / Math.max(1, window.innerHeight)
       const grounded = current.y ?? 0
       const opens = !skipped && opening.group && (left === null || inIntro(left))
-      const key = `${spots.length}:${aspect.toFixed(2)}:${grounded.toFixed(1)}:${reduced}`
+      const key = groupKey(spots.length, aspect, grounded, reduced)
       if (opens && groupAngle?.key !== key) {
         groupAngle = {
           key,
@@ -1254,11 +1284,12 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
     totals.calls += drawn.calls
     totals.triangles += drawn.triangles
     totals.jsMs += workMs
-    if (jank) {
+    if (jank && shown) {
       const phase = !trial ? 'free' : introNow ? 'intro' : trial.phase
       const race = trial && trial.phase !== 'countdown' ? seconds(trial.steps) : 0
       jank.frame(now, workMs, drawMs, phase, race, scene.stats(), scene.objects)
     }
+    if (!shown && --behind <= 0) reveal()
     statsFrom ??= now
     statsFrames++
     slowest = Math.max(slowest, frameMs)
@@ -1398,8 +1429,68 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
   window.addEventListener('beforeunload', onBeforeUnload)
   window.addEventListener('blur', onBlur)
   scene.canvas.addEventListener('webglcontextlost', onContextLost)
+  // 2026-11-30 (docs/KART-PERF.md §18): the scene made ready before the race is shown: the other
+  // karts where they stand on the grid (a room's are there from the start), an item race's things,
+  // the ghost if there may be one
+  const warmFrom = performance.now()
+  if (jank) debug.warmSteps = []
+  /** And where the group shot will stand (many rays through the track's art), an angle a frame */
+  const warmGroup = async () => {
+    if (!net?.gridSpots || loadSettings().opening !== 'group') return
+    const spots = net.gridSpots()
+    const reduced = reducedMotion?.matches ?? false
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight)
+    const grounded = run.kart.y ?? 0
+    const steps = groupAngleSteps(spots, scene.sightBlocked, grounded, groupHalfAngle(aspect), reduced)
+    for (;;) {
+      const next = steps.next()
+      if (next.done) {
+        groupAngle = { key: groupKey(spots.length, aspect, grounded, reduced), angle: next.value }
+        debug.groupAngle = next.value
+        return
+      }
+      await nextFrame()
+      if (stopped) return
+    }
+  }
+  const warmed = () => {
+    if (stopped) return
+    warming = false
+    debug.warmMs = performance.now() - warmFrom
+    if (behind <= 0) reveal()
+  }
+  scene
+    .prewarm(
+      {
+        karts: net ? net.others() : [],
+        items: net?.itemRace?.() ?? false,
+        ghost:
+          fixedGhost !== undefined
+            ? fixedGhost !== null
+            : pick === 'kart'
+              ? kartBestRun !== null
+              : pick === 'overall' && bestRun !== null,
+      },
+      (share) => {
+        debug.warmSteps?.push([Math.round(share * 100) / 100, Math.round(performance.now() - warmFrom)])
+        if (warming && !stopped) options.onWarm?.(share)
+      },
+    )
+    .then(warmGroup)
+    .then(warmed, (error: unknown) => {
+      console.warn('kart: could not make the scene ready', error)
+      warmed()
+    })
   handle = requestAnimationFrame(frame)
   return stop
+}
+
+/** Frames a room's race draws behind the loading screen once the scene is ready (`onWarm`) */
+const WARM_FRAMES = 3
+
+/** What the group shot's angle was worked out for (`pickGroupAngle`): the same again, it stands */
+function groupKey(karts: number, aspect: number, grounded: number, reduced: boolean): string {
+  return `${karts}:${aspect.toFixed(2)}:${grounded.toFixed(1)}:${reduced}`
 }
 
 /** Form fields that use the keys a car drives with */

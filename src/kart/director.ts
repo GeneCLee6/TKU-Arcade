@@ -283,12 +283,32 @@ export function pickGroupAngle(
   halfAngle = GROUP_HALF_ANGLE,
   reducedMotion = false,
 ): GroupAngle {
+  const steps = groupAngleSteps(spots, blocked, y, halfAngle, reducedMotion)
+  for (;;) {
+    const next = steps.next()
+    if (next.done) return next.value
+  }
+}
+
+/**
+ * 2026-11-30 (docs/KART-PERF.md §18): `pickGroupAngle` an angle at a time, for the loading screen
+ * to work it out over a few frames (each angle is many rays through the track's art): yields after
+ * each angle tried, returns the pick
+ */
+export function* groupAngleSteps(
+  spots: readonly Spot[],
+  blocked: SightBlocked | null,
+  y = 0,
+  halfAngle = GROUP_HALF_ANGLE,
+  reducedMotion = false,
+): Generator<void, GroupAngle> {
   if (!blocked || spots.length === 0) return 'front'
   let best: { angle: GroupAngle; hidden: number } | null = null
   for (const angle of GROUP_ANGLES) {
     const hidden = groupShotHidden(spots, angle, blocked, y, halfAngle, reducedMotion)
     if (hidden === 0) return angle
     if (!best || hidden < best.hidden) best = { angle, hidden }
+    yield
   }
   return best?.angle ?? 'front'
 }
