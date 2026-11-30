@@ -35,6 +35,7 @@ export function FullCellDetail({
   const name = (to: string) => shortCellName(to, language)
   return (
     <Drawer
+      modal={false}
       open={cell !== null}
       onClose={onClose}
       title={
