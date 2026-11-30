@@ -10,9 +10,8 @@ import { broadcastSolid } from '../ui/broadcast.ts'
 import { displayType, monoType } from '../../styles/esports.ts'
 import { color, fontSize, space } from '../../styles/tokens.ts'
 import type { EditorT } from './editorTypes.ts'
-import { readStored, writeStored } from '../../lib/storage.ts'
 
-export const TOUR_STEPS = [
+const TOUR_STEPS = [
   'templates',
   'library',
   'pieces',
@@ -22,15 +21,7 @@ export const TOUR_STEPS = [
   'run',
   'share',
 ] as const
-export type TourStep = (typeof TOUR_STEPS)[number]
 
-const SEEN_KEY = 'tku-arcade.kart.editor.welcomed'
-
-/** Whether this browser has been welcomed to the editor (the templates and the tour offered) */
-export const welcomed = (): boolean => readStored(SEEN_KEY) === '1'
-export const markWelcomed = (): void => {
-  writeStored(SEEN_KEY, '1')
-}
 
 const CARD_WIDTH = 320
 const GAP = 12
@@ -59,8 +50,10 @@ export function Tour({ t, onDone }: { t: EditorT; onDone: () => void }) {
     setBox({ top: rect.top, left: rect.left, width: rect.width, height: rect.height })
   }, [name])
 
+  // Measured on the next frame, once the step's part has been laid out
   useLayoutEffect(() => {
-    measure()
+    const frame = requestAnimationFrame(measure)
+    return () => cancelAnimationFrame(frame)
   }, [measure])
   useEffect(() => {
     window.addEventListener('resize', measure)

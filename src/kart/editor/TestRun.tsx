@@ -4,7 +4,7 @@
 // underneath). One lap by default, which keeps no record (a run of other laps never does); the
 // track's own three laps keep the record "My tracks" shows. Its own lazy chunk: the editor loads it
 // only when a run starts.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import styled from 'styled-components'
 import { applyKart } from '../../../shared/kart/karts.ts'
 import type { Track } from '../../../shared/kart/track.ts'
@@ -15,6 +15,7 @@ import { loadBody, loadDriver, loadOutfit } from '../bodies.ts'
 import type { Callout } from '../callouts.ts'
 import { loadBindings, loadRules, loadTuning } from '../devices.ts'
 import { BoostVeil, CalloutText, Hud } from '../Hud.tsx'
+import { createHudStore, useHud, type HudStore } from '../hudStore.ts'
 import { KartLoading } from '../load/KartLoading.tsx'
 import { RACE_ENGINE } from '../load/kartLoad.ts'
 import { useKartLoad } from '../load/useKartLoad.ts'
@@ -53,7 +54,9 @@ export default function TestRun({
   const race = useRef<{ restart: () => void } | null>(null)
   const [failed, setFailed] = useState(() => !supportsWebGL2())
   const [trial, setTrial] = useState<SpikeTrial>()
-  const [hud, setHud] = useState<SpikeHud>(EMPTY_HUD)
+  // The HUD outside this screen's state, as the race keeps it (hudStore.ts): only the parts that
+  // show it draw again as the loop hands it over
+  const [hudStore] = useState(() => createHudStore(EMPTY_HUD))
   const [callout, setCallout] = useState<{ callout: Callout; id: number }>()
   const [full, setFull] = useState(false)
   const touch = useTouchControls()
@@ -88,12 +91,12 @@ export default function TestRun({
   useEffect(() => {
     if (!stage.current || !engine || failed) return
     setTrial(undefined)
-    setHud(EMPTY_HUD)
+    hudStore.set(EMPTY_HUD)
     try {
       return engine.startSpikeLoop(stage.current, {
         controls: () => setup.controls,
         onStats: () => {},
-        onHud: setHud,
+        onHud: hudStore.set,
         onCallout: (next) => setCallout((last) => ({ callout: next, id: (last?.id ?? 0) + 1 })),
         onContextLost: () => setFailed(true),
         track,
@@ -114,7 +117,7 @@ export default function TestRun({
     } catch {
       queueMicrotask(() => setFailed(true))
     }
-  }, [engine, failed, track, setup, touchSource, full, pilot])
+  }, [engine, failed, track, setup, touchSource, full, pilot, hudStore])
 
   useEffect(() => {
     if (!callout) return
@@ -186,9 +189,9 @@ export default function TestRun({
           <RaceClock ref={clock} t={t} trial={trial} />
         </ClockCorner>
       )}
-      {hud.boosting && <BoostVeil aria-hidden="true" />}
+      <LiveVeil store={hudStore} />
       {callout && <CalloutText key={`callout-${callout.id}`} t={t} callout={callout.callout} />}
-      <TouchControls t={t} touch={touch} hud={hud} maxStored={setup.controls.tuning.maxStoredBoosts} />
+      <TouchControls t={t} touch={touch} hud={hudStore} maxStored={setup.controls.tuning.maxStoredBoosts} />
       {trial && (
         <RaceCenter
           t={t}
@@ -202,11 +205,26 @@ export default function TestRun({
         />
       )}
       <Bottom>
-        <Hud t={t} hud={hud} maxStored={setup.controls.tuning.maxStoredBoosts} dense={touch.shown} />
+        <LiveHud t={t} store={hudStore} maxStored={setup.controls.tuning.maxStoredBoosts} dense={touch.shown} />
       </Bottom>
     </Layer>
   )
 }
+
+/** The HUD as the loop hands it over: draws again by itself, not the whole run */
+const LiveHud = memo(function LiveHud({
+  store,
+  ...rest
+}: Omit<ComponentProps<typeof Hud>, 'hud'> & { readonly store: HudStore }) {
+  const hud = useHud(store, (one) => one) ?? store.get()
+  return <Hud {...rest} hud={hud} />
+})
+
+/** The boost's veil while it burns */
+const LiveVeil = memo(function LiveVeil({ store }: { readonly store: HudStore }) {
+  const boosting = useHud(store, (one) => one.boosting)
+  return boosting ? <BoostVeil aria-hidden="true" /> : null
+})
 
 const Layer = styled.div`
   position: fixed;

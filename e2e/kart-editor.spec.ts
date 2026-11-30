@@ -9,6 +9,13 @@ import { joinRoom, newPerson } from './helpers.ts'
 test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader'] } })
 test.setTimeout(300_000)
 
+// 2026-11-30: the first visit opens the templates and the tour; these tests start from the starter
+// loop, so the browser has been welcomed already (the workbench test below goes through the welcome)
+test.beforeEach(async ({ context }, info) => {
+  if (info.title.startsWith('the workbench')) return
+  await context.addInitScript(() => localStorage.setItem('tku-arcade.kart.editor.welcomed', '1'))
+})
+
 /** Lays a short track in the editor and returns its share link */
 async function layTrack(page: import('@playwright/test').Page): Promise<string> {
   await page.goto('/kart/editor')
@@ -128,4 +135,69 @@ test('barriers and sliding containers from the library, on the map, kept off the
   for (let step = 0; step < 5; step++) await page.getByRole('button', { name: 'Move up', exact: true }).click()
   await expect(pieces.first()).toContainText('Barrier')
   await expect(page.getByTestId('kart-editor-problems')).toContainText('start')
+})
+
+// 2026-11-30 (ROADMAP Q6): the workbench. The welcome's templates, two edits and Undo, a test run
+// over the editor that comes back to the edits, and the share card with its map and QR code
+test('the workbench: a template, two edits, Undo, a test run and the share card', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.addInitScript(() => {
+    localStorage.setItem('tku-arcade.kart.quality', 'low')
+    localStorage.setItem('tku-arcade.language', 'en')
+  })
+  await page.goto('/kart/editor?autopilot')
+  // The first visit: the templates, the tour offered
+  await expect(page.getByTestId('kart-editor-templates-panel')).toBeVisible()
+  await page.getByTestId('kart-editor-welcome-tour').uncheck()
+  await page.getByTestId('kart-editor-template-ring').click()
+  await expect(page.getByTestId('kart-editor-templates-panel')).toBeHidden()
+  await expect(page.getByTestId('kart-editor-tour')).toBeHidden()
+  await expect(page.getByTestId('kart-editor-ok')).toBeVisible()
+  const rows = page.getByTestId('kart-editor-piece-row')
+  const before = await rows.count()
+
+  // Two edits: a straight added, then taken out; Undo brings it back and Redo takes it out again
+  await rows.first().getByRole('button').click()
+  await page.getByTestId('kart-editor-add-straightLong').click()
+  await expect(rows).toHaveCount(before + 1)
+  await page.getByTestId('kart-editor-remove').click()
+  await expect(rows).toHaveCount(before)
+  await page.getByTestId('kart-editor-undo').click()
+  await expect(rows).toHaveCount(before + 1)
+  await page.getByTestId('kart-editor-redo').click()
+  await expect(rows).toHaveCount(before)
+  await expect(page.getByTestId('kart-editor-ok')).toBeVisible()
+  await page.getByTestId('kart-editor-name').fill('Workbench Ring')
+
+  // The tour again from its button, a step on and skipped; the shortcuts' table with "?"
+  await page.getByTestId('kart-editor-tour-start').click()
+  await page.getByTestId('kart-editor-tour-next').click()
+  await page.getByTestId('kart-editor-tour-skip').click()
+  await expect(page.getByTestId('kart-editor-tour')).toBeHidden()
+  await page.getByTestId('kart-editor-undo').focus()
+  await page.keyboard.press('?')
+  await expect(page.getByTestId('kart-editor-keys-panel')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('kart-editor-keys-panel')).toBeHidden()
+
+  // A test run, one lap, driven by the autopilot; back to the editor with the edits kept
+  await page.getByTestId('kart-editor-test-run').click()
+  await expect(page.getByTestId('kart-editor-run')).toBeVisible()
+  await expect(page.getByTestId('kart-editor-run-done')).toBeVisible({ timeout: 240_000 })
+  await page.getByTestId('kart-editor-run-done').click()
+  await expect(page.getByTestId('kart-editor-run')).toBeHidden()
+  await expect(rows).toHaveCount(before)
+  await expect(page.getByTestId('kart-editor-name')).toHaveValue('Workbench Ring')
+
+  // The share card: the map, the QR code and the link
+  await page.getByTestId('kart-editor-share').click()
+  await expect(page.getByTestId('kart-editor-share-thumb')).toBeVisible()
+  await expect(page.getByTestId('kart-editor-share-qr').locator('svg, canvas')).toBeVisible()
+  await expect(page.getByTestId('kart-editor-link')).toHaveValue(/\/kart\?custom=[A-Za-z0-9_-]+$/)
+
+  // The page itself never scrolls: the panels do
+  const scroll = await page.evaluate(() => ({
+    page: document.scrollingElement!.scrollHeight - window.innerHeight,
+  }))
+  expect(scroll.page).toBeLessThanOrEqual(1)
 })

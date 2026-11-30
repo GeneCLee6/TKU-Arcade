@@ -17,7 +17,7 @@ export type BotState =
   | { readonly state: 'done'; readonly result: BotCheckResult; readonly stale: boolean }
   | null
 
-export function problemText(t: EditorT, problem: Problem): string {
+function problemText(t: EditorT, problem: Problem): string {
   const text = t(`kart.editor.problem.${problem.code}`, problem.params)
   if (problem.pieces.length === 0) return text
   const pieces = problem.pieces.map((index) => index + 1).join(', ')

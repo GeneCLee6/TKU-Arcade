@@ -10,7 +10,8 @@
 // at once, a drag to reorder, keyboard shortcuts; a fix offered with each problem; a test run over
 // the page that comes back to the edits; the computer's expert driving a lap to find trouble; a
 // share card with a QR code; "My tracks" with maps, lengths and best times; an import previewed.
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, type ComponentProps, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Track } from '../../../shared/kart/track.ts'
 import styled from 'styled-components'
 import { buildSpec, type Problem } from '../../../shared/kart/editor/build.ts'
 import { closeLoop } from '../../../shared/kart/editor/close.ts'
@@ -27,6 +28,7 @@ import {
 } from '../../../shared/kart/editor/spec.ts'
 import { KART_MESSAGES } from '../../../shared/kart/i18n.ts'
 import { KART_EDITOR_MESSAGES } from '../../../shared/kart/i18n.editor.ts'
+import { AppShell } from '../../components/AppShell.tsx'
 import { Button } from '../../components/Button.tsx'
 import { registerMessages } from '../../i18n/t.ts'
 import { useT } from '../../i18n/useT.ts'
@@ -63,7 +65,8 @@ import { ShareDialog } from './ShareDialog.tsx'
 import { ShortcutsDialog } from './ShortcutsDialog.tsx'
 import { StatusPanel, type BotState } from './StatusPanel.tsx'
 import { TemplatesDialog } from './TemplatesDialog.tsx'
-import { markWelcomed, Tour, welcomed } from './Tour.tsx'
+import { Tour } from './Tour.tsx'
+import { markWelcomed, welcomed } from './welcome.ts'
 
 registerMessages(KART_MESSAGES)
 // This screen's own strings, in its own chunk: the menu and a race never load them (2026-11-22)
@@ -76,8 +79,23 @@ const TestRun = lazy(() => import('./TestRun.tsx'))
 type Panel = 'welcome' | 'templates' | 'saves' | 'share' | 'import' | 'keys' | null
 type Notice = { key: Parameters<EditorT>[0]; params?: Parameters<EditorT>[1] } | null
 
-/** Physics steps the expert check drives between two looks at the page */
-const BOT_SLICE = 900
+/** Physics steps the expert check drives at a time, and how long it may keep the page, ms, before
+ * it gives a frame back (2026-11-30: the editor stays smooth while the expert drives) */
+const BOT_STEPS = 60
+const BOT_BUDGET_MS = 8
+/** How long the 3D look waits after the last edit before it builds the scene again, ms */
+const VIEW_3D_WAIT_MS = 400
+
+/** The 3D look, given the track once the edits pause (the first one at once, as it opens) */
+function Settled3D({ track, ...rest }: ComponentProps<typeof View3D>) {
+  const [settled, setSettled] = useState(track)
+  useEffect(() => {
+    if (track === settled) return
+    const timer = window.setTimeout(() => setSettled(track), VIEW_3D_WAIT_MS)
+    return () => window.clearTimeout(timer)
+  }, [track, settled])
+  return <View3D track={settled} {...rest} />
+}
 
 /** The track the page opens with: the one in its address (`?custom=`), else the starter loop */
 function firstSpec(): TrackSpec {
@@ -152,14 +170,18 @@ export default function EditorPage() {
   const [notice, setNotice] = useState<Notice>(null)
   const [view, setView] = useState<'map' | '3d'>('map')
   const [overhead, setOverhead] = useState(false)
-  const [testing, setTesting] = useState(false)
   const [bot, setBot] = useState<BotState>(null)
   const [botCode, setBotCode] = useState<string | null>(null)
   const [upright, setUpright] = useState(false)
   const [autopilot] = useState(() => new URLSearchParams(window.location.search).has('autopilot'))
   const botRun = useRef(0)
 
-  const built = useMemo(() => buildSpec(spec), [spec])
+  // The checks and the map follow the road, not the name: typing a name builds nothing again
+  const { theme, pieces: specPieces, bypasses: specBypasses } = spec
+  const built = useMemo(
+    () => buildSpec({ name: '', theme, pieces: specPieces, ...(specBypasses ? { bypasses: specBypasses } : {}) }),
+    [theme, specPieces, specBypasses],
+  )
   const code = useMemo(() => encodeSpec(spec), [spec])
   const legal = built.problems.length === 0
   const faulty = useMemo(
@@ -304,29 +326,33 @@ export default function EditorPage() {
   }
 
   // ── The test run and the expert check ───────────────────────────────────────────────────────
-  // The track as a room would get it: decoded, built, checked and parsed again (custom.ts)
-  const raceTrack = useMemo(() => {
+  // The track as a room would get it: decoded, built, checked and parsed again (custom.ts). Made
+  // only when a run or the expert check starts, never on an edit
+  const raceTrack = (): Track | null => {
     if (!legal) return null
     const result = customTrack(code)
     return result.ok ? result.track : null
-  }, [legal, code])
+  }
+  const [runTrack, setRunTrack] = useState<Track | null>(null)
   const startRun = () => {
-    if (!raceTrack) {
+    const track = raceTrack()
+    if (!track) {
       setNotice({ key: 'kart.editor.run.illegal' })
       return
     }
     setPanel(null)
-    setTesting(true)
+    setRunTrack(track)
   }
-  const endRun = useCallback(() => setTesting(false), [])
+  const endRun = useCallback(() => setRunTrack(null), [])
+  const testing = runTrack !== null
 
   const runBot = () => {
-    if (!raceTrack) {
+    const track = raceTrack()
+    if (!track) {
       setNotice({ key: 'kart.editor.run.illegal' })
       return
     }
     const run = ++botRun.current
-    const track = raceTrack
     const pieceOf = built.laid.pieceOf
     const startedOn = code
     setBot({ state: 'running', percent: 0 })
@@ -336,7 +362,9 @@ export default function EditorPage() {
       const check: BotCheck = createBotCheck(track, pieceOf)
       const slice = () => {
         if (run !== botRun.current) return
-        const result = check.advance(BOT_SLICE)
+        const until = performance.now() + BOT_BUDGET_MS
+        let result = check.advance(BOT_STEPS)
+        while (!result && performance.now() < until) result = check.advance(BOT_STEPS)
         if (result) {
           setBot({ state: 'done', result, stale: false })
           return
@@ -372,7 +400,7 @@ export default function EditorPage() {
 
   // ── Keyboard shortcuts ──────────────────────────────────────────────────────────────────────
   const keys = useRef<(event: KeyboardEvent) => void>(() => {})
-  keys.current = (event: KeyboardEvent) => {
+  const onKey = (event: KeyboardEvent) => {
     if (testing || touring || panel !== null) return
     if (typing(event.target)) return
     const mod = event.ctrlKey || event.metaKey
@@ -401,6 +429,9 @@ export default function EditorPage() {
     if (handled) event.preventDefault()
   }
   useEffect(() => {
+    keys.current = onKey
+  })
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => keys.current(event)
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -411,6 +442,8 @@ export default function EditorPage() {
 
   return (
     <Page data-testid="kart-editor">
+      {/* One screen, as a room is (#180): the page never scrolls or bounces, a panel scrolls inside */}
+      <AppShell />
       <Top>
         <Brand>
           <Link to="/kart">{t('kart.editor.back')}</Link>
@@ -633,7 +666,7 @@ export default function EditorPage() {
               />
             ) : (
               <Suspense fallback={null}>
-                <View3D track={built.track} overhead={overhead} t={t} />
+                <Settled3D track={built.track} overhead={overhead} t={t} />
               </Suspense>
             )}
           </Stage>
@@ -742,10 +775,7 @@ export default function EditorPage() {
                   spec={spec}
                   at={at}
                   onPiece={(next) =>
-                    change(
-                      removePieces({ ...spec, pieces: spec.pieces.map((one, i) => (i === at ? next : one)) }, []) ??
-                        { ...spec, pieces: spec.pieces.map((one, i) => (i === at ? next : one)) },
-                    )
+                    change({ ...spec, pieces: spec.pieces.map((one, i) => (i === at ? next : one)) })
                   }
                   onBypasses={(bypasses: Bypass[]) => {
                     const { bypasses: _old, ...rest } = spec
@@ -808,7 +838,7 @@ export default function EditorPage() {
       )}
       {panel === 'keys' && <ShortcutsDialog t={t} onClose={() => setPanel(null)} />}
       {touring && <Tour t={t} onDone={() => setTouring(false)} />}
-      {testing && raceTrack && (
+      {runTrack && (
         <Suspense
           fallback={
             <EditorSheet title={t('kart.editor.testRun')} closeLabel={t('kart.editor.closePanel')} onClose={endRun}>
@@ -818,7 +848,7 @@ export default function EditorPage() {
         >
           <TestRun
             t={t}
-            track={raceTrack}
+            track={runTrack}
             name={spec.name.trim() || t('kart.editor.untitled')}
             autopilot={autopilot}
             onExit={endRun}

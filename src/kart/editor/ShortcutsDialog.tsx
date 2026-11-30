@@ -8,7 +8,7 @@ import { EditorSheet } from './EditorSheet.tsx'
 import type { EditorT } from './editorTypes.ts'
 
 /** [the keys, what they do] */
-export const SHORTCUTS: readonly (readonly [KartMessageKey, KartMessageKey])[] = [
+const SHORTCUTS: readonly (readonly [KartMessageKey, KartMessageKey])[] = [
   ['kart.editor.key.undo', 'kart.editor.undo'],
   ['kart.editor.key.redo', 'kart.editor.redo'],
   ['kart.editor.key.copy', 'kart.editor.copyPieces'],

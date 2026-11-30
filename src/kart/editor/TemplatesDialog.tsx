@@ -10,7 +10,7 @@ import { displayType, monoType } from '../../styles/esports.ts'
 import { color, fontSize, space } from '../../styles/tokens.ts'
 import { EditorSheet } from './EditorSheet.tsx'
 import { TEMPLATES } from './templates.ts'
-import { thumbnailFor } from './thumbnail.ts'
+import { thumbnailFor, type Thumbnail } from './thumbnail.ts'
 import { TrackThumb } from './TrackThumb.tsx'
 import type { EditorT } from './editorTypes.ts'
 
@@ -20,6 +20,7 @@ interface Card {
   readonly about: KartEditorKey
   readonly level: number
   readonly spec: TrackSpec
+  readonly thumb: Thumbnail
 }
 
 export function TemplatesDialog({
@@ -35,8 +36,10 @@ export function TemplatesDialog({
   onClose: (tour: boolean) => void
 }) {
   const [tour, setTour] = useState(true)
+  // Laid out once as the sheet opens, not on each draw
   const cards: Card[] = useMemo(
-    () => [
+    () =>
+      [
       ...TEMPLATES.map((one) => ({
         id: one.id,
         name: one.name,
@@ -51,7 +54,7 @@ export function TemplatesDialog({
         level: 1,
         spec: starterSpec(),
       },
-    ],
+      ].map((card) => ({ ...card, thumb: thumbnailFor(encodeSpec(card.spec), card.spec) })),
     [],
   )
   return (
@@ -77,7 +80,7 @@ export function TemplatesDialog({
       <Grid>
         {cards.map((card) => {
           const name = t(card.name)
-          const thumb = thumbnailFor(encodeSpec(card.spec), card.spec)
+          const thumb = card.thumb
           return (
             <li key={card.id}>
               <CardBox
