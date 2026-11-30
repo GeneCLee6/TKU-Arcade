@@ -117,6 +117,9 @@ export const TRACK_SONGS: Record<RaceTrackId, SongId> = {
   datun: 'ridge',
   zhuwei: 'steel',
   breakwater: 'sunset',
+  // 2026-11-23, season 2
+  beitou: 'ridge',
+  bali: 'sunset',
 }
 
 /** A track made in the editor, or a test one, goes by its sky */

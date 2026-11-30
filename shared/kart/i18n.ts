@@ -18,6 +18,9 @@ import type { KartOnlineKey } from './i18n.online.ts'
 const en = {
   'kart.spike.title': 'Kart physics test',
   'kart.spike.course': 'Course',
+  // 2026-11-23 (docs/KART-WORLD.md §4.5): the season now, and what it brought
+  'kart.seasonNow': 'Season {season}',
+  'kart.newCourse': '{name} · NEW',
   'kart.spike.soundOn': 'Sound on',
   'kart.spike.soundOff': 'Sound off',
   'kart.sound.title': 'Sound',
@@ -51,6 +54,9 @@ const en = {
   'kart.course.works': 'Viaduct Works',
   'kart.course.zhuwei': 'Zhuwei Flyover',
   'kart.course.breakwater': 'Breakwater Roofs',
+  // 2026-11-23, season 2 (working names, docs/KART-WORLD.md §6)
+  'kart.course.beitou': 'Beitou Hot Spring Climb',
+  'kart.course.bali': 'Bali Left Bank',
   'kart.course.lanes': 'Hillside Lanes',
   // 2026-11-23 (#131): the tracks driven the other way round (shared/kart/tracks/reverse.ts)
   'kart.course.riverside-rev': 'Golden Riverbank (Reverse)',
@@ -67,6 +73,8 @@ const en = {
   'kart.course.works-rev': 'Viaduct Works (Reverse)',
   'kart.course.zhuwei-rev': 'Zhuwei Flyover (Reverse)',
   'kart.course.breakwater-rev': 'Breakwater Roofs (Reverse)',
+  'kart.course.beitou-rev': 'Beitou Hot Spring Climb (Reverse)',
+  'kart.course.bali-rev': 'Bali Left Bank (Reverse)',
   'kart.race.time': 'Time',
   'kart.race.thisLap': 'Lap',
   'kart.race.lastLap': 'Last lap',
@@ -393,6 +401,8 @@ export type KartMessageKey =
 const zhTW: Record<keyof typeof en, string> = {
   'kart.spike.title': '卡丁車物理測試',
   'kart.spike.course': '場地',
+  'kart.seasonNow': '第 {season} 季',
+  'kart.newCourse': '{name} · NEW',
   'kart.spike.soundOn': '聲音開',
   'kart.spike.soundOff': '聲音關',
   'kart.sound.title': '聲音',
@@ -422,6 +432,8 @@ const zhTW: Record<keyof typeof en, string> = {
   'kart.course.works': '高架廠區',
   'kart.course.zhuwei': '竹圍高架',
   'kart.course.breakwater': '防波堤屋頂',
+  'kart.course.beitou': '北投溫泉坡道',
+  'kart.course.bali': '八里左岸',
   'kart.course.lanes': '山城坡巷',
   'kart.course.riverside-rev': '金色水岸（反向）',
   'kart.course.harbour-rev': '漁人碼頭（反向）',
@@ -437,6 +449,8 @@ const zhTW: Record<keyof typeof en, string> = {
   'kart.course.works-rev': '高架廠區（反向）',
   'kart.course.zhuwei-rev': '竹圍高架（反向）',
   'kart.course.breakwater-rev': '防波堤屋頂（反向）',
+  'kart.course.beitou-rev': '北投溫泉坡道（反向）',
+  'kart.course.bali-rev': '八里左岸（反向）',
   'kart.race.time': '時間',
   'kart.race.thisLap': '本圈',
   'kart.race.lastLap': '上一圈',

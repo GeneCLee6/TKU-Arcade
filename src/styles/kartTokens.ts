@@ -266,6 +266,8 @@ export const kartBodies = {
   cormorant: { main: '#0E1312', second: '#24302D', accent: '#2BD9A0', glow: '#7AF0C8' },
   // 2026-11-21: the first season's flagship, platinum on black with a violet glow
   kite: { main: '#0D0C12', second: '#3A3848', accent: '#E9E4FF', glow: '#A98BFF' },
+  // 2026-11-23: the second season's flagship, deep blue under a black hood, a red bill, white tips
+  magpie: { main: '#1550B8', second: '#0B1020', accent: '#F0453A', glow: '#F2F7FF' },
 } as const
 
 /**
@@ -595,6 +597,8 @@ export const ledgeScene = {
     works: '#A7836A',
     danhai: '#4A4E63',
     breakwater: '#B9B3A6',
+    // 2026-11-23, season 2: the left bank's pavilion and ferry shed, weathered teak
+    bali: '#9C7A5B',
     other: '#9A958C',
   },
   parapet: '#E8E2D4',

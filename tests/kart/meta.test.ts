@@ -139,20 +139,31 @@ describe('the garage’s picks (shared/kart/meta.ts)', () => {
 })
 
 describe('the season and its flagship', () => {
-  it('season 1’s flagship is over the budget, within the bars, and of the flagship tier', () => {
+  // 2026-11-23: the second season (docs/KART-META.md §7): the blue magpie leads it, and the kite is
+  // back within the budget
+  it('season 2’s flagship is over the budget, within the bars, and of the flagship tier', () => {
     const flagship = seasonFlagship()!
-    expect(flagship).toBe('kite')
-    expect(CURRENT_SEASON).toBe(1)
+    expect(flagship).toBe('magpie')
+    expect(CURRENT_SEASON).toBe(2)
     const spec = kartSpec(flagship)
     expect(spec.tier).toBe('flagship')
-    expect(spec.season).toBe(1)
+    expect(spec.season).toBe(2)
     expect(BUDGET_STATS.reduce((sum, stat) => sum + spec.stats[stat], 0)).toBeGreaterThan(0)
     for (const value of Object.values(spec.stats)) {
       expect(value).toBeGreaterThanOrEqual(STAT_MIN)
       expect(value).toBeLessThanOrEqual(STAT_MAX)
     }
-    // Only a flagship is of that tier
-    expect(KARTS.filter((one) => one.tier === 'flagship').map((one) => one.id)).toEqual(['kite'])
+    // Only a flagship is of that tier: the raw table has both seasons', the season now only its own
+    expect(KARTS.filter((one) => one.tier === 'flagship').map((one) => one.id)).toEqual(['kite', 'magpie'])
+    expect(KARTS.filter((one) => kartSpec(one.id).tier === 'flagship').map((one) => one.id)).toEqual(['magpie'])
+  })
+
+  it('season 1’s flagship stands in its retired form this season: an expert, within the budget', () => {
+    const kite = kartSpec('kite')
+    expect(kite.tier).toBe('expert')
+    expect(kite.season).toBeUndefined()
+    expect(BUDGET_STATS.reduce((sum, stat) => sum + kite.stats[stat], 0)).toBe(0)
+    expect(kite.traits).toEqual(KART_SEASONS[0]!.retired.traits)
   })
 
   it('once its season is over it rejoins the others: its retired tier, back within the budget', () => {

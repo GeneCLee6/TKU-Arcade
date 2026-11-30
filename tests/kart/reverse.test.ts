@@ -109,7 +109,9 @@ describe('reversing a track', () => {
     const guided = REVERSE_TRACK_IDS.filter((id) => trackGuide(id) !== undefined)
     const routed = REVERSE_TRACK_IDS.filter((id) => routeGuide(id) !== undefined)
     expect(guided).toEqual(['wharf-rev', 'lanes-rev'])
-    expect(routed).toEqual(['wharf-rev', 'works-rev', 'zhuwei-rev'])
+    // 2026-11-23, season 2: the hot spring climb's two cuts and the left bank's cycle path (its two
+    // platforms are closed the other way round)
+    expect(routed).toEqual(['wharf-rev', 'works-rev', 'zhuwei-rev', 'beitou-rev', 'bali-rev'])
   })
 
   it('leaves out a fence across a lane flown into, and only that (the quay, the well)', () => {

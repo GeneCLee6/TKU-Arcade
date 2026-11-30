@@ -47,7 +47,7 @@ const sceneName = option('scene', 'race')
 const races = Number(option('races', '5'))
 const TRACKS = [
   'riverside', 'harbour', 'tamkang', 'oldstreet', 'guanyin', 'mangrove',
-  'fort', 'danhai', 'datun', 'wharf', 'lanes', 'works', 'zhuwei', 'breakwater',
+  'fort', 'danhai', 'datun', 'wharf', 'lanes', 'works', 'zhuwei', 'breakwater', 'beitou', 'bali',
 ]
 const SCREENS = {
   desktop: { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, label: '1280x720@1' },

@@ -1016,6 +1016,9 @@ test('the kart page races on Riverside without the tuning tools, and the sound s
     'Zhuwei Flyover',
     // 2026-11-23: the high-platform track
     'Breakwater Roofs',
+    // 2026-11-23: season 2's two, marked new this season
+    'Beitou Hot Spring Climb · NEW',
+    'Bali Left Bank · NEW',
     // 2026-11-23 (#131): every track the other way round
     'Golden Riverbank (Reverse)',
     "Fisherman's Wharf (Reverse)",
@@ -1031,6 +1034,8 @@ test('the kart page races on Riverside without the tuning tools, and the sound s
     'Viaduct Works (Reverse)',
     'Zhuwei Flyover (Reverse)',
     'Breakwater Roofs (Reverse)',
+    'Beitou Hot Spring Climb (Reverse) · NEW',
+    'Bali Left Bank (Reverse) · NEW',
   ])
   await expect(page.getByRole('button', { name: 'Tuning' })).toHaveCount(0)
   await expect(page.getByText('Time trial')).toBeVisible()
@@ -1192,14 +1197,20 @@ test('the garage recommends the track’s quickest karts, and the season flagshi
   // A pick from the three picks that kart
   await meta.locator('[data-meta-pick="hornet"]').click()
   await expect(garage.getByTestId('kart-preview')).toHaveAttribute('data-kart', 'hornet')
-  // The flagship: its tier, its season and what it costs
+  // 2026-11-23: season 2's flagship: its tier, its season, NEW, and what it costs; the season
+  // before's back among the experts
+  await expect(garage.getByTestId('kart-roster-season')).toHaveText('Season 2')
   await garage.getByRole('radio', { name: /Black Kite/ }).click()
+  await expect(garage.getByTestId('kart-tags')).toContainText('Expert')
+  await expect(garage.getByTestId('kart-season')).toHaveCount(0)
+  await garage.getByRole('radio', { name: /Blue Magpie/ }).click()
   await expect(garage.getByTestId('kart-tags')).toContainText('Season flagship')
-  await expect(garage.getByTestId('kart-season')).toHaveText('Season 1')
+  await expect(garage.getByTestId('kart-season')).toHaveText('Season 2')
+  await expect(garage.getByTestId('kart-new')).toHaveText('NEW')
   await expect(garage.getByTestId('kart-flagship-note')).toBeVisible()
   await expect(garage.getByTestId('kart-preview').locator('canvas')).toBeVisible()
   await page.getByRole('button', { name: 'Close the garage' }).click()
-  await expect(page.getByTestId('kart-body')).toHaveValue('kite')
+  await expect(page.getByTestId('kart-body')).toHaveValue('magpie')
   await expect(page.getByTestId('kart-countdown')).toBeVisible({ timeout: 15_000 })
   await expect.poll(() => framesOf(page), { timeout: 30_000 }).toBeGreaterThan(10)
   expect(errors).toEqual([])

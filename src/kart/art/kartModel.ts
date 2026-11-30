@@ -388,6 +388,12 @@ const MARKS: Readonly<Record<KartBody, readonly (readonly [Outline, 'accent' | '
     [[[1, 6], [8, 3], [15, 6], [11, 7.4], [8, 6.4], [5, 7.4]], 'accent'],
     [[[6.4, 7.4], [9.6, 7.4], [11, 15], [8, 11.6], [5, 15]], 'ink'],
   ],
+  // 2026-11-23, the second season's flagship: `magpie` a hooded head over its long tail
+  magpie: [
+    [[[5, 2], [11, 2], [12.4, 5], [8, 7], [3.6, 5]], 'ink'],
+    [[[12, 3], [15.4, 3.6], [12.4, 4.6]], 'accent'],
+    [[[7, 7], [9, 7], [11.6, 15], [8, 13], [4.4, 15]], 'accent'],
+  ],
 }
 
 function paintMark(context: CanvasRenderingContext2D, size: number, body: KartBody, accent: string): void {

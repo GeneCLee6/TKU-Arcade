@@ -5,6 +5,8 @@
 // 2026-11-20: a track with branches (shared/kart/branches.ts) has a second guide, for its route
 // down every branch (`routeRoad`), by the route's own road points: src/kart/bots/routes.ts drives
 // that route with it.
+import { BALI_GUIDE, BALI_ROUTE_GUIDE } from './bali.ts'
+import { BEITOU_GUIDE, BEITOU_ROUTE_GUIDE } from './beitou.ts'
 import { BREAKWATER_GUIDE, BREAKWATER_ROUTE_GUIDE } from './breakwater.ts'
 import { NEEDLE_GUIDE } from './challenge.ts'
 import { DANHAI_GUIDE, DANHAI_ROUTE_GUIDE } from './danhai.ts'
@@ -31,6 +33,9 @@ const GUIDES: Readonly<Record<string, TrackGuide>> = {
   // 2026-11-23: the high-platform track (breakwater.ts), and the night market's roofs (danhai.ts)
   breakwater: BREAKWATER_GUIDE,
   danhai: DANHAI_GUIDE,
+  // 2026-11-23, season 2: the gully's drift jump, the lane's moon gate and the bath alley's slot
+  beitou: BEITOU_GUIDE,
+  bali: BALI_GUIDE,
   // 2026-11-21: the challenge mode's Needle Lane (challenge.ts): both lines through its slots
   'ch-needle': NEEDLE_GUIDE,
 }
@@ -43,6 +48,8 @@ const ROUTE_GUIDES: Readonly<Record<string, TrackGuide>> = {
   zhuwei: ZHUWEI_ROUTE_GUIDE,
   breakwater: BREAKWATER_ROUTE_GUIDE,
   danhai: DANHAI_ROUTE_GUIDE,
+  beitou: BEITOU_ROUTE_GUIDE,
+  bali: BALI_ROUTE_GUIDE,
 }
 
 const own = <T>(table: Readonly<Record<string, T>>, id: string): T | undefined =>

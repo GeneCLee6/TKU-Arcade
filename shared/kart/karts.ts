@@ -72,6 +72,8 @@ export const KART_IDS = [
   'cormorant',
   // 2026-11-21: the first season's flagship (KART_SEASONS)
   'kite',
+  // 2026-11-23: the second season's (KART_SEASONS); the kite is back within the budget
+  'magpie',
 ] as const
 export type KartId = (typeof KART_IDS)[number]
 
@@ -201,6 +203,29 @@ export const FLAGSHIP_TRAITS: KartTraits = {
   wallScrapeDrag: 1.5,
   wallGaugeKeep: 0.4,
   // 2026-11-22: and it slides along a wall only half as steep (walls.ts): a wall hurts it more
+  wallSlideAngle: 0.5,
+}
+
+/**
+ * What makes the second season's flagship what it is (2026-11-23, docs/KART-META.md §7), on top of
+ * its stats (over the budget like the first's, but spent on the drift: top speed, acceleration and
+ * drift charge two points each, a point of handling). Where the first season's is a straight-line
+ * machine whose hard part is the steering, this one's hard part is the drift: it fills its gauge
+ * fastest of all and turns hardest in a slide, but a drift lets go of its slip slowly (held too long
+ * it swings on past the corner), it scrubs more speed sliding and turning without a drift, its top
+ * speed is a touch under the first's, and a wall takes far more of its speed and its gauge.
+ * Measured, not guessed: npm run kart:meta (docs/KART-META.md §7)
+ */
+export const FLAGSHIP_2_TRAITS: KartTraits = {
+  topSpeed: 1.004,
+  acceleration: 0.97,
+  steerResponse: 1.9,
+  driftRecoverRate: 0.82,
+  driftScrub: 1.08,
+  gripScrub: 1.15,
+  wallImpactLoss: 1.6,
+  wallScrapeDrag: 1.5,
+  wallGaugeKeep: 0.4,
   wallSlideAngle: 0.5,
 }
 
@@ -390,6 +415,17 @@ export const KARTS: readonly KartSpec[] = [
     stats: { speed: 2, acceleration: 2, handling: 0, charge: 2, weight: 0 },
     traits: FLAGSHIP_TRAITS,
   },
+  // 2026-11-23, the second season's flagship (KART_SEASONS): over the budget on purpose, a drift
+  // machine, and a handful to drive
+  {
+    id: 'magpie',
+    kind: 'kart',
+    series: 'drift',
+    tier: 'flagship',
+    season: 2,
+    stats: { speed: 2, acceleration: 2, handling: 1, charge: 2, weight: 0 },
+    traits: FLAGSHIP_2_TRAITS,
+  },
 ]
 
 // ── Seasons (2026-11-21, docs/KART-WORLD.md §4.4) ──────────────────────────────────────────────
@@ -423,10 +459,24 @@ export const KART_SEASONS: readonly KartSeason[] = [
       traits: { steerResponse: 1.3, wallImpactLoss: 1.2 },
     },
   },
+  // 2026-11-23 (owner: "an era has one kart everyone agrees is the quickest"): the second season.
+  // When a third begins, the magpie comes back within the budget as a drift machine
+  {
+    season: 2,
+    flagship: 'magpie',
+    retired: {
+      tier: 'expert',
+      stats: { speed: 1, acceleration: -1, handling: -2, charge: 2, weight: -1 },
+      traits: { driftRecoverRate: 0.9, wallImpactLoss: 1.2 },
+    },
+  },
 ]
 
-/** The season now: its flagship is the one over the budget */
-export const CURRENT_SEASON = 1
+/**
+ * The season now: its flagship is the one over the budget. 2026-11-23: the second (the kite back
+ * within the budget, inSeason)
+ */
+export const CURRENT_SEASON = 2
 
 /**
  * A machine as it stands in season `now`: a flagship of an earlier season in its retired form, any

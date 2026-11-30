@@ -8,6 +8,12 @@
 //   back along the flanks, a forked tail (the bird's own sign) over twin thrusters, and a glowing
 //   keel. Open (a full boost): the wings swing out and level, their tips kick up, the forked tail
 //   splays wide, the spine's crest stands, the nose drops and stretches, and the keel's core blazes.
+// - `magpie` (2026-11-23, the second season's): the blue magpie of the hills above the river, a
+//   bird with a black hood, a red bill and a tail longer than its body. A teardrop hull in deep blue,
+//   a black hood over the cockpit, a red bill, short swept wings tucked along the flanks and a long
+//   tail of three white-tipped streamers trailing over twin thrusters. Open: the streamers fan out
+//   and lift like a tail spread in a glide, the wings open and tilt, the hood's crest stands, the
+//   bill reaches, and the keel's core blazes.
 //
 // Same footprint and frame as the others: about 1.5 m wide and 2.6 m long closed, -z forward.
 import type { Object3D } from 'three'
@@ -146,4 +152,151 @@ function kite(kit: BodyKit, chassis: Object3D): BodyFit {
   }
 }
 
-export const FLAGSHIP_BODIES = { kite }
+function magpie(kit: BodyKit, chassis: Object3D): BodyFit {
+  const { paint } = kit
+  // The teardrop: a full, rounded front tapering into a long, thin tail
+  kit.put(
+    chassis,
+    hull([
+      { z: -1.08, w: 0.12, top: 0.08, bottom: 0.05, y: -0.01, sw: 0.55 },
+      { z: -0.74, w: 0.3, top: 0.2, bottom: 0.09, sw: 0.6 },
+      { z: -0.2, w: 0.42, top: 0.28, bottom: 0.11, sw: 0.6 },
+      { z: 0.36, w: 0.36, top: 0.25, bottom: 0.1, sw: 0.55 },
+      { z: 0.86, w: 0.2, top: 0.19, bottom: 0.08, sw: 0.5 },
+      { z: 1.16, w: 0.1, top: 0.13, bottom: 0.06, y: 0.03 },
+    ]),
+    paint.main,
+  )
+  cockpit(kit, chassis, 0.26, 0.26, 0.23)
+  kit.decal(chassis, 'number', 0.2, 0.1, 0, 0.22, -0.6, 'up', 0.36)
+  // The black hood over the front of the cockpit, and the crest on it that stands
+  kit.put(chassis, wedge(0.34, 0.5, 0.05, 0.12), paint.second, 0, 0.24, -0.42)
+  const crest = hinge(chassis, 0, 0.32, -0.2)
+  kit.put(
+    crest,
+    blade(
+      [
+        [-0.14, 0],
+        [0.12, 0],
+        [0.3, 0.1],
+        [0.2, 0.14],
+      ],
+      0.022,
+    ),
+    paint.second,
+  )
+  kit.morph(crest, { rx: -0.5, from: 0.3 })
+  // The red bill: it reaches when open
+  const bill = hinge(chassis, 0, 0.03, -1.04)
+  kit.put(
+    bill,
+    hull([
+      { z: -0.26, w: 0.01, top: 0.01, bottom: 0.015, y: -0.03 },
+      { z: -0.12, w: 0.06, top: 0.045, bottom: 0.03, sw: 0.5 },
+      { z: 0.04, w: 0.12, top: 0.07, bottom: 0.05, sw: 0.5 },
+    ]),
+    paint.accent,
+  )
+  kit.morph(bill, { z: -1.12, sz: 1.3, until: 0.6 })
+  kit.strip(chassis, 0, 0.3, 0.1, 0.9, 0, paint.glow)
+  for (const side of SIDES) {
+    // A low front wing in carbon, red end plates
+    kit.put(
+      chassis,
+      plate(
+        [
+          [0, -0.1],
+          [side * 0.44, 0.02],
+          [side * 0.44, 0.15],
+          [0, 0.1],
+        ],
+        0.02,
+      ),
+      paint.carbon,
+      side * 0.06,
+      -0.08,
+      -0.9,
+    )
+    kit.put(
+      chassis,
+      blade(
+        [
+          [-0.05, -0.02],
+          [0.16, -0.02],
+          [0.16, 0.08],
+          [0.03, 0.05],
+        ],
+        0.02,
+      ),
+      paint.accent,
+      side * 0.5,
+      -0.06,
+      -0.9,
+    )
+    slit(kit, chassis, paint.headLamp, 0.1, side * 0.15, 0.08, -0.96, side * -0.5)
+    skirt(kit, chassis, side, side * 0.44, -0.02, -0.55, 0.8)
+    kit.strip(chassis, side * 0.32, 0.24, 0.05, 1.0, side * -0.03)
+    // A short swept wing tucked along each flank: it opens and tilts
+    const wing = hinge(chassis, side * 0.38, 0.12, -0.05)
+    kit.put(
+      wing,
+      plate(
+        [
+          [0, -0.22],
+          [side * 0.2, -0.1],
+          [side * 0.42, 0.42],
+          [side * 0.3, 0.56],
+          [0, 0.38],
+        ],
+        0.03,
+      ),
+      paint.second,
+    )
+    kit.put(wing, box(0.06, 0.035, 0.24), paint.glow, side * 0.36, 0.02, 0.46).rotation.y =
+      side * 0.3
+    kit.decal(wing, 'mark', 0.15, 0.15, side * 0.2, 0.032, 0.18)
+    wing.rotation.z = side * -0.28
+    wing.rotation.y = side * -0.16
+    kit.morph(wing, { ry: side * 0.42, rz: side * 0.2, y: 0.14, from: 0.1 })
+    kit.put(chassis, box(0.12, 0.03, 0.03), paint.tailLamp, side * 0.12, 0.16, 1.15)
+    thruster(kit, chassis, side * 0.18, 0.06, 1.3, 0.14, 0.24)
+  }
+  // The long tail: three streamers, the middle one longest, each with a white tip, laid close
+  // together behind; open, they fan out and lift
+  for (const way of [-1, 0, 1]) {
+    const long = way === 0 ? 1.15 : 0.95
+    const streamer = hinge(chassis, way * 0.05, 0.2, 0.9)
+    kit.put(
+      streamer,
+      blade(
+        [
+          [-0.05, 0],
+          [0.05, 0],
+          [0.07, long],
+          [-0.07, long],
+        ],
+        0.026,
+      ),
+      paint.main,
+    )
+    kit.put(streamer, box(0.15, 0.03, 0.2), paint.glow, 0, 0.01, long - 0.06)
+    if (way === 0) kit.decal(streamer, 'number', 0.2, 0.1, 0, 0.03, 0.5, 'up', 0.2)
+    streamer.rotation.x = 0.1
+    streamer.rotation.y = way * 0.06
+    kit.morph(streamer, { ry: way * 0.42, rx: way === 0 ? -0.22 : -0.16, y: 0.24, from: 0.15 })
+  }
+  // The glowing keel under the hull: its core blazes when open
+  const keel = hinge(chassis, 0, -0.06, 0.08)
+  kit.put(keel, box(0.14, 0.04, 1.1), paint.core)
+  kit.morph(keel, { sx: 1.7, sy: 1.3 })
+  coreHatch(kit, chassis, 0.255, 0.8, 0.96, 0.08)
+  return {
+    seat: { y: 0, z: 0.26 },
+    rearContacts: [
+      [-0.5, 1.08],
+      [0.5, 1.08],
+    ],
+  }
+}
+
+export const FLAGSHIP_BODIES = { kite, magpie }

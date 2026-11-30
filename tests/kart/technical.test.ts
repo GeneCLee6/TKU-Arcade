@@ -60,6 +60,10 @@ const PLAN: Record<
   zhuwei: { key: 'zhuwei@2', straight: 0.44, was: 0.44, longest: 270, jumps: 1, hilly: true },
   // 2026-11-23, the high-platform track: three ramps, each with a straight to come down on
   breakwater: { key: 'breakwater', straight: 0.5, was: 0.5, longest: 370, jumps: 3, hilly: true },
+  // 2026-11-23, season 2: the hot spring climb, a figure of eight with every track format there is
+  beitou: { key: 'beitou', straight: 0.48, was: 0.48, longest: 280, jumps: 1, hilly: true },
+  // 2026-11-23, season 2: the left bank, two high platforms with long ways round their buildings
+  bali: { key: 'bali', straight: 0.47, was: 0.47, longest: 270, jumps: 3, hilly: true },
 }
 
 const load = (id: RaceTrackId): Track => raceTrack(id)!
