@@ -1,11 +1,14 @@
 import {
   memo,
+  useCallback,
+  useMemo,
   useId,
   useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
   type KeyboardEvent,
+  type RefObject,
 } from 'react'
 import styled, { keyframes } from 'styled-components'
 import type { FullBoard as Board, FullCell } from '../../../../shared/games/promotion/boardFull.ts'
@@ -87,10 +90,10 @@ export function FullBoard({
   const t = useT()
   const hintId = useId()
   const prefix = `fb${useId().replace(/\W/g, '')}`
-  const ids = { l: `${prefix}l`, p: `${prefix}p`, g: `${prefix}g`, s: `${prefix}s` }
-  const paints = Object.fromEntries(
-    Object.entries(ids).map(([key, id]) => [key, `url(#${id})`]),
-  ) as Paints
+  // 2026-11-30 (docs/BOARD-PERF.md §3.2): made once, so that the memoised gradients and cells keep
+  // their props and sit out a move, a roll's playback or a chat message. New objects every render
+  // had all of the board's cells drawn again each time
+  const { ids, paints } = useMemo(() => paintIds(prefix), [prefix])
   const points = piecePoints(pieces, layout)
   const flown = flight && !reducedMotion ? flightPath(flight, pieces, layout) : null
   const here = pieces.find((piece) => piece.seat === activeSeat)?.cell ?? null
@@ -98,54 +101,70 @@ export function FullBoard({
   return (
     <>
       <VisuallyHidden id={hintId}>{t('board.keyboardHint')}</VisuallyHidden>
-      <Svg
-        viewBox={`0 0 ${layout.width} ${layout.height}`}
-        style={{ width: width ?? '100%' }}
-        role="group"
-        aria-label={t('games.promotion.full.boardLabel', {
-          count: board.cells.length,
-          depts: board.depts.length,
-        })}
-        aria-describedby={hintId}
-        data-full-board=""
-      >
-        <Gradients ids={ids} />
-        <Frame layout={layout} lacquer={paints.l} />
-        {isSquare(layout) && <Centre square={layout.square} gold={paints.g} bank={bank} />}
-        <Cells
-          board={board}
-          layout={layout}
-          selected={selected}
-          here={here}
-          hereSeat={activeSeat}
-          onSelect={onSelect}
-          paints={paints}
-          dense={dense}
-        />
-        {layout.rungs.length > 0 && <Ladder rungs={layout.rungs} grades={grades} />}
-        {pending && layout.byId.get(pending.cell) && (
-          <PendingRing box={layout.byId.get(pending.cell) as FullCellBox} seat={pending.seat} />
-        )}
-        {flown && flight && (
-          <FlightLine
-            key={`${flight.from}>${flight.to}`}
-            d={flown.d}
-            pathLength={1}
-            stroke={flight.fall ? paint.face.zang : seatColor(flight.seat)}
+      <BoardFrame data-board-frame="" style={{ width: width ?? '100%' }}>
+        <Svg
+          viewBox={`0 0 ${layout.width} ${layout.height}`}
+          style={{ width: '100%' }}
+          role="group"
+          aria-label={t('games.promotion.full.boardLabel', {
+            count: board.cells.length,
+            depts: board.depts.length,
+          })}
+          aria-describedby={hintId}
+          data-full-board=""
+        >
+          <Gradients ids={ids} />
+          <Frame layout={layout} lacquer={paints.l} />
+          {isSquare(layout) && <Centre square={layout.square} gold={paints.g} bank={bank} />}
+          <Cells
+            board={board}
+            layout={layout}
+            selected={selected}
+            here={here}
+            hereSeat={activeSeat}
+            onSelect={onSelect}
+            paints={paints}
+            dense={dense}
           />
+          {layout.rungs.length > 0 && <Ladder rungs={layout.rungs} grades={grades} />}
+          {pending && layout.byId.get(pending.cell) && (
+            <PendingRing box={layout.byId.get(pending.cell) as FullCellBox} seat={pending.seat} />
+          )}
+          {flown && flight && (
+            <FlightLine
+              key={`${flight.from}>${flight.to}`}
+              d={flown.d}
+              pathLength={1}
+              stroke={flight.fall ? paint.face.zang : seatColor(flight.seat)}
+            />
+          )}
+          {pieces.map((piece) => (
+            <Piece
+              key={piece.seat}
+              piece={piece}
+              point={points.get(piece.seat)}
+              trail={flown && flight?.seat === piece.seat ? flown.trail : null}
+              reducedMotion={reducedMotion}
+              sheen={paints.s}
+            />
+          ))}
+        </Svg>
+        {/* 2026-11-30 (docs/BOARD-PERF.md §3.5): the pulsing ring of whose turn it is, over the board
+            and out of its drawing. Inside it, every frame of the pulse laid out and drew all of the
+            board again (three quarters of a slowed phone's time while the game waits on a roll);
+            here the pulse and the moves are transforms of a box of its own, the compositor's */}
+        {activeSeat !== null && points.get(activeSeat) && (
+          <RingLayer>
+            <Ring
+              key={activeSeat}
+              point={points.get(activeSeat) as Point}
+              boardWidth={layout.width}
+              trail={flown && flight?.seat === activeSeat ? flown.trail : null}
+              reducedMotion={reducedMotion}
+            />
+          </RingLayer>
         )}
-        {pieces.map((piece) => (
-          <Piece
-            key={piece.seat}
-            piece={piece}
-            point={points.get(piece.seat)}
-            active={piece.seat === activeSeat}
-            trail={flown && flight?.seat === piece.seat ? flown.trail : null}
-            reducedMotion={reducedMotion}
-            sheen={paints.s}
-          />
-        ))}
-      </Svg>
+      </BoardFrame>
     </>
   )
 }
@@ -809,29 +828,18 @@ function Badges({ box, faces, t }: { box: FullCellBox; faces: FullFace[] | undef
 function Piece({
   piece,
   point,
-  active,
   trail,
   reducedMotion,
   sheen,
 }: {
   piece: FullPiece
   point: Point | undefined
-  active: boolean
   trail: Point[] | null
   reducedMotion: boolean
   sheen: string
 }) {
   const ref = useRef<SVGGElement>(null)
-  const frames = trail?.map(({ x, y }) => `translate(${x}px, ${y}px)`).join('|') ?? null
-
-  useLayoutEffect(() => {
-    if (!frames || !ref.current?.animate) return undefined
-    const animation = ref.current.animate(
-      frames.split('|').map((transform) => ({ transform })),
-      { duration: STEP_MS, easing: 'ease-in-out' },
-    )
-    return () => animation.cancel()
-  }, [frames])
+  useFlight(ref, trail)
 
   if (!point) return null
   return (
@@ -842,7 +850,6 @@ function Piece({
       aria-hidden="true"
       data-seat={piece.seat}
     >
-      {active && <TurnRing r={PIECE_RADIUS + 4} $still={reducedMotion} />}
       <ellipse cx={1.2} cy={6.5} rx={PIECE_RADIUS} ry={7} fill={paint.shade} opacity={0.4} />
       <circle r={PIECE_RADIUS} style={{ fill: seatColor(piece.seat) }} stroke={paint.ink} strokeWidth={1.3} />
       <circle r={PIECE_RADIUS} fill={sheen} />
@@ -850,6 +857,94 @@ function Piece({
     </PieceGroup>
   )
 }
+
+/**
+ * A piece's flight along `trail`, on the element `ref` holds, each point as `to` makes it a transform.
+ * The keyframes as text: a re-render in mid-air (someone's chat, someone leaving) is the same flight
+ * and must not start it over
+ */
+function useFlight(
+  ref: RefObject<Element | null>,
+  trail: Point[] | null,
+  to: (point: Point) => string = ({ x, y }) => `translate(${x}px, ${y}px)`,
+): void {
+  const frames = trail?.map(to).join('|') ?? null
+  useLayoutEffect(() => {
+    if (!frames || !ref.current?.animate) return undefined
+    const animation = ref.current.animate(
+      frames.split('|').map((transform) => ({ transform })),
+      { duration: STEP_MS, easing: 'ease-in-out' },
+    )
+    return () => animation.cancel()
+  }, [ref, frames])
+}
+
+/** The turn ring's radius, and half the side of the square it is drawn in (its stroke inside) */
+const RING_RADIUS = PIECE_RADIUS + 4
+const RING_HALF = RING_RADIUS + 2
+
+/**
+ * The ring round the piece whose turn it is, where the piece is, gliding and flying with it: a box a
+ * ring wide, moved by a transform in its own size (a percentage of it), so that it scales with the
+ * board without measuring it
+ */
+function Ring({
+  point,
+  boardWidth,
+  trail,
+  reducedMotion,
+}: {
+  point: Point
+  boardWidth: number
+  trail: Point[] | null
+  reducedMotion: boolean
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const at = useCallback(
+    ({ x, y }: Point) =>
+      `translate(${((x - RING_HALF) / (2 * RING_HALF)) * 100}%, ${((y - RING_HALF) / (2 * RING_HALF)) * 100}%)`,
+    [],
+  )
+  useFlight(ref, trail, at)
+  return (
+    <RingSpot
+      ref={ref}
+      $glide={!reducedMotion && !trail}
+      style={{ width: `${((2 * RING_HALF) / boardWidth) * 100}%`, transform: at(point) }}
+    >
+      <RingPulse aria-hidden="true" viewBox={`${-RING_HALF} ${-RING_HALF} ${2 * RING_HALF} ${2 * RING_HALF}`} $still={reducedMotion}>
+        <TurnRing r={RING_RADIUS} />
+      </RingPulse>
+    </RingSpot>
+  )
+}
+
+/** The board and the ring over it, one box */
+const BoardFrame = styled.div`
+  position: relative;
+  max-width: none;
+`
+
+const RingLayer = styled.div`
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+`
+
+const RingSpot = styled.div<{ $glide: boolean }>`
+  position: absolute;
+  top: 0;
+  left: 0;
+  transition: ${(p) => (p.$glide ? 'transform 220ms ease-out' : 'none')};
+`
+
+const RingPulse = styled.svg<{ $still: boolean }>`
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  animation: ${(p) => (p.$still ? 'none' : pulse)} 1200ms ease-in-out infinite;
+`
 
 const Svg = styled.svg`
   display: block;
@@ -925,9 +1020,17 @@ const pulse = keyframes`
   }
 `
 
-const TurnRing = styled.circle<{ $still: boolean }>`
+const TurnRing = styled.circle`
   fill: none;
   stroke: ${paint.ink};
   stroke-width: 3;
-  animation: ${(p) => (p.$still ? 'none' : pulse)} 1200ms ease-in-out infinite;
 `
+
+/** The board's gradient ids and the paints that use them, unique to `prefix` */
+function paintIds(prefix: string): { ids: Paints; paints: Paints } {
+  const ids = { l: `${prefix}l`, p: `${prefix}p`, g: `${prefix}g`, s: `${prefix}s` }
+  const paints = Object.fromEntries(
+    Object.entries(ids).map(([key, id]) => [key, `url(#${id})`]),
+  ) as Paints
+  return { ids, paints }
+}

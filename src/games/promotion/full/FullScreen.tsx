@@ -802,7 +802,8 @@ const Viewport = styled.div<{ $zoomed: boolean }>`
   background: ${color.bg};
   border-radius: ${radius.component}px;
 
-  & > svg {
+  & > svg,
+  & > [data-board-frame] {
     margin: auto;
     flex: none;
   }

@@ -53,27 +53,37 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** A gesture, then the frame after it: the context is made once that frame is painted (lib/audio.ts) */
+async function unlocked(): Promise<void> {
+  unlockSound()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+}
+
 describe('sound', () => {
-  it('stays silent until a gesture has unlocked it', () => {
+  it('stays silent until a gesture has unlocked it', async () => {
     playCue('land')
     expect(oscillators).toBe(0)
     unlockSound()
+    // Not inside the gesture itself: that would hold up its frame
+    playCue('land')
+    expect(oscillators).toBe(0)
+    await unlocked()
     playCue('land')
     expect(oscillators).toBe(1)
   })
 
   it.each<SoundCue>(['roll', 'move', 'land', 'demote', 'turn', 'win'])(
     'can play %s without a sound file',
-    (cue) => {
-      unlockSound()
+    async (cue) => {
+      await unlocked()
       playCue(cue)
       expect(oscillators).toBeGreaterThan(0)
     },
   )
 
-  it('is on by default; muting silences it and is remembered', () => {
+  it('is on by default; muting silences it and is remembered', async () => {
     expect(isSoundOn()).toBe(true)
-    unlockSound()
+    await unlocked()
     setSoundOn(false)
     expect(isSoundOn()).toBe(false)
     playCue('land')
@@ -85,8 +95,9 @@ describe('sound', () => {
     expect(oscillators).toBe(1)
   })
 
-  it('wakes a context the browser has suspended, and is silent until it wakes', () => {
+  it('wakes a context the browser has suspended, and is silent until it wakes', async () => {
     state = 'suspended'
+    await unlocked()
     unlockSound()
     expect(resumed).toBe(1)
     playCue('land')
