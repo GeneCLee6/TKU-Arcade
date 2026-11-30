@@ -626,7 +626,8 @@ export function mergeTree(
   const byMaterial = new Map<Material, BufferGeometry[]>()
   for (const mesh of meshes) {
     if (Array.isArray(mesh.material)) continue
-    const own = material ?? (mesh.material as Material)
+    // 2026-11-30: a copy kept apart only for drawing (kartModel.ts's skin paint) merges with its original
+    const own = material ?? (((mesh.material as Material).userData.mergeAs as Material | undefined) ?? (mesh.material as Material))
     const source = mesh.geometry
     // 2026-11-23 (§4.91): a skinned limb as its bones hold it now (driverSkin.ts)
     const piece =

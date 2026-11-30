@@ -494,6 +494,9 @@ export function buildKartModel(
   let carbon: Material | null = ghostPaint
   // 2026-11-20 (docs/KART-PERF.md): every paint of a moving part drawn as one (kartParts.ts's flatten)
   let paintAll: Material | undefined
+  // 2026-11-30 (docs/KART-PERF.md §17): the same paint for the driver's skinned limbs, its own copy:
+  // one material drawn skinned and not by turns changed its shader back and forth every frame
+  let skinPaint: Material | undefined
   if (!carbon) {
     const weave = carbonTexture(detailLevel === 'high')
     textures.push(weave)
@@ -516,6 +519,9 @@ export function buildKartModel(
       woven: true,
     })
     paintAll = own(createPaintMaterial(environment, weave, bodyDetailTexture(detailLevel)))
+    skinPaint = own(createPaintMaterial(environment, weave, bodyDetailTexture(detailLevel)))
+    // Merged still (the far version) with the rest of the paint, as before: one draw
+    skinPaint.userData.mergeAs = paintAll
   }
   const glowColour = new Color(colours.glow)
   const core = lit(colours.glow)
@@ -606,7 +612,7 @@ export function buildKartModel(
   }
   const kit: BodyKit = {
     paint,
-    ...(paintAll ? { allPaint: paintAll } : {}),
+    ...(skinPaint ? { allPaint: skinPaint } : {}),
     put,
     colour,
     morph: (object, to) => morphs.push(morphOf(object, to, morphEase)),
@@ -872,7 +878,6 @@ export function buildKartModel(
       farLooks.push(look)
     }
     for (const morph of morphs) morph(0)
-    for (const look of farLooks) chassis.add(look)
   }
   // The shadow's stand-ins, closed and open: drawn into the shadow map only (they write nothing to
   // the picture), one draw where the parts were one a material and a moving part
@@ -893,6 +898,23 @@ export function buildKartModel(
     for (const mesh of parts) mesh.castShadow = false
   }
   let far = false
+  // 2026-11-30 (docs/KART-PERF.md §17): what is hidden is also taken out of the tree, so that three.js
+  // does not work out where each of its pieces is every frame (it does for hidden ones too): near,
+  // the far version (built above, out of the tree); far, each of the chassis's parts made of nothing
+  // but the near version's meshes (not the thrusters' mouths, which carry the boost's flame, nor
+  // anything added to the kart since). Put back, a piece is placed afresh by the next frame drawn
+  const nozzleSet = new Set<Object3D>(nozzles)
+  const partSet = new Set<Object3D>(parts)
+  const nearOnly = (top: Object3D) => {
+    let only = true
+    top.traverse((object) => {
+      if (nozzleSet.has(object)) only = false
+      else if (object instanceof Mesh) only &&= partSet.has(object)
+      else if (object.type !== 'Group' && object.type !== 'Object3D' && object.type !== 'Bone') only = false
+    })
+    return only
+  }
+  let stowed: Object3D[] = []
 
   // The glow on the road beneath, and the pool of the head lamps ahead: not on a ghost
   let under: Mesh | null = null
@@ -978,6 +1000,15 @@ export function buildKartModel(
       far = wanted
       for (const mesh of parts) mesh.visible = !far
       if (!far) for (const look of farLooks) look.visible = false
+      if (far) {
+        stowed = chassis.children.filter(nearOnly)
+        if (stowed.length > 0) chassis.remove(...stowed)
+        chassis.add(...farLooks)
+      } else {
+        chassis.remove(...farLooks)
+        if (stowed.length > 0) chassis.add(...stowed)
+        stowed = []
+      }
     },
     update(look, seconds, hit = 0) {
       const dazed = Math.max(hit, look.dazed ?? 0)

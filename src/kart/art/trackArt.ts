@@ -20,6 +20,7 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  MeshDepthMaterial,
   MeshLambertMaterial,
   MeshStandardMaterial,
   Object3D,
@@ -1054,7 +1055,19 @@ export function buildTrackArt(
       instances.instanceMatrix.setUsage(DynamicDrawUsage)
       instances.instanceMatrix.needsUpdate = true
       instances.computeBoundingSphere()
+      // 2026-11-30 (docs/KART-PERF.md §17): none to draw at this density (a grandstand that found no
+      // room): three.js would still set up its shader and draw zero of it every frame
+      if (instances.count === 0) instances.visible = false
     }
+  }
+  // 2026-11-30 (§17): into the shadow map, the instanced casters with a depth material of their own,
+  // the same as three.js's: its one shared depth material, drawn instanced and not by turns, changed
+  // its shader back and forth every frame (looked up afresh each time)
+  if (level.shadows) {
+    const instancedDepth = own(new MeshDepthMaterial())
+    group.traverse((object) => {
+      if (object instanceof InstancedMesh && object.castShadow) object.customDepthMaterial = instancedDepth
+    })
   }
 
   return {
