@@ -18,6 +18,8 @@ test.beforeEach(async ({ context }, info) => {
 
 /** Lays a short track in the editor and returns its share link */
 async function layTrack(page: import('@playwright/test').Page): Promise<string> {
+  // Welcomed already: no templates or tour over the starter loop
+  await page.addInitScript(() => localStorage.setItem('tku-arcade.kart.editor.welcomed', '1'))
   await page.goto('/kart/editor')
   const editor = page.getByTestId('kart-editor')
   await expect(editor).toBeVisible()
@@ -38,6 +40,9 @@ async function layTrack(page: import('@playwright/test').Page): Promise<string> 
   await page.getByTestId('kart-editor-share').click()
   const link = await page.getByTestId('kart-editor-link').inputValue()
   expect(link).toMatch(/\/kart\?custom=[A-Za-z0-9_-]+$/)
+  // The share card is a sheet over the editor (2026-11-30): closed again
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('kart-editor-share-panel')).toBeHidden()
   return link
 }
 
