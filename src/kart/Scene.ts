@@ -1,3 +1,4 @@
+import { jankActive, jankFirst, jankMark } from './jank.ts'
 import {
   BoxGeometry,
   Group,
@@ -230,6 +231,8 @@ export interface KartScene {
    * (the scene, the shadow map, the picture's development), and what is held on it
    */
   stats(): RenderStats
+  /** 2026-11-30 (jank.ts): every object under the scene, visible or not (walks the whole scene) */
+  objects(): number
   /** The last frame's draw calls and triangles alone, without allocating */
   drawn(): { readonly calls: number; readonly triangles: number }
   /**
@@ -714,6 +717,7 @@ export function createKartScene(
         if (ghostKart) ghostKart.group.visible = false
         return
       }
+      if (!ghostKart) jankMark('ghost-model')
       ghostKart ??= buildKartModel(false, true, body, driver, finish)
       if (!ghostKart.group.parent) scene.add(ghostKart.group)
       ghostKart.group.visible = true
@@ -742,6 +746,7 @@ export function createKartScene(
           model = undefined
         }
         if (!model) {
+          jankMark(`kart-model:${body}`)
           model = buildKartModel(false, false, body, other.driver, finish, { far: true, outfit: otherOutfit })
           otherKarts.set(other.id, model)
           scene.add(model.group)
@@ -784,14 +789,22 @@ export function createKartScene(
       }
     },
     items(props, frameSeconds) {
+      if (!itemArt) jankMark('item-art')
       itemArt ??= createItemArt(scene, roadHeight)
+      if (jankActive()) {
+        for (const shot of props.shots) jankFirst(`shot:${shot.item}`)
+        if (props.shields.length > 0) jankFirst('shield')
+        if ((props.mirrors?.length ?? 0) > 0) jankFirst('mirror')
+      }
       itemArt.update(props.boxes, props.shields, frameSeconds, props.shots, props.mirrors)
     },
     hits(frame, frameSeconds) {
       spins = frame.spins
       shake = frame.shake ?? { x: 0, y: 0 }
       if (!hitArt && frame.bursts.length === 0) return
+      if (!hitArt) jankMark('hit-art')
       hitArt ??= createHitArt(scene, roadHeight)
+      if (jankActive()) for (const burst of frame.bursts) jankFirst(`burst:${burst.kind}`)
       hitArt.update(frame.bursts, frameSeconds)
     },
     project: (points) => points.map(([x, y, z]) => onScreen(x, y, z)),
@@ -803,6 +816,13 @@ export function createKartScene(
     sightBlocked: (from, to) => (sight ??= art ? createSightTest(art.group) : () => false)(from, to),
     drawingBuffer: () => `${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`,
     drawn: () => renderer.info.render,
+    objects: () => {
+      let count = 0
+      scene.traverse(() => {
+        count++
+      })
+      return count
+    },
     stats: () => ({
       calls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,

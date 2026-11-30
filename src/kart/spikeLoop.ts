@@ -1,3 +1,4 @@
+import { jankFirst, jankMark, startJank, type JankLog } from './jank.ts'
 import { TEST_ARENA } from '../../shared/kart/arena.ts'
 import type { OutfitId } from '../../shared/kart/outfits.ts'
 import { loadOutfit } from './bodies.ts'
@@ -306,6 +307,11 @@ export interface SpikeDebug {
   jsMs?: number
   /** The same, summed over every frame drawn so far: calls, triangles and JS milliseconds */
   totals?: { frames: number; calls: number; triangles: number; jsMs: number }
+  /**
+   * 2026-11-30 (docs/KART-PERF.md §15, jank.ts): every frame's gap and JS time, and the long frames
+   * with what happened in them; only when the page set `window.__kartJank` before the race
+   */
+  jank?: JankLog
   /** 2026-11-20 (§4.46): the song and its part asked for this frame, `song:section` */
   music?: string
   /**
@@ -509,9 +515,17 @@ export interface SpikeStep {
   readonly hitBefore: number
 }
 
-const sameHud = (a: SpikeHud | undefined, b: SpikeHud): boolean =>
+/**
+ * 2026-11-30 (docs/KART-PERF.md §15): a HUD whose speed alone changed goes to the page at most this
+ * often (ms). Each HUD handed on is a React render of the whole race screen, and the speed changes
+ * nearly every frame: 20-35 renders a second, run between two frames, where a slow phone feels them
+ * as an uneven frame rate. Anything else that changes (the gauge, a boost, an item) goes at once
+ */
+const SPEED_EVERY_MS = 100
+
+/** Everything on the HUD but the speed is the same */
+const sameHudButSpeed = (a: SpikeHud | undefined, b: SpikeHud): boolean =>
   !!a &&
-  a.speed === b.speed &&
   a.gauge === b.gauge &&
   a.hits === b.hits &&
   a.storedBoosts === b.storedBoosts &&
@@ -526,6 +540,9 @@ const sameHud = (a: SpikeHud | undefined, b: SpikeHud): boolean =>
   (a.combo ?? 0) === (b.combo ?? 0) &&
   (a.perfectReady ?? false) === (b.perfectReady ?? false) &&
   (a.gains ?? 0) === (b.gains ?? 0)
+
+const sameHud = (a: SpikeHud | undefined, b: SpikeHud): boolean =>
+  sameHudButSpeed(a, b) && a!.speed === b.speed
 
 /**
  * The game loop, outside React (docs/ARCHITECTURE.md §4): rendering follows the display, the physics
@@ -685,6 +702,8 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
     crossings: 0,
     nextGate: 0,
   }
+  const jank = startJank()
+  if (jank) debug.jank = jank.log
   window.__kartSpike = debug
   scene.snapCamera(run.kart.heading, run.kart.y)
 
@@ -694,6 +713,8 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
   let lastFrame: number | undefined
   let handle = 0
   let lastHud: SpikeHud | undefined
+  // When the HUD last went to the page (SPEED_EVERY_MS)
+  let hudAt = -Infinity
   let bursts = 0
   /** How hard the last boost kicked (feelFx.ts) */
   let burstPower = 0
@@ -734,6 +755,7 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
   const frame = (now: number) => {
     handle = requestAnimationFrame(frame)
     const workFrom = performance.now()
+    jank?.begin()
     if (firstFrameAt === null) {
       firstFrameAt = now
       // (2026-11-23, QA sweep: a first frame in the very frame the loop started is stamped with that
@@ -839,6 +861,7 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
         }
         if (was === 'countdown' && trial.phase === 'racing') {
           callout = louder(callout, calloutAtStart(trial.start))
+          if (jank) jankMark('go')
           if (keyOfRecords) {
             recorder = startRecording(keyOfRecords)
             recordStep(recorder, 0, run.kart)
@@ -936,6 +959,7 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
       // One hit per crash, not one per step of pushing against the wall after it
       if (run.hitSpeed >= HIT_SPEED && before.hitSpeed < HIT_SPEED) {
         hits++
+        if (jank) jankFirst('wall-hit')
         audio.hit(run.impact)
       }
       debug.input = input
@@ -976,6 +1000,7 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
       }
     }
     const boostKind = forced ?? boostKindOf(current, launchKind)
+    if (jank && boostKind) jankFirst(`boost:${boostKind}`)
     const boosting = boostKind !== null || kartBoosting(current)
     const open = boostKind !== null && BOOST_FX[boostKind].transforms
     if (open !== shapeOpen) {
@@ -1106,12 +1131,14 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
         debug.items = { ...wanted, bursts: [] }
       } else scene.hits({ spins: new Map(), bursts: [] }, frameMs / 1000)
     }
+    const drawFrom = jank ? performance.now() : 0
     scene.draw(
       pose,
       { heading: current.heading, vx: current.vx, vz: current.vz, boosting, skidding },
       frameMs / 1000,
       look,
     )
+    const drawMs = jank ? performance.now() - drawFrom : 0
     net?.drawn(scene)
     audio.update({
       speed: look.speed,
@@ -1208,9 +1235,14 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
       const ghost = chased()
       scene.ghost(ghost ? ghostPose(ghost, trial.steps) : null)
     }
-    if (!sameHud(lastHud, hud)) {
+    if (
+      !sameHud(lastHud, hud) &&
+      (!sameHudButSpeed(lastHud, hud) || now - hudAt >= SPEED_EVERY_MS)
+    ) {
       lastHud = hud
+      hudAt = now
       options.onHud(hud)
+      if (jank) jank.log.hud++
     }
 
     // The JS a frame took, smoothed, and what it drew (docs/KART-PERF.md)
@@ -1222,6 +1254,11 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
     totals.calls += drawn.calls
     totals.triangles += drawn.triangles
     totals.jsMs += workMs
+    if (jank) {
+      const phase = !trial ? 'free' : introNow ? 'intro' : trial.phase
+      const race = trial && trial.phase !== 'countdown' ? seconds(trial.steps) : 0
+      jank.frame(now, workMs, drawMs, phase, race, scene.stats(), scene.objects)
+    }
     statsFrom ??= now
     statsFrames++
     slowest = Math.max(slowest, frameMs)
@@ -1320,6 +1357,7 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
     stopped = true
     debug.running = false
     cancelAnimationFrame(handle)
+    jank?.stop()
     holdAchievements(false)
     window.removeEventListener('keydown', onKeyDown)
     window.removeEventListener('pointerdown', skip)
