@@ -20,6 +20,8 @@ import { isDifficulty } from './skill.ts'
 const RUN_EVERY_MS = 16
 /** A hidden tab's timers slow to once a second or worse: the bots catch up rather than lag */
 const MAX_BEHIND_MS = 2_000
+/** Steps a run at most while the page shows (botRace.ts `maxStepsPerRun`): 133 ms of race */
+const MAX_STEPS_PER_RUN = 8
 
 /** One computer seat as the room shows it: RoomMember.bot, its seat and its look */
 export interface RoomBot {
@@ -85,6 +87,12 @@ export function startRoomBots(options: RoomBotsOptions): () => void {
         seed: view.seed,
         now: clock.now(),
         maxBehindMs: MAX_BEHIND_MS,
+        // 2026-11-30 (docs/KART-PERF.md §15): a slow host phone behind the clock caught up a little
+        // a run, not up to two seconds of seven karts in one go between two frames (a frame of
+        // 200 ms and more on a mid phone, the race on the host's screen stuttering on and off);
+        // all at once in a hidden tab, where nothing is drawn and the bots must keep up
+        maxStepsPerRun: MAX_STEPS_PER_RUN,
+        busy: () => !document.hidden,
       })
     }
     race.advance(clock.now())

@@ -143,6 +143,13 @@ export interface BotRaceOptions {
    * ms. Online the host's tab may be hidden for a while, and the bots must keep up with the room
    */
   readonly maxBehindMs?: number
+  /**
+   * 2026-11-30 (docs/KART-PERF.md §15): at most this many steps a call to `advance` while `busy()`
+   * says the page is drawing; the rest is caught up by the calls after it (until `maxBehindMs`).
+   * Left out, every step due at once
+   */
+  readonly maxStepsPerRun?: number
+  readonly busy?: () => boolean
 }
 
 /** The race against the computer's bots: `entries` in seat order from `firstSeat`, all at one level */
@@ -488,7 +495,11 @@ export function createBotRace(options: BotRaceOptions): BotRace {
   return {
     advance(now) {
       if (now - simAt > maxBehind) simAt = now - maxBehind
-      while (simAt + STEP_MS <= now) {
+      let budget =
+        options.maxStepsPerRun !== undefined && options.busy?.() !== false
+          ? options.maxStepsPerRun
+          : Infinity
+      while (simAt + STEP_MS <= now && budget-- > 0) {
         simAt += STEP_MS
         room.tick(simAt)
         const state = room.state()

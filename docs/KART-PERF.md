@@ -444,3 +444,83 @@ heap snapshot 的差（第 1 場到第 4 場）：+2 875 個 native 物件（約
 - **頒獎台**（高）：draw calls 120–135 → 108–110；**等待室**（8 位、高）：桌機每秒 draw calls 8.1–9.2k → 8.1k（照舊每張 30 fps）；手機橫拿（844×390@3）原本只在有變化時畫（0 calls/s），現在即時：約 2.4–2.5k calls/s、JS 約 8–10% 的時間。e2e 在 CPU 降速 4 倍下量頁面本身每秒約 48 幀（`e2e/kart-driver-skin.spec.ts`）。
 - **從選單進比賽** 380.2 → 385.5 kB（上限 480，`npm run budget`）：three.js 的 `SkinnedMesh`／`Skeleton`／`Bone` 與腿、手勢、蒙皮的程式；比賽一定要用（中、高畫質每台車都有），所以沒有拆 lazy，也沒有用預算外的 chunk 繞過去。等待室的步調（`lobbyPacing.ts`）在等待室自己的 lazy chunk。
 - 量法：`node scripts/kart-fps.mjs --base http://localhost:<port> --qualities low,medium,high --warmup 5 --seconds 8`、`--scene podium`、`--scene lobby --screens desktop,phone`。
+
+## 15. 量卡頓，不只量平均：長幀、隨時間的變化、延遲（2026-11-30，ROADMAP Q1，`feat/smooth-q1-measure`）
+
+擁有者 2026-11-30：「畫面卡頓延遲」是最要緊的問題，「跑一跑會卡卡延遲不順」。前面幾節只量平均 fps 與每幀平均 JS，看不到單一長幀，也看不到「越跑越卡」。這一節加了量法，量整場三圈，找出長幀從哪裡來、會不會隨時間累積，並修了兩個「幀與幀之間」的來源。
+
+### 15.1 量法
+
+- **頁面端**（`src/kart/jank.ts`）：只有頁面在比賽開始前設了 `window.__kartJank = true` 才記（`kart-fps.mjs --scene jank` 會設）；正式玩家每幀只多一個 null 檢查。開著時：
+  - 每幀的**實際間隔**（`requestAnimationFrame` 時間戳差）放進環狀緩衝（32 768 幀），和**上一幀**的 JS 時間、其中 `scene.draw` 的時間、比賽階段（開場、倒數、比賽中、完賽）。間隔歸給上一幀：那一幀的工作就是這段間隔的主要內容。
+  - **長幀**（間隔 > 33 ms）整筆留下：比賽秒數、上一幀新增的 shader program／geometry／texture 數（`renderer.info`）、JS heap 有沒有變小（> 1 MB 算一次回收）、上一幀與兩幀之間發生的事（`jankMark`／`jankFirst`：第一次出現的道具、命中特效種類、噴射種類、撞牆、GO、建別人的車、建幽靈車、建道具與命中特效、載入的 JS chunk）。
+  - 瀏覽器的 long task（PerformanceObserver，> 50 ms，React、回收、計時器）另外存，腳本拿來對時間。
+  - 每 5 秒記一次頁面拿著的東西：JS heap、geometries、textures、programs、場景物件數（整棵樹）、DOM 元素數。
+- **腳本**：`node scripts/kart-fps.mjs --scene jank`，從載入頁面到完賽（選單 → 載入 → 團體鏡頭 → 倒數 → GO → 三圈），**鎖 vsync**（不加 `--disable-gpu-vsync`，螢幕 60 Hz，量的是玩家看到的間隔；`--uncapped` 才不鎖）。輸出：載入時最長的間隔、開場與比賽中的 p50／p95／p99／最長／> 33／> 50 ms 幀數、比賽中**每 10 秒一段**（`--segment`）的同樣數字、每 5 秒拿著的東西、從 GO 到完賽每秒幾次 HUD 交給 React、每秒 JS 總時間（DevTools `ScriptDuration`）與其中幀內的部分、長幀原因排名。`--cpu 4`：CDP `Emulation.setCPUThrottlingRate` 4×，模擬中階手機；`--room`：多人房（房主＋7 台房間電腦車，要 Worker：`npm run preview`）。
+- **原因分類**（照順序取第一個成立的）：新 shader program → 載入 chunk → 新 geometry／texture（上傳）→ 第一次建或出現的東西 → GC → 幀內 JS 佔間隔一半以上（再分畫圖與物理／電腦車／HUD）→ 間隔內有 long task（幀外：React、計時器）→ 都沒有（GPU、合成器，或幀外 < 50 ms 的工作）。
+- **CPU profile**（一次性，沒留在程式裡）：`vite build --minify false`、CDP `Profiler` 取比賽中 15 秒，照函式與「哪個 task 進來的」（幀、計時器、React 排程）加總。
+- 機器：Intel UHD 770 內顯（ANGLE D3D11），Chromium headless。「前」＝這個分支只加量測（`dist` 複製一份），「後」＝加上 15.3 的兩個修正；同一個 `vite preview` 輪流量。困難 7 台電腦車、道具賽、3 圈。
+
+```bash
+npm run build && npm run preview -- --port 9100
+node scripts/kart-fps.mjs --base http://localhost:9100 --scene jank --laps 3 --screens phone --qualities medium --track riverside,harbour
+node scripts/kart-fps.mjs --base http://localhost:9100 --scene jank --laps 3 --screens phone --qualities low --track riverside --cpu 4
+node scripts/kart-fps.mjs --base http://localhost:9100 --scene jank --laps 3 --screens phone --qualities low --track riverside --room --cpu 4
+```
+
+### 15.2 量到的（修正前）
+
+| 情境 | 開場最長 ms / > 33 | 比賽中 p50 | p95 | p99 | 最長 | > 33 | > 50 | HUD 次/秒 | JS ms/秒（全部 / 幀內） |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 手機 844×390@3 河濱 中 | 983 / 5 | 16.7 | 16.8 | 16.8 | 67 | 5 | 2 | 30 | 420 / 304 |
+| 手機 漁港 中 | 933 / 5 | 16.7 | 16.8 | 16.8 | 33 | 33 | 0 | 35 | 545 / 403 |
+| 手機 竹圍高架 低 | 1417 / 2 | 16.7 | 16.7 | 16.8 | 67 | 4 | 1 | 20 | 397 / 254 |
+| 桌機 1280×720 河濱 中 | 1017 / 7 | 16.7 | 16.7 | 16.8 | 100 | 6 | 1 | 29 | 399 / 283 |
+| 多人房 手機 河濱 中 | 1733 / 8 | 16.7 | 16.8 | 16.8 | 117 | 14 | 2 | 30 | 390 / 282 |
+| **CPU 4×** 手機 河濱 低 | 2350 / 53 | **33.3** | 50.1 | 83.3 | 183 | 1824 | 254 | 20 | 775 / 481 |
+| **CPU 4× 多人房** 手機 河濱 低 | 2783 / 107 | **50** | **133** | **200** | **283** | 1627 | **889** | 12 | 725 / 380 |
+
+（比賽中約 2 分鐘、6 000–7 900 幀；CPU 4× 只有 1 900–3 500 幀，就是 16–29 fps。）
+
+**隨時間的變化**：整場三圈沒有任何東西在長。JS heap 在 45–110 MB 之間鋸齒（每秒約 2–3 MB 的短命物件，回收得掉，沒有往上爬）；geometries 前 20–60 秒從約 220 長到約 610（道具、特效、遠近兩版的車第一次出現），之後不動；programs 31 → 49 同樣只在前段；場景物件約 1 110–1 140（粒子池是固定的）、DOM 元素 234 → 254（名牌與提示，不再長）。煞車痕與甩尾痕是每台車固定大小的環（`effects.ts`），粒子池固定，網路的時鐘樣本與別人車的插值緩衝都有上限，房間的道具事件只留最後幾筆。**每 10 秒一段的長幀數不會越來越多**：本機 1× 除了第一段幾乎都是 0；CPU 4× 單機每段 150–196 個（平的，從頭卡到尾）；CPU 4× 多人房每段 78–196 個，但 p50 在 20–60 秒段落到 83–133 ms，是一陣一陣的（見下）。
+
+所以「跑一跑會卡卡」在這台機器上重現不出「累積」，重現得出的是：**中階手機（CPU 4×）整場都跟不上**，以及**多人房房主的電腦車一陣一陣搶走整段時間**。手機實機的發熱降頻也會讓「後半場比較卡」，這裡量不到。
+
+**長幀原因排名**（各情境合計，照多出來的毫秒）：
+
+1. **CPU 跟不上（幀內畫圖＋幀外工作）**：CPU 4× 的「都沒看到」與「幀內畫圖」兩類佔了九成以上。profile（CPU 4×，單機低畫質）每秒：three.js 畫圖 389 ms（`setProgram`、uniform、`updateMatrixWorld`、`projectObject`）、瀏覽器原生（WebGL 指令）255 ms、**電腦車 127 ms（`setInterval` 16 ms，幀外）**、**React 97 ms（幀外，RaceView 整頁重畫，styled-components 重算 class）**、別人的車 51 ms、坡道的 `groundAt` 53 ms（物理）、牆 `collideWalls` 23 ms、煞車痕每幀重寫整條透明度並上傳（`fadeSkids` 21＋`bufferSubData` 33 ms）。
+2. **多人房房主的電腦車追趕**：`roomBots.ts` 落後時最多一次追 2 秒（7 台車 × 120 步）在一個計時器 task 裡跑完；CPU 4× 一次 100–280 ms，這段時間畫面完全不動，下一輪又落後，形成一陣一陣的卡（long task 256 次、多出 28.8 s）。
+3. **開場第一幀建 7 台別人的車＋道具特效**：倒數第一幀 0.9–1.7 s（CPU 4× 2.1–3.0 s），在開場團體鏡頭開始前；房間還同時載入 `kartRun`、`roomBots` chunk。
+4. **第一次編譯 shader**：GO 那一幀（`boost:start`，起跑噴射）33–217 ms，開場與倒數各幾個 33–150 ms；比賽中第一次出現的噴射種類、道具（`boost:mini`、`boost:n2o`、`shot:puddle`、`shield`）在 CPU 4× 各 50–150 ms 一次。
+5. **GC**：本機 1× 整場 0–3 次（33–100 ms）；CPU 4× 50–65 次（33–100 ms）。
+6. **上傳 geometry／texture**：開場與比賽前 10 秒，CPU 4× 23–39 次 33–83 ms。
+
+**延遲**：物理是固定步長（`shared/kart/clock.ts`，每幀最多追 `MAX_FRAME_SECONDS`，不會無限追），按鍵在下一個物理步讀到、同一幀畫出；CPU 4× 單機整場的牆鐘時間與 1× 一樣（119 vs 121 s），沒有物理落後的 spiral。延遲感來自幀間隔本身：CPU 4× 單機 p95 50 ms、多人房 p95 133 ms，按鍵到畫面最慢就是兩三個這樣的間隔。動態解析度在 CPU 跟不上時沒有幫助（它降的是 GPU 的像素），CPU 4× 時一直在降，但幀數不變。rAF（畫面）與 `setInterval`（電腦車、房間電腦車、RaceView 每秒幾次的名次）混用，是 15.3 第 2 點的原因。
+
+### 15.3 這次修的（幀與幀之間的工作）
+
+1. **HUD 只有速度變了，最多每 100 ms 交給 React 一次**（`spikeLoop.ts` 的 `SPEED_EVERY_MS`）：速度幾乎每幀都變，每次都是整個比賽畫面（RaceView）重畫一次，在兩幀之間跑。集氣、噴射、道具、連段等其他欄位一變還是立刻交出去。速度表每秒更新 10 次。**HUD 每秒 20–35 次 → 8–9 次。**
+2. **多人房房主的電腦車，畫面顯示時每個計時器最多跑 8 步**（133 ms 的比賽，`botRace.ts` 的 `maxStepsPerRun`、`roomBots.ts`）：落後的部分在之後的幾輪追回（每 16 ms 最多追 133 ms，8 倍速），不再一次追 2 秒；分頁在背景時（不畫面）照舊一次追完，電腦車跟得上房間。每一步的計算不變，電腦車的結果（步數、輸入）一樣，只是分到幾個 task 裡。單機的電腦車本來就最多追 250 ms，不動。
+
+兩個都不碰物理（`flatGolden`、`branchGolden` 不變）。
+
+| 情境 | 比賽中 p50 前 → 後 | p95 | p99 | 最長 | > 33 | > 50 | 幀數 | HUD 次/秒 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 手機 河濱 中 | 16.7 → 16.7 | 16.8 → 16.7 | 16.8 → 16.8 | 67 → 83 | 5 → 6 | 2 → 1 | 6 615 → 6 049 | 30 → 9 |
+| 手機 漁港 中 | 16.7 → 16.7 | 16.8 → 16.7 | 16.8 → 16.8 | 33 → 33 | 33 → 2 | 0 → 0 | 7 635 → 7 873 | 35 → 9 |
+| 多人房 手機 河濱 中 | 16.7 → 16.7 | 16.8 → 16.7 | 16.8 → 16.8 | 117 → 50 | 14 → 4 | 2 → 0 | 6 902 → 7 008 | 30 → 9 |
+| CPU 4× 手機 河濱 低 | **33.3 → 16.7** | 50.1 → 50 | 83.3 → 66.6 | 183 → 167 | 1824 → 1631 | **254 → 112** | 3 470 → 4 169 | 20 → 8 |
+| CPU 4× 多人房 手機 河濱 低 | **50 → 33.3** | **133 → 50** | **200 → 67** | **283 → 167** | 1627 → 2218 | **889 → 206** | **1 902 → 4 134** | 12 → 8 |
+
+（幀數是比賽中整場；本機 1× 的差別在雜訊裡，只有「HUD 次數」與長幀少了幾個是確定的。CPU 4× 多人房 > 33 變多，是因為幀數多了一倍：從 16 fps 變成約 34 fps，原本的 83–133 ms 變成 33–50 ms。）
+
+### 15.4 還沒修的（Q2、Q3）
+
+- **Q2 開場預熱**：開場第一幀建 7 台別人的車與道具特效（0.9–3 s），GO 的起跑噴射與第一次出現的道具、命中特效編 shader（33–217 ms）。做法：載入時（`kart-race` 的 loading 畫面還在時）就照名單建好別人的車與 `itemArt`／`hitArt`，倒數前 `renderer.compileAsync(scene, camera)`，噴射、變身、道具、命中特效先暫時放進場景（看不見的位置）一起編，再拿掉；量法照這一節（`--scene jank`，看「開場最長」與 `shader`／`first` 兩類）。
+- **Q3，照投報率**（CPU 4× 每秒的毫秒）：
+  1. **three.js 畫圖的 CPU 端**（389 ms）：低畫質 draw call 還是約 190–270，每個 draw 的 `setProgram`、uniform 是主要成本；先看遠處的車與路邊物件能不能再合併、手機低畫質關陰影 pass。
+  2. **單機電腦車搬進 rAF**（127 ms，現在是 `setInterval` 16 ms，和畫面錯開時一幀要等兩次）：在 `frame` 開頭跑 `race.advance`，成本一樣，但不再插在兩幀之間；不動電腦車每一步的結果。
+  3. **React 剩下的重畫**（HUD 改完約剩三分之一）：RaceView 每次重畫都重算 styled-components 的動態 class；把 HUD 拆成自己訂閱的小元件。
+  4. **煞車痕**（54 ms）：只更新新的與正在淡出的那幾段，不要每幀重寫並上傳整條。
+  5. **GC**：每幀建的小物件（`corners`、`look`、`trial` 的 view）；本機 1× 整場 0–3 次，優先度最低。
+  6. 坡道的 `groundAt`（53 ms）與 `collideWalls` 是物理，改了要逐位元對 golden，放最後。
