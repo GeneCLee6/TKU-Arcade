@@ -2065,8 +2065,39 @@ AC-11.3 原本排在帳號（F1）之後；擁有者 2026-11-22 要「電競化�
 - **前端**（`src/components/social/`）：`SocialLayer.tsx` 是 `RoomPage` 的 lazy chunk（原本 `Reactions.tsx` 搬進來擴充），包含左下角的表情鈕＋面板（`EmoteDock`／`EmotePicker`，比賽中移到左緣中間、避開觸控鍵）、冒泡（`Bubbles`）、名片浮層（`PlayerCard.tsx`，再一個 lazy chunk，點開才載成就名稱與車款、賽道字串）。首屏只多兩個極小的模組：`bus.ts`（開名片的事件）與 `NameButton.tsx`（`MemberEntry` 與卡丁車等待室的名字改成按鈕）。
 - **冒泡的位置**：元素帶 `data-social-member="<成員 id>"`（名字按鈕）或 `data-social-seat="<座位>"`（卡丁車比賽與觀戰的名牌，那裡只知道座位；陞官圖兩版的座位籤、真假朗讀與光譜的記分板、朝堂暗鬥、宮燈點點、滬尾商行的座位列）就是錨點，名字優先。冒泡層 `position: fixed`、z-index 36（比賽 20、頒獎台 30 之上，暫停選單 40 之下），有冒泡時每幀量錨點位置（名牌每幀在動），放在錨點上方（太靠上就放下方）；找不到可見的錨點（自己的車沒有名牌、名字在收起的抽屜裡）就疊在表情鈕旁邊、附上名字。同一人新的取代舊的。螢幕閱讀器的 live region（`aria-live="polite"`）沿用。卡丁車比賽中冒泡較小、半透明；表情面板裡「比賽中顯示表情」可以關（`tku-arcade.social.raceEmotes`，關掉也不出聲）。
 - **聲音**（`social/sound.ts`）：WebAudio 合成，表情一聲短促的上滑、短語兩個短音、名片開／關一個上滑／下滑；照全站聲音開關（`isSoundOn`）。
-- **和 `feat/app-shell-no-scroll` 的協調**：那支還沒合併。這裡先用最小的固定角落浮層；`EmotePicker`（只有按鈕＋面板、不定位）與 `Bubbles` 都有 export，按鈕面板系統合併後把 `EmotePicker` 放進它的面板、`SocialLayer` 的 `EmoteDock` 拿掉即可；名片本來就是浮層（`Dialog`）。
+- **和 `feat/app-shell-no-scroll` 的協調**：那支還沒合併。這裡先用最小的固定角落浮層；`EmotePicker`（只有按鈕＋面板、不定位）與 `Bubbles` 都有 export，按鈕面板系統合併後把 `EmotePicker` 放進它的面板、`SocialLayer` 的 `EmoteDock` 拿掉即可；名片本來就是浮層（`Dialog`）。（#180 已接上：桌遊房間的表情鈕在房間標題列，見 §4.99；卡丁車房間仍是角落浮鈕。）
 - 測試：`tests/shared/social.test.ts`（摘要的欄位、型別、範圍、大小；協定解析）、`tests/worker/room-host.test.ts`「emotes, phrases and player cards」（轉送、速率視窗、清單外關 socket、名片存檔與重啟、隱藏、2 s 限制、非法名片）、`tests/achievements/summary.test.ts`、`tests/components/social/SocialLayer.test.tsx`、`e2e/social.spec.ts`（兩個瀏覽器互送表情與短語、看對方名片、隱藏後對方看到「不公開」）。
+
+### 4.99 路線圖外：房間是一個畫面（app shell），面板改按鈕（2026-11-23，`feat/app-shell-no-scroll`，#180）
+
+擁有者 2026-11-23：「要把它做成像一個安裝在桌面上的線上遊戲一樣，而不只是網頁遊戲，整體全螢幕後就不會再滑動，其他部分可以由按鈕來取代…每個遊戲都是。」設計規則在 `DESIGN.md` §4.1。
+
+**殼**（`src/components/AppShell.tsx`）
+
+- `<AppShell />`：掛著的時候 `<html data-app-shell>`；全域樣式只在這個屬性下生效：`html` 高 100%、`overflow: hidden`、`overscroll-behavior: none`；`body` `position: fixed; inset: 0`（iOS 的橡皮筋與下拉重新整理沒有東西可拉）、`touch-action: pan-x pan-y`（不能雙指放大頁面；面板是自己的捲動容器，照樣能捲）；`#root` 變成整個畫面高的 flex 欄；高 560 px 以下 `#root > header`（網站頂欄）收起。放在房間的 chunk（與之後的 App 主選單共用），**不在大廳的 chunk**：大廳在瀏覽器裡照舊是能捲的網頁。
+- `RoomPage` 渲染 `<AppShell />`，所以房間的每個階段（暱稱、密碼、等待、遊戲、結果、出問題）都是殼。`Main` 在殼裡是 `flex: 1` 的欄，標題列等 `flex: none`，房間本體（帶 `data-room-body` 的元素：`GameLayout` 的 `Wide`／`Narrow`、等待室的 `Layout`）吃掉剩下高度；沒有本體的畫面（暱稱表單、問題）就在 `Main` 裡捲。
+- 標題列：`RoomHeading` 多一個 `back`（`LobbyLink compact`，按了照舊先 `leave`）；房間底部那條「回到大廳」拿掉（結算面板自己那條還在）。
+
+**遊戲版面**（`GameLayout.tsx`）
+
+- 舞台 `Stage`（`data-game-stage`）包住結算面板與遊戲；寬螢幕 `GameColumn` 是 `minmax(0,1fr) auto` 兩列（舞台、dock），側欄 `SideColumn`（`data-side-panel`）自己捲；手機 `Narrow` 是 flex 欄：急事（倒數、卡住的座位，包在 `Urgent`）、舞台、`PhoneDock`。橫拿手機（`orientation: landscape` 且高 ≤ 560 px）`Narrow` 改成兩欄格線，dock 佔右欄兩列、按鈕換行。這些都寫在 `:root[data-app-shell] &` 底下，殼以外（重播頁）不變。
+- `panels?: GamePanel[]`（`{ id, label, content }`）：寬螢幕依序放在側欄（成員與聊天之間，全部攤開，元件測試與桌機 e2e 照舊找得到），手機變成 dock 的按鈕與抽屜的分頁（成員、遊戲的面板、聊天；聊天的未讀數照舊）。標籤共用 `room.panel.log／scores／reference／others`。8 款遊戲用了：德州撲克（`HandLog`）、王座（`ActionLog`、`RoleGuide`）、真假朗讀與光譜（`Scoreboard`）、悲慘人生（`AllLines`）、撞詞（`History`）、放風箏（`Log`）、密信（紀錄與牌表）。德州撲克的牌桌在殼裡高度上限 `max(240px, 50dvh)`。
+- `useFitZoom` → `fitZoom.ts`（遊戲第一次畫完後才載入，不進首屏）：`ResizeObserver` 看舞台與裡面的 `Fit`，內容比舞台高就把 `Fit` 的 `style.zoom` 設成 `舞台高 ÷ 內容高`（無條件捨去到 0.01）；**只在舞台本身變大小時（換螢幕、轉向、dock 變高變矮）才放大回去**，遊戲內容自己變化只會再縮——寬度變大內容變矮，若內容一變就放大，會縮放輪流、按鈕一直在動（`spectrum.spec.ts` 點不到「問這題」就是這樣抓到的）。最小 `MIN_ZOOM` 0.75，**粗指標且高度 > 560 px（直拿手機）不縮**（44 px 按鈕）。直接改元素不經 React；一秒內最多 10 次，超過就一秒後再看一次。遊戲中才縮；有 `data-fit-screen`（陞官圖）就不動。舞台捲得動時才 `tabIndex=0`（axe 的 scrollable-region-focusable），否則拿掉（陞官圖專注模式的 Tab 只在圖版裡）。
+- `useBoardFit`（陞官圖）：dock 在圖版右邊（`left >= 舞台 right`）時不扣 dock 高度，橫拿手機的圖版拿到整個高度（標題列下、控制欄左邊）；§4.96（#178）的「圖版拿整個畫面再把頁面捲上去」在殼裡不捲（頁面捲不動），控制欄改到右邊後 844×390 的 `stageHeight` 也不再落到那條分支。結果：844×390 非專注模式完整版 79 格都在畫面上（`promotion-full.spec.ts` 的 `cellsOnScreen` 照舊通過）。
+
+**表情鈕**（#181 的 `SocialLayer`）
+
+- `RoomHeading` 的按鈕區有一個 `data-emote-slot`（`display: contents`），`RoomSession` 用 state 拿到它、傳給 `SocialLayer` 的 `slot`；有 slot 時 `EmotePicker` 用 `createPortal` 放進標題列（和全螢幕、怎麼玩同一排的 HUD 按鈕），面板改成從按鈕往下、靠右展開（`[data-emote-slot] &&` 蓋過角落版的定位）；Esc 照舊先關面板。卡丁車房間（等待室與比賽的畫面蓋住標題列）不給 slot，照舊是角落浮鈕 `EmoteDock`。冒泡沒有角落鈕可靠時從左下角往上疊。
+
+**等待室**（`WaitingRoom.tsx`）
+
+- 新的 `phoneDock(panels)`：手機時 `RoomPage` 傳 `RoomChatPanel`（多了 `panels`），等待室把「邀請」（房號、連結、QR、公開、密碼）與「房間設定」（遊戲與規則、解散）交給它，變成 dock 的按鈕，右欄不渲染；寬螢幕不變。殼裡兩欄各自捲，`StartBar` `position: sticky; bottom: 0`（底色 `bg`）。
+
+**測試**
+
+- `e2e/app-shell.spec.ts`（新）：16 款桌遊各開一桌（最少人數），等待室與第一手在 1280×720、1920×1080、844×390、390×844 四種尺寸：頁面捲不動（`scrollTo` 後 `scrollY` 仍 0、`scrollHeight` ≤ 視窗）、不橫捲、房間本體／舞台／dock 都在畫面內、開始鈕在畫面內；手機尺寸用鍵盤 Enter 打開 dock 的面板（焦點進抽屜、頁面仍不捲），Esc 關閉、焦點回按鈕；寬螢幕側欄在畫面內。卡丁車：等待室四種尺寸、比賽 1280×720 與 844×390（滾輪捲不動）、中途進來的人看到的名次（`GameLayout`）四種尺寸。舞台還要在裡面捲多少印成軟性訊息（`SHELL_SHOTS=1` 存截圖）。
+- `e2e/sweep.ts` 的 `checkLayout`：有 `data-app-shell` 時頁面能往下捲就是硬錯誤，所以 `npm run test:sweep`（16 款從等待室到結算、再來一局，三種尺寸）都檢查。
+- `e2e/helpers.ts` 新的 `withSetup`：手機上先按 dock 的「房間設定」再改選項、改完 Esc；`setRoomOption`、`playToResult` 用它。`e2e/mobile.spec.ts`：等待室改查 dock 的「邀請／房間設定／聊天」按鈕（邀請在前）、打開邀請有「邀請朋友」、Esc 焦點回來、頁面不捲。
 
 ## 5. i18n
 
