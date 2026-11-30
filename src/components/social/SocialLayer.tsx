@@ -11,6 +11,7 @@
 //
 // Its parts are exported for a screen that wants them in its own panel (the fixed-screen shell).
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import styled, { css, keyframes } from 'styled-components'
 import type { RoomMember, RoomView } from '../../../shared/protocol.ts'
 import {
@@ -48,9 +49,15 @@ export interface SocialLayerProps {
   reactions: readonly FloatingReaction[]
   onReact(reaction: number): void
   onSendProfile(profile: ProfileSummary | null): void
+  /**
+   * 2026-11-23 (app shell, docs/DESIGN.md §4.1): the room bar's place for the emote button, among
+   * the room's other buttons; without one (the race room, whose screens cover the bar) it floats
+   * in a corner
+   */
+  slot?: HTMLElement | null
 }
 
-export default function SocialLayer({ view, you, reactions, onReact, onSendProfile }: SocialLayerProps) {
+export default function SocialLayer({ view, you, reactions, onReact, onSendProfile, slot }: SocialLayerProps) {
   const kart = view.room.gameId === 'kart'
   const racing = kart && view.room.status === 'playing'
   const raceShown = useRaceEmotesShown()
@@ -75,7 +82,11 @@ export default function SocialLayer({ view, you, reactions, onReact, onSendProfi
     // Kept usable when a screen makes the rest of the page inert (the race room's waiting room,
     // Promotion's focus mode: src/lib/inertOthers.ts)
     <Root data-inert-keep="">
-      <EmoteDock onReact={onReact} raceToggle={kart} racing={racing} />
+      {slot ? (
+        createPortal(<EmotePicker onReact={onReact} raceToggle={kart} />, slot)
+      ) : (
+        <EmoteDock onReact={onReact} raceToggle={kart} racing={racing} />
+      )}
       <Bubbles
         reactions={quiet ? NONE : reactions}
         members={view.members}
@@ -478,6 +489,18 @@ const Panel = styled.div`
     left: calc(64px + env(safe-area-inset-left));
     width: min(380px, calc(100vw - 80px));
     max-height: calc(100dvh - ${space.lg}px);
+    transform: none;
+  }
+
+  [data-emote-slot] && {
+    position: absolute;
+    top: calc(100% + ${space.xs}px);
+    bottom: auto;
+    left: auto;
+    right: 0;
+    z-index: 12;
+    width: min(320px, calc(100vw - ${space.lg}px));
+    max-height: calc(100dvh - 120px);
     transform: none;
   }
 `

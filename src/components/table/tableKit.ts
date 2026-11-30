@@ -63,25 +63,43 @@ export const hueSurface = tableSurface(mix(color.accent, 12, color.surface))
 
 const pulse = keyframes`
   50% {
-    box-shadow:
-      inset 4px 0 0 var(--seat, transparent),
-      0 0 0 3px ${mix(color.accent, 30)},
-      0 0 ${space.xl}px ${mix(color.accent, 55)};
+    opacity: 1;
   }
 `
 
-/** Whose move it is: an outline in the game's hue and a slow glow. The screen also says it in words */
+/**
+ * Whose move it is: an outline in the game's hue and a slow glow. The screen also says it in words.
+ * 2026-11-30 (docs/BOARD-PERF.md §3.4): the glow's brighter half is a layer of its own (::after) that
+ * fades in and out, instead of the box-shadow itself changing: an animated box-shadow is drawn again
+ * on the main thread every frame (a third of a slowed phone's time in kite and tiles), an opacity is
+ * the compositor's
+ */
 export const turnGlow = css`
+  position: relative;
   outline: 2px solid ${color.accent};
   outline-offset: -2px;
   box-shadow:
     inset 4px 0 0 var(--seat, transparent),
     0 0 0 2px ${mix(color.accent, 20)},
     0 0 ${space.lg}px ${mix(color.accent, 35)};
-  animation: ${pulse} 1.6s ease-in-out infinite;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow:
+      0 0 0 3px ${mix(color.accent, 30)},
+      0 0 ${space.xl}px ${mix(color.accent, 55)};
+    opacity: 0;
+    pointer-events: none;
+    animation: ${pulse} 1.6s ease-in-out infinite;
+  }
 
   @media (prefers-reduced-motion: reduce) {
-    animation: none;
+    &::after {
+      animation: none;
+    }
   }
 `
 

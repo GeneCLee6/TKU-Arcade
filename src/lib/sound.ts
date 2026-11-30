@@ -1,14 +1,15 @@
 // The game's sounds, synthesised here with WebAudio: there are no sound files to host or license.
 // A browser only lets a page make sound after the person has touched it, so the AudioContext is made
-// on the first gesture; until then, and while muted, every cue is silently skipped.
+// on the first gesture; until then, and while muted, every cue is silently skipped. 2026-11-30: the
+// context is the site's one (lib/audio.ts), made just after the first tap's frame, not inside it.
 import { useEffect, useSyncExternalStore } from 'react'
+import { listenForGestures, resetAudioForTest, runningAudio, wakeAudio } from './audio.ts'
 import { readStored, writeStored } from './storage.ts'
 
 export type SoundCue = 'roll' | 'move' | 'land' | 'demote' | 'turn' | 'win'
 
 const STORAGE_KEY = 'tku-arcade.sound'
 const listeners = new Set<() => void>()
-let context: AudioContext | null = null
 
 export const isSoundOn = (): boolean => readStored(STORAGE_KEY) !== 'off'
 
@@ -24,23 +25,12 @@ function subscribe(listener: () => void): () => void {
 
 export const useSoundOn = (): boolean => useSyncExternalStore(subscribe, isSoundOn)
 
-/** Call from a gesture: makes the context, or wakes one the browser has suspended */
-export function unlockSound(): void {
-  if (typeof window.AudioContext !== 'function') return
-  context ??= new window.AudioContext()
-  if (context.state === 'suspended') void context.resume()
-}
+/** Call from a gesture: asks for the context, or wakes one the browser has suspended */
+export const unlockSound = wakeAudio
 
-/** Keeps sound unlocked while mounted. Every gesture counts: iOS suspends it in the background */
+/** Keeps sound unlocked. Every gesture counts: iOS suspends it in the background */
 export function useSoundUnlock(): void {
-  useEffect(() => {
-    window.addEventListener('pointerdown', unlockSound)
-    window.addEventListener('keydown', unlockSound)
-    return () => {
-      window.removeEventListener('pointerdown', unlockSound)
-      window.removeEventListener('keydown', unlockSound)
-    }
-  }, [])
+  useEffect(listenForGestures, [])
 }
 
 interface Tone {
@@ -97,11 +87,10 @@ const CUES: Record<SoundCue, () => Tone[]> = {
 }
 
 export function playCue(cue: SoundCue): void {
-  if (context?.state !== 'running' || !isSoundOn()) return
+  const context = runningAudio()
+  if (context === null || !isSoundOn()) return
   for (const tone of CUES[cue]()) play(context, tone)
 }
 
 /** Tests only: forgets the context, so that the next test starts from no gesture */
-export function resetSoundForTest(): void {
-  context = null
-}
+export const resetSoundForTest = resetAudioForTest

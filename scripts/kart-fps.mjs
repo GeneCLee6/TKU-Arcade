@@ -26,6 +26,17 @@
 //   soak     `--races 5` one-lap races in a row (podium, results, "again"), the JS heap (after a
 //            collection) and the GPU memory after each: what grows from one race to the next is not
 //            freed
+//   jank     (2026-11-30, docs/KART-PERF.md §15, ROADMAP Q1) the stutters, not the mean: a whole
+//            `--laps 3` race from the page's load (menu, loading, the group shot, the countdown, GO,
+//            the race to the finish), the frame rate locked to the screen (vsync on: what a player
+//            sees; `--uncapped` for as fast as it can draw), each frame's gap from one
+//            requestAnimationFrame to the next (src/kart/jank.ts). Says p50/p95/p99/longest gap and
+//            the gaps over 33 and 50 ms by part of the race (load, opening, every `--segment 10`
+//            race seconds), what the page holds as the race goes on (JS heap, GPU geometries,
+//            textures, programs, scene objects, DOM elements), and each long frame's likely cause,
+//            ranked. `--cpu 4` slows the processor four times (CDP Emulation.setCPUThrottlingRate),
+//            a mid phone; `--room` races in a room (host and seven room bots; needs the Worker:
+//            `npm run preview`) instead of /kart's computer race
 // Those other counts take frames from the page's own requestAnimationFrame, draw calls from the
 // wrapped WebGL, and JS time from the DevTools protocol (`Performance.getMetrics`, ScriptDuration)
 import { writeFileSync } from 'node:fs'
@@ -58,6 +69,13 @@ const trackOption = option('track', 'riverside')
 const tracks = trackOption === 'all' ? TRACKS : trackOption.split(',')
 const screens = option('screens', args.includes('--mobile') ? 'phone' : 'desktop').split(',')
 const jsonOut = option('json', '')
+const lapsOption = Number(option('laps', '3'))
+const segmentSeconds = Number(option('segment', '10'))
+const cpuRate = Number(option('cpu', '1'))
+const inRoom = args.includes('--room')
+const verbose = args.includes('--verbose')
+// A stutter is a frame the screen waited for: counted with the frame rate locked to the screen
+const uncapped = sceneName !== 'jank' || args.includes('--uncapped')
 const rows = []
 
 /**
@@ -191,10 +209,16 @@ function countWebGL() {
       }
     })
   }
-  const tick = () => {
+  // 2026-11-30 (jank): the page's own long gaps, also before the race's loop is there (the load)
+  const gaps = []
+  let lastTick = null
+  const tick = (now) => {
     frames++
+    if (lastTick !== null && now - lastTick > 33 && gaps.length < 2000) gaps.push([lastTick, now - lastTick])
+    lastTick = now
     requestAnimationFrame(tick)
   }
+  window.__pageGaps = gaps
   requestAnimationFrame(tick)
   window.__webgl = () => ({ bytes: total(), objects: held.size, calls, frames })
 }
@@ -207,8 +231,7 @@ const browser = await chromium.launch({
     '--enable-gpu',
     '--ignore-gpu-blocklist',
     // As fast as it can draw, not as fast as the screen shows
-    '--disable-frame-rate-limit',
-    '--disable-gpu-vsync',
+    ...(uncapped ? ['--disable-frame-rate-limit', '--disable-gpu-vsync'] : []),
     '--enable-precise-memory-info',
   ],
 })
@@ -223,13 +246,15 @@ async function newPage(screenName, quality) {
     locale: 'en-US',
   })
   await context.addInitScript(countWebGL)
-  await context.addInitScript((level) => {
+  await context.addInitScript(([level, jank]) => {
     localStorage.setItem('tku-arcade.kart.quality', level)
     localStorage.setItem('tku-arcade.language', 'en')
-  }, quality)
+    if (jank) window.__kartJank = true
+  }, [quality, sceneName === 'jank'])
   const page = await context.newPage()
   const cdp = await context.newCDPSession(page)
   await cdp.send('Performance.enable')
+  if (cpuRate > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpuRate })
   return { context, page, cdp, screen }
 }
 
@@ -260,7 +285,7 @@ async function countFor(page, cdp, ms) {
 }
 
 /** /kart's menu to a race against the computer, counting down or running */
-async function startBotRace(page, { track, laps }) {
+async function startBotRace(page, { track, laps, wait = true }) {
   await page.goto(`${base}/kart?autopilot`)
   // The top row is there once the page has loaded: only then is it known whether it is a menu
   await page.getByTestId('kart-hud').waitFor({ timeout: 60_000 })
@@ -274,7 +299,200 @@ async function startBotRace(page, { track, laps }) {
   await setup.getByTestId('kart-bots-laps').selectOption(String(laps))
   await setup.getByTestId('kart-bots-start').click()
   await page.getByTestId('kart-race').waitFor({ timeout: 60_000 })
-  await page.waitForFunction(() => (window.__kartSpike?.tick ?? 0) > 60, undefined, { timeout: 60_000 })
+  if (wait) await page.waitForFunction(() => (window.__kartSpike?.tick ?? 0) > 60, undefined, { timeout: 60_000 })
+}
+
+/** A room's race (`--room`): the host and seven room bots, started by the host */
+async function startRoomRace(page, { track, laps }) {
+  const response = await page.request.post(`${base}/api/rooms`, {
+    data: { gameId: 'kart', options: { track, laps, mode: 'items' } },
+  })
+  const { id } = await response.json()
+  await page.goto(`${base}/r/${id}?autopilot`)
+  await page.getByRole('textbox', { name: 'Nickname' }).fill('Ann')
+  await page.getByRole('textbox', { name: 'Nickname' }).press('Enter')
+  await page.getByTestId('kart-lobby').waitFor({ timeout: 60_000 })
+  for (let count = 2; count <= Number(bots) + 1; count++) {
+    await page.getByTestId('kart-lobby-add-bot').click()
+    await page.getByTestId('kart-lobby-count').filter({ hasText: `${count}/8` }).waitFor()
+  }
+  await page.getByRole('button', { name: 'Start game' }).click()
+  await page.getByTestId('kart-race').waitFor({ timeout: 60_000 })
+}
+
+const quantile = (sorted, q) =>
+  sorted.length === 0 ? 0 : sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]
+
+/** p50/p95/p99/longest of these gaps (ms), and how many are over 33 and 50 */
+function spread(gaps) {
+  const sorted = [...gaps].sort((a, b) => a - b)
+  const round = (n) => Number(n.toFixed(1))
+  return {
+    frames: gaps.length,
+    p50: round(quantile(sorted, 0.5)),
+    p95: round(quantile(sorted, 0.95)),
+    p99: round(quantile(sorted, 0.99)),
+    max: round(sorted.at(-1) ?? 0),
+    over33: gaps.filter((gap) => gap > 33).length,
+    over50: gaps.filter((gap) => gap > 50).length,
+  }
+}
+
+/**
+ * A long frame's likely cause, the first that holds: a shader program built, a script loaded, a
+ * texture or geometry put on the GPU, something built the first time, a collection, the frame's own
+ * JS, a long task outside it (React, the browser), or none seen (the GPU, the compositor)
+ */
+function causeOf(frame, tasks) {
+  const first = frame.marks.filter((mark) => !mark.startsWith('chunk:'))
+  const named = first.join(', ') || 'no mark'
+  if (frame.programs > 0) return `shader (${named})`
+  if (frame.marks.some((mark) => mark.startsWith('chunk:'))) return `chunk (${frame.marks.join(', ')})`
+  if (frame.textures > 0 || frame.geometries > 0) return `upload (${named})`
+  if (first.length > 0) return `first (${named})`
+  if (frame.heapDrop > 1) return 'gc'
+  if (frame.work > frame.gap * 0.5) return frame.draw > frame.work * 0.5 ? 'js: drawing' : 'js: physics, bots, hud'
+  const end = frame.from + frame.gap
+  const outside = tasks.some((task) => task.start < end && task.start + task.duration > frame.from + frame.work)
+  return outside ? 'long task outside the frame (react, browser)' : 'none seen (gpu, compositor)'
+}
+
+/** Until the race (jank.ts's log) is at this phase; `--verbose` says where it is meanwhile */
+async function waitPhase(page, phase, timeout, every) {
+  const until = Date.now() + timeout
+  let said = 0
+  for (;;) {
+    const now = await page.evaluate(() => {
+      const spike = window.__kartSpike
+      return { phase: spike?.jank?.phase, race: spike?.jank?.race, tick: spike?.tick, running: spike?.running }
+    })
+    if (now.phase === phase) return
+    // The race screen gone (the room's podium may come before this kart's own finish line): over
+    if (phase === 'finished' && now.running === false) return
+    if (Date.now() > until) throw new Error(`Never ${phase}: ${JSON.stringify(now)}`)
+    if (verbose && Date.now() - said > 10_000) {
+      said = Date.now()
+      console.log(`  ... ${JSON.stringify(now)}`)
+    }
+    await page.waitForTimeout(every)
+  }
+}
+
+async function measureJank(screenName, track, quality) {
+  const { context, page, cdp, screen } = await newPage(screenName, quality)
+  const started = Date.now()
+  if (inRoom) await startRoomRace(page, { track, laps: lapsOption })
+  else await startBotRace(page, { track, laps: lapsOption, wait: false })
+  await page.waitForFunction(() => window.__kartSpike?.jank, undefined, { timeout: 60_000 })
+  // From GO to the finish: the page's JS time all told (DevTools), and the frames' own share of it
+  const script = async () => {
+    const { metrics } = await cdp.send('Performance.getMetrics')
+    return metrics.find((one) => one.name === 'ScriptDuration').value * 1000
+  }
+  const atGo = async () => {
+    const log = await page.evaluate(() => {
+      const one = window.__kartSpike.jank
+      let work = 0
+      for (let i = 0; i < Math.min(one.count, one.works.length); i++) work += one.works[i]
+      return { hud: one.hud, renders: one.renders ?? 0, work, count: one.count }
+    })
+    return { ...log, script: await script(), wall: Date.now() }
+  }
+  await waitPhase(page, 'racing', 300_000, 100)
+  const go = await atGo()
+  await waitPhase(page, 'finished', 900_000, 1000)
+  const end = await atGo()
+  const raceSeconds = (end.wall - go.wall) / 1000
+  const outsideFrames = {
+    hudPerSecond: Math.round((end.hud - go.hud) / raceSeconds),
+    // 2026-11-30 (docs/KART-PERF.md §16): the race screen's own React renders
+    rendersPerSecond: Math.round(((end.renders - go.renders) / raceSeconds) * 10) / 10,
+    scriptMsPerSecond: Math.round((end.script - go.script) / raceSeconds),
+    frameJsMsPerSecond: Math.round((end.work - go.work) / raceSeconds),
+  }
+  const got = await page.evaluate(() => {
+    const log = window.__kartSpike.jank
+    const n = Math.min(log.count, log.gaps.length)
+    const at = log.count - n
+    const pick = (array) => Array.from({ length: n }, (_, i) => array[(at + i) % array.length])
+    return {
+      gaps: pick(log.gaps),
+      phases: pick(log.phases),
+      long: log.long,
+      tasks: log.tasks,
+      samples: log.samples,
+      started: log.started,
+      pageGaps: window.__pageGaps,
+    }
+  })
+  const PHASES = ['free', 'intro', 'countdown', 'racing', 'finished']
+  const opening = []
+  const racing = []
+  got.gaps.forEach((gap, i) => {
+    const phase = PHASES[got.phases[i]]
+    if (phase === 'intro' || phase === 'countdown') opening.push(gap)
+    else if (phase === 'racing') racing.push(gap)
+  })
+  // The race's gaps cut every `segmentSeconds` of the wall's time since GO
+  const segments = []
+  let clock = 0
+  let segment = []
+  for (const gap of racing) {
+    clock += gap
+    segment.push(gap)
+    if (clock >= segmentSeconds * 1000) {
+      segments.push(segment)
+      segment = []
+      clock = 0
+    }
+  }
+  if (segment.length > 0) segments.push(segment)
+  // The page's gaps before the race's loop started: the load and the building of the race
+  const load = got.pageGaps.filter(([at]) => at < got.started).map(([, gap]) => gap)
+  const label = `${screen.label} ${track} ${quality}${cpuRate > 1 ? ` cpu${cpuRate}x` : ''}${inRoom ? ' room' : ''}`
+  const causes = new Map()
+  for (const frame of got.long) {
+    const cause = causeOf(frame, got.tasks)
+    const key = cause.replace(/ \(.*\)$/, '')
+    const entry = causes.get(key) ?? { count: 0, excessMs: 0, examples: [] }
+    entry.count++
+    entry.excessMs += frame.gap - 1000 / 60
+    if (entry.examples.length < 4) {
+      entry.examples.push(`${frame.phase}@${frame.race.toFixed(1)}s ${Math.round(frame.gap)}ms ${cause}`)
+    }
+    causes.set(key, entry)
+  }
+  const row = {
+    scene: 'jank', screen: screen.label, track, quality, cpu: cpuRate, room: inRoom, laps: lapsOption,
+    wallSeconds: Math.round((Date.now() - started) / 1000),
+    load: { longest: Math.round(Math.max(0, ...load)), over50: load.filter((gap) => gap > 50).length },
+    opening: spread(opening),
+    racing: spread(racing),
+    segments: segments.map(spread),
+    samples: got.samples,
+    outsideFrames,
+    causes: [...causes]
+      .sort((a, b) => b[1].excessMs - a[1].excessMs)
+      .map(([cause, entry]) => ({ cause, ...entry, excessMs: Math.round(entry.excessMs) })),
+    long: got.long,
+  }
+  rows.push(row)
+  const line = (name, one) =>
+    `  ${name.padEnd(10)} n ${String(one.frames).padStart(5)}  p50 ${one.p50}  p95 ${one.p95}  p99 ${one.p99}  max ${one.max}  >33 ${one.over33}  >50 ${one.over50}`
+  console.log(`${label}  (${row.wallSeconds}s)  load: longest ${row.load.longest} ms, ${row.load.over50} over 50`)
+  console.log(`  from GO: ${outsideFrames.hudPerSecond} HUD changes/s, ${outsideFrames.rendersPerSecond} race-screen renders/s, JS ${outsideFrames.scriptMsPerSecond} ms/s all told, ${outsideFrames.frameJsMsPerSecond} ms/s in the frames`)
+  console.log(line('opening', row.opening))
+  console.log(line('racing', row.racing))
+  row.segments.forEach((one, i) => console.log(line(`${i * segmentSeconds}-${(i + 1) * segmentSeconds}s`, one)))
+  for (const one of got.samples) {
+    console.log(
+      `  holds @${one.race.toFixed(0).padStart(3)}s  heap ${one.heap.toFixed(1)} MB  geo ${one.geometries}  tex ${one.textures}  prog ${one.programs}  objects ${one.objects}  dom ${one.elements}`,
+    )
+  }
+  for (const cause of row.causes) {
+    console.log(`  cause ${String(cause.count).padStart(4)} x  +${cause.excessMs} ms  ${cause.cause}   e.g. ${cause.examples.join(' | ')}`)
+  }
+  await context.close()
 }
 
 function print(row) {
@@ -414,6 +632,7 @@ for (const screenName of screens) {
     else {
       for (const track of tracks) {
         if (sceneName === 'podium') await measurePodium(screenName, track, quality)
+        else if (sceneName === 'jank') await measureJank(screenName, track, quality)
         else await measureRace(screenName, track, quality)
       }
     }

@@ -2,19 +2,16 @@
 // (lib/sound.ts, achievements/sound.ts): no file to host or license. Short and soft, under the game's
 // own: a pop for an emote, a two-note tick for a phrase, a rising and a falling flick for the card.
 // Silent while the site's sound is off, before the page has been touched, or with no WebAudio.
+import { listenForGestures, runningAudio, wakeAudio } from '../../lib/audio.ts'
 import { isSoundOn } from '../../lib/sound.ts'
 
-let context: AudioContext | null = null
+// 2026-11-30: the site's one context (lib/audio.ts), never made inside a tap
+listenForGestures()
 
 function audio(): AudioContext | null {
-  if (typeof window === 'undefined' || typeof window.AudioContext !== 'function') return null
-  try {
-    context ??= new window.AudioContext()
-    if (context.state === 'suspended') void context.resume().catch(() => {})
-    return context.state === 'running' ? context : null
-  } catch {
-    return null
-  }
+  const ctx = runningAudio()
+  if (ctx === null) wakeAudio()
+  return ctx
 }
 
 function tone(ctx: AudioContext, at: number, from: number, to: number, length: number, gain: number, wave: OscillatorType) {
