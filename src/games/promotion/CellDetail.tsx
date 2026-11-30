@@ -22,6 +22,7 @@ export function CellDetail({ id, onClose }: { id: string | null; onClose(): void
   // the cell it was opened from
   return (
     <Drawer
+      modal={false}
       open={cell !== null}
       onClose={onClose}
       title={cell ? `${cellText(t, cell.id)} · ${t(`games.promotion.rank.${cell.rank}`)}` : ''}

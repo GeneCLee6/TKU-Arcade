@@ -457,84 +457,136 @@ const Cells = memo(function Cells({
   // One Tab stop for the whole board: the cell in focus, else the one being shown
   const [focused, setFocused] = useState<string | null>(null)
   const tabStop = focused ?? selected ?? FULL_START
-  const leadsTo = destinations(board, selected)
+  // 2026-11-30 (ROADMAP Q5, docs/BOARD-PERF.md §6): the same map while the selection stays, and each
+  // cell memoised, so that picking a cell draws again only the cells whose look changes (the old and
+  // the new selection, their destinations, the focus), not some 200 of them
+  const leadsTo = useMemo(() => destinations(board, selected), [board, selected])
 
-  const onKeyDown = (event: KeyboardEvent, id: string) => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return
-    if (event.key === 'Enter' || event.key === ' ') {
+  const onKeyDown = useCallback(
+    (event: KeyboardEvent, id: string) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault()
+        if (!event.repeat) onSelect(id)
+        return
+      }
+      const next = fullCellForKey(layout, id, event.key)
+      if (next === null) return
       event.preventDefault()
-      if (!event.repeat) onSelect(id)
-      return
-    }
-    const next = fullCellForKey(layout, id, event.key)
-    if (next === null) return
-    event.preventDefault()
-    group.current?.querySelector<SVGGElement>(`[data-cell="${next}"]`)?.focus()
-  }
+      group.current?.querySelector<SVGGElement>(`[data-cell="${next}"]`)?.focus()
+    },
+    [layout, onSelect],
+  )
 
   return (
     <g ref={group}>
-      {layout.cells.map((box) => {
-        const cell = board.get(box.id)
-        const outline =
-          box.id === selected
-            ? paint.select
-            : box.id === here && hereSeat !== null
-              ? seatColor(hereSeat)
-              : null
-        const { x, y, width, height } = box
-        return (
-          <CellGroup
-            key={box.id}
-            role="button"
-            aria-pressed={box.id === selected}
-            tabIndex={box.id === tabStop ? 0 : -1}
-            onClick={() => onSelect(box.id)}
-            onKeyDown={(event) => onKeyDown(event, box.id)}
-            onFocus={() => setFocused(box.id)}
-            onBlur={() => setFocused(null)}
-            data-cell={box.id}
-            data-rank={cell.rank}
-          >
-            <title>{`${fullCellName(box.id, language)} · ${t(`games.promotion.full.rank.${cell.rank}`)}`}</title>
-            <rect
-              data-ring=""
-              x={x - 4}
-              y={y - 4}
-              width={width + 8}
-              height={height + 10}
-              rx={5}
-              fill="none"
-              strokeWidth={5}
-            />
-            <rect x={x} y={y + 2.5} width={width} height={height} rx={3} fill={paint.drop} />
-            <rect
-              x={x}
-              y={y}
-              width={width}
-              height={height}
-              rx={3}
-              fill={tileFill(cell, paints)}
-              stroke={paint.edge}
-            />
-            <Tile box={box} cell={cell} t={t} language={language} sheen={paints.s} dense={dense} />
-            {outline && (
-              <rect
-                x={x + 1.5}
-                y={y + 1.5}
-                width={width - 3}
-                height={height - 3}
-                rx={3}
-                fill="none"
-                stroke={outline}
-                strokeWidth={3.5}
-              />
-            )}
-            <Badges box={box} faces={leadsTo.get(box.id)} t={t} />
-          </CellGroup>
-        )
-      })}
+      {layout.cells.map((box) => (
+        <Cell
+          key={box.id}
+          box={box}
+          cell={board.get(box.id)}
+          selected={box.id === selected}
+          // Selected wins over whose turn it is: the outline says one thing at a time
+          outline={
+            box.id === selected
+              ? paint.select
+              : box.id === here && hereSeat !== null
+                ? seatColor(hereSeat)
+                : null
+          }
+          tabStop={box.id === tabStop}
+          faces={leadsTo.get(box.id)}
+          onSelect={onSelect}
+          onKeyDown={onKeyDown}
+          onFocusCell={setFocused}
+          paints={paints}
+          dense={dense}
+          t={t}
+          language={language}
+        />
+      ))}
     </g>
+  )
+})
+
+const Cell = memo(function Cell({
+  box,
+  cell,
+  selected,
+  outline,
+  tabStop,
+  faces,
+  onSelect,
+  onKeyDown,
+  onFocusCell,
+  paints,
+  dense,
+  t,
+  language,
+}: {
+  box: FullCellBox
+  cell: FullCell
+  selected: boolean
+  outline: string | null
+  tabStop: boolean
+  faces: FullFace[] | undefined
+  onSelect(cell: string): void
+  onKeyDown(event: KeyboardEvent, id: string): void
+  onFocusCell(cell: string | null): void
+  paints: Paints
+  dense: boolean
+  t: Translate
+  language: Language
+}) {
+  const { x, y, width, height } = box
+  return (
+    <CellGroup
+      role="button"
+      aria-pressed={selected}
+      tabIndex={tabStop ? 0 : -1}
+      onClick={() => onSelect(box.id)}
+      onKeyDown={(event) => onKeyDown(event, box.id)}
+      onFocus={() => onFocusCell(box.id)}
+      onBlur={() => onFocusCell(null)}
+      data-cell={box.id}
+      data-rank={cell.rank}
+    >
+      <title>{`${fullCellName(box.id, language)} · ${t(`games.promotion.full.rank.${cell.rank}`)}`}</title>
+      <rect
+        data-ring=""
+        x={x - 4}
+        y={y - 4}
+        width={width + 8}
+        height={height + 10}
+        rx={5}
+        fill="none"
+        strokeWidth={5}
+      />
+      <rect x={x} y={y + 2.5} width={width} height={height} rx={3} fill={paint.drop} />
+      <rect
+        x={x}
+        y={y}
+        width={width}
+        height={height}
+        rx={3}
+        fill={tileFill(cell, paints)}
+        stroke={paint.edge}
+      />
+      <Tile box={box} cell={cell} t={t} language={language} sheen={paints.s} dense={dense} />
+      {outline && (
+        <rect
+          x={x + 1.5}
+          y={y + 1.5}
+          width={width - 3}
+          height={height - 3}
+          rx={3}
+          fill="none"
+          stroke={outline}
+          strokeWidth={3.5}
+        />
+      )}
+      <Badges box={box} faces={faces} t={t} />
+    </CellGroup>
   )
 })
 

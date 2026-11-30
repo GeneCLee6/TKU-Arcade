@@ -1,4 +1,4 @@
-import { createElement, lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createElement, lazy, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import styled, { keyframes } from 'styled-components'
 import type { RoomStatus } from '../../shared/protocol.ts'
 import { isRoomId } from '../../shared/room-id.ts'
@@ -6,7 +6,7 @@ import { AccountControl } from '../components/AccountControl.tsx'
 import { AppShell } from '../components/AppShell.tsx'
 import { LateChatPanel as ChatPanel, LateConnectionBanner as ConnectionBanner } from '../components/LateParts.tsx'
 import { Button } from '../components/Button.tsx'
-import { GameLayout, RoomChatPanel, type RoomParts } from '../components/GameLayout.tsx'
+import { GameLayout, RoomChatPanel, type GamePanel, type RoomParts } from '../components/GameLayout.tsx'
 import { HowToPlay } from '../components/HowToPlay.tsx'
 import { NicknameForm } from '../components/NicknameForm.tsx'
 import { TopBar } from '../components/TopBar.tsx'
@@ -36,7 +36,9 @@ const SocialLayer = lazy(() => import('../components/social/SocialLayer.tsx'))
 // Only a room that has not started shows it: a game's first screen does not wait for the seats and
 // the options form (every new game's lobby strings come out of the same 150 kB)
 const WaitingRoom = lazy(() =>
-  import('../components/WaitingRoom.tsx').then(({ WaitingRoom }) => ({ default: WaitingRoom })),
+  // Memoised (2026-11-30, docs/BOARD-PERF.md §6): an emote floating up re-renders the room's page,
+  // not the seats and the setup
+  import('../components/WaitingRoom.tsx').then(({ WaitingRoom }) => ({ default: memo(WaitingRoom) })),
 )
 
 // 2026-11-22: full screen (src/lib/fullscreen.ts), its button and words a small chunk of their own
@@ -200,6 +202,28 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
     () => (Screen && parts && joinedGame ? createElement(Screen, { room: parts, game: joinedGame }) : null),
     [Screen, parts, joinedGame],
   )
+  // The waiting room's chat, kept the same way. 2026-11-22: the race room's waiting room covers the
+  // screen, its chat behind a button of its own
+  const kartLobby = joinedView?.room.status === 'waiting' && joinedView.room.gameId === 'kart'
+  const waitingAside = useMemo(
+    () => (parts && !compact && !kartLobby ? <RoomChatPanel room={parts} /> : null),
+    [parts, compact, kartLobby],
+  )
+  const waitingChat = useMemo(
+    () =>
+      parts && kartLobby
+        ? { panel: <ChatPanel {...parts.chat} you={joinedYou} />, messages: parts.chat.messages, unreadCount }
+        : undefined,
+    [parts, kartLobby, joinedYou],
+  )
+  // On a phone the chat, the invitation and the setup are a sheet, its bar under the seats
+  const waitingDock = useMemo(
+    () =>
+      parts && compact && !kartLobby
+        ? (panels: readonly GamePanel[]) => <RoomChatPanel room={parts} panels={panels} />
+        : undefined,
+    [parts, compact, kartLobby],
+  )
 
   if (session.phase === 'ended') {
     switch (session.end) {
@@ -265,8 +289,6 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
   // From here on the room itself says: the summary was read before this person joined
   const { view, you } = session
   if (parts === null) return null
-  // 2026-11-22: the race room's waiting room covers the screen, its chat behind a button of its own
-  const kartLobby = view.room.status === 'waiting' && view.room.gameId === 'kart'
   return (
     <>
       {/* Always in the page: screen readers only announce changes in a region they already know */}
@@ -311,23 +333,10 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
             onSetLook={room.setLook}
             onAddBot={room.addBot}
             onSetTeam={room.setTeam}
-            aside={!compact && !kartLobby && <RoomChatPanel room={parts} />}
-            chat={
-              kartLobby
-                ? {
-                    panel: <ChatPanel {...parts.chat} you={you} />,
-                    messages: parts.chat.messages,
-                    unreadCount,
-                  }
-                : undefined
-            }
+            aside={waitingAside}
+            chat={waitingChat}
             onLeave={room.leave}
-            // On a phone the chat, the invitation and the setup are a sheet, its bar under the seats
-            phoneDock={
-              compact && !kartLobby
-                ? (panels) => <RoomChatPanel room={parts} panels={panels} />
-                : undefined
-            }
+            phoneDock={waitingDock}
           />
         </Suspense>
       ) : view.game && Screen ? (

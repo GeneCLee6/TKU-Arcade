@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import styled from 'styled-components'
 import { getCell } from '../../../shared/games/promotion/board.ts'
 import type { LastRoll, PromotionView } from '../../../shared/games/promotion/types.ts'
@@ -23,6 +23,7 @@ import {
 import type { GameScreenProps } from '../screens.ts'
 import { BOARD_LAYOUTS, CELL_WIDTH, fitBoard } from './boardLayout.ts'
 import { cellText, shortCellText } from './cellText.ts'
+import { Selected, useCellSelection } from './cellSelection.ts'
 import type { BoardPiece, PieceFlight } from './PromotionBoard.tsx'
 import { artHref, knobStyle, rankArtOf } from './rankArt.ts'
 import { RollDisplay } from './RollDisplay.tsx'
@@ -72,12 +73,10 @@ export default function PromotionScreen({ room, game }: GameScreenProps) {
   const boardWidth = box ? `${layout.width * fit.scale * zoomLevel}px` : `${zoomLevel * 100}%`
   const dense = box !== null && CELL_WIDTH * fit.scale * zoomLevel < DENSE_CELL
 
-  const [selected, setSelected] = useState<string | null>(null)
+  // Out of this screen's state: asking about a cell renders only what shows it (cellSelection.ts).
   // Stable, so that the board's memoised cells sit out a chat message or someone's move
-  const toggleCell = useCallback(
-    (cell: string) => setSelected((current) => (current === cell ? null : cell)),
-    [],
-  )
+  const selection = useCellSelection()
+  const toggleCell = selection.toggle
   const [asked, setAsked] = useState(false)
   useSoundUnlock()
 
@@ -158,7 +157,7 @@ export default function PromotionScreen({ room, game }: GameScreenProps) {
   const ownCell = players.find((player) => player.seat === state.you)?.cell
   const moverCell =
     players.find((player) => player.seat === activeSeat)?.cell ?? last?.to ?? players[0]?.cell
-  const markedCell = selected ?? ownCell ?? moverCell
+  const shownCell = ownCell ?? moverCell ?? null
 
   const officeOf = (seat: number | null) => {
     const player = players.find((candidate) => candidate.seat === seat)
@@ -270,26 +269,30 @@ export default function PromotionScreen({ room, game }: GameScreenProps) {
           {!immersed && (
             <Toolbar>
               <SeatStrip aria-label={t('games.promotion.ui.seats')}>
-                {players.map((player) => (
-                  <SeatChip
-                    key={player.seat}
-                    data-social-seat={player.seat}
-                    type="button"
-                    $turn={player.seat === activeSeat}
-                    aria-pressed={selected === player.cell}
-                    onClick={() => showSeat(player.cell)}
-                  >
-                    <Avatar name={nameOf(player.seat)} tint={seatColor(player.seat)} />
-                    <ChipName>{nameOf(player.seat)}</ChipName>
-                    {/* Their stage of career at a glance: the hat of their cell's watermark */}
-                    <svg viewBox="0 0 100 100" width={26} height={26} aria-hidden="true">
-                      <use
-                        href={artHref(rankArtOf(player.cell) ?? 'court')}
-                        style={knobStyle(getCell(player.cell).rank)}
-                      />
-                    </svg>
-                  </SeatChip>
-                ))}
+                <Selected selection={selection}>
+                  {(selected) =>
+                    players.map((player) => (
+                      <SeatChip
+                        key={player.seat}
+                        data-social-seat={player.seat}
+                        type="button"
+                        $turn={player.seat === activeSeat}
+                        aria-pressed={selected === player.cell}
+                        onClick={() => showSeat(player.cell)}
+                      >
+                        <Avatar name={nameOf(player.seat)} tint={seatColor(player.seat)} />
+                        <ChipName>{nameOf(player.seat)}</ChipName>
+                        {/* Their stage of career at a glance: the hat of their cell's watermark */}
+                        <svg viewBox="0 0 100 100" width={26} height={26} aria-hidden="true">
+                          <use
+                            href={artHref(rankArtOf(player.cell) ?? 'court')}
+                            style={knobStyle(getCell(player.cell).rank)}
+                          />
+                        </svg>
+                      </SeatChip>
+                    ))
+                  }
+                </Selected>
               </SeatStrip>
               <Tools>
                 {zoomButtons}
@@ -304,22 +307,30 @@ export default function PromotionScreen({ room, game }: GameScreenProps) {
           <BoardArea ref={boxRef}>
             <Viewport ref={attach} $zoomed={zoom.zoom > MIN_ZOOM}>
               {drawn ? (
-                <drawn.PromotionBoard
-                  layout={layout}
-                  pieces={pieces}
-                  activeSeat={activeSeat}
-                  selected={markedCell ?? null}
-                  onSelect={toggleCell}
-                  flight={flight}
-                  reducedMotion={reducedMotion}
-                  width={boardWidth}
-                  dense={dense}
-                />
+                <Selected selection={selection}>
+                  {(selected) => (
+                    <drawn.PromotionBoard
+                      layout={layout}
+                      pieces={pieces}
+                      activeSeat={activeSeat}
+                      selected={selected ?? shownCell}
+                      onSelect={toggleCell}
+                      flight={flight}
+                      reducedMotion={reducedMotion}
+                      width={boardWidth}
+                      dense={dense}
+                    />
+                  )}
+                </Selected>
               ) : (
                 <BoardSpace style={{ width: boardWidth, aspectRatio: `${layout.width} / ${layout.height}` }} />
               )}
             </Viewport>
-            {drawn && <drawn.CellDetail id={selected} onClose={() => setSelected(null)} />}
+            {drawn && (
+              <Selected selection={selection}>
+                {(selected) => <drawn.CellDetail id={selected} onClose={selection.clear} />}
+              </Selected>
+            )}
           </BoardArea>
 
           {/* On a phone held upright the names are small: the board is biggest on its side */}
