@@ -505,6 +505,14 @@ async function measureJank(screenName, track, quality) {
       samples: log.samples,
       started: log.started,
       pageGaps: window.__pageGaps,
+      // 2026-11-30 (docs/KART-PERF.md §18): the warming, GO, the first times, the GPU's counts
+      warmed: log.warmed ?? null,
+      warmMs: window.__kartSpike.warmMs ?? null,
+      warmSteps: window.__kartSpike.warmSteps ?? null,
+      go: log.go ?? null,
+      atGo: log.atGo ?? null,
+      now: log.now ?? null,
+      firsts: log.firsts ?? [],
     }
   })
   const PHASES = ['free', 'intro', 'countdown', 'racing', 'finished']
@@ -529,8 +537,28 @@ async function measureJank(screenName, track, quality) {
     }
   }
   if (segment.length > 0) segments.push(segment)
-  // The page's gaps before the race's loop started: the load and the building of the race
-  const load = got.pageGaps.filter(([at]) => at < got.started).map(([, gap]) => gap)
+  // The page's gaps before the race's loop started: the load and the building of the race (and,
+  // 2026-11-30, §18, the making of the scene ready, until the loop's first frame)
+  const loadEnd = got.started + (got.warmed ?? 0)
+  const load = got.pageGaps.filter(([at]) => at < loadEnd).map(([, gap]) => gap)
+  // §18: the long frames within 2 s either side of GO, the frames that saw a first time, and what
+  // the GPU took on after GO
+  const nearGo = got.go === null ? [] : got.long.filter((frame) => Math.abs(frame.from - got.go) <= 2000)
+  const firstBy = (pattern) => {
+    const hits = got.firsts.filter((one) => one.marks.some((mark) => pattern.test(mark)))
+    return {
+      count: hits.length,
+      max: Math.round(Math.max(0, ...hits.map((one) => one.gap))),
+      programs: hits.reduce((sum, one) => sum + one.programs, 0),
+    }
+  }
+  const afterGo = got.atGo && got.now
+    ? {
+        programs: got.now.programs - got.atGo.programs,
+        geometries: got.now.geometries - got.atGo.geometries,
+        textures: got.now.textures - got.atGo.textures,
+      }
+    : null
   const label = `${screen.label} ${track} ${quality}${cpuRate > 1 ? ` cpu${cpuRate}x` : ''}${inRoom ? ' room' : ''}`
   const causes = new Map()
   for (const frame of got.long) {
@@ -548,6 +576,26 @@ async function measureJank(screenName, track, quality) {
     scene: 'jank', screen: screen.label, track, quality, cpu: cpuRate, room: inRoom, laps: lapsOption,
     wallSeconds: Math.round((Date.now() - started) / 1000),
     load: { longest: Math.round(Math.max(0, ...load)), over50: load.filter((gap) => gap > 50).length },
+    // §18: from the start button to GO (wall clock), the warming, GO's neighbourhood, the first times
+    loadToGo: Math.round((go.wall - started) / 100) / 10,
+    warmMs: got.warmMs === null ? null : Math.round(got.warmMs),
+    warmSteps: got.warmSteps,
+    // The page's gaps over 100 ms up to the loop's first frame, ms from the loop's start (negative: before)
+    loadGaps: got.pageGaps
+      .filter(([at, gap]) => at < loadEnd && gap > 100)
+      .map(([at, gap]) => [Math.round(at - got.started), Math.round(gap)]),
+    nearGo: {
+      max: Math.round(Math.max(0, ...nearGo.map((frame) => frame.gap))),
+      over33: nearGo.length,
+    },
+    firsts: {
+      go: firstBy(/^go$/),
+      boost: firstBy(/^boost:/),
+      shot: firstBy(/^(shot:|shield|mirror)/),
+      burst: firstBy(/^burst:/),
+      wall: firstBy(/^wall-hit/),
+    },
+    afterGo,
     opening: spread(opening),
     racing: spread(racing),
     segments: segments.map(spread),
@@ -572,6 +620,8 @@ async function measureJank(screenName, track, quality) {
     if (profile.callers.length > 0) console.log('  callers (ms a second of the callee self time):')
     for (const [name, ms] of profile.callers) console.log(`    ${String(ms).padStart(6)}  ${name}`)
   }
+  console.log(`  load to GO ${row.loadToGo} s (warming ${row.warmMs ?? '-'} ms); GO ±2 s: longest ${row.nearGo.max} ms, ${row.nearGo.over33} over 33; after GO the GPU took on ${row.afterGo ? `${row.afterGo.programs} programs, ${row.afterGo.geometries} geometries, ${row.afterGo.textures} textures` : '-'}`)
+  console.log(`  first times (frames, longest ms, programs): ${Object.entries(row.firsts).map(([name, one]) => `${name} ${one.count}/${one.max}/${one.programs}`).join('  ')}`)
   console.log(line('opening', row.opening))
   console.log(line('racing', row.racing))
   row.segments.forEach((one, i) => console.log(line(`${i * segmentSeconds}-${(i + 1) * segmentSeconds}s`, one)))

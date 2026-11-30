@@ -30,6 +30,7 @@ import { createServerClock } from './serverClock.ts'
 import type { WatchedKart } from './watchLoop.ts'
 import { WATCH_ENGINE } from '../load/kartLoad.ts'
 import { KartLoading } from '../load/KartLoading.tsx'
+import { withWarm } from '../load/kartLoad.ts'
 import { useKartLoad } from '../load/useKartLoad.ts'
 import {
   CleanHint,
@@ -95,6 +96,8 @@ export default function SpectateView({ view, realtime, nameOf, onClose, outfitOf
   // (the karts' families come as they show)
   const load = useKartLoad(track ? { engine: WATCH_ENGINE, track } : null, track?.id ?? '')
   const engine = load.engine
+  // 2026-11-30 (docs/KART-PERF.md §18): how far the scene is made ready (the loading screen stays up)
+  const [warm, setWarm] = useState(0)
   // The room's name for it, where the room's details are here (a custom track: none)
   const courseKey = `games.kart.track.${track?.id}`
   const courseTitle = hasMessage(courseKey) ? t(courseKey as TextKey) : null
@@ -178,6 +181,7 @@ export default function SpectateView({ view, realtime, nameOf, onClose, outfitOf
       stop = engine.startWatchLoop(stage.current, {
         track,
         quality: loadQuality(),
+        onWarm: setWarm,
         frame(seconds, scene) {
           const poses = remotes.poses(performance.now() / 1000)
           // A team race: whose blue boost burns now, by the room's word (their flames are blue)
@@ -442,11 +446,11 @@ export default function SpectateView({ view, realtime, nameOf, onClose, outfitOf
           timeUp={t('kart.flow.close.timeUp')}
         />
       )}
-      {!engine && (
+      {(!engine || (warm < 1 && !failure)) && (
         <KartLoading
           t={t}
           track={courseTitle}
-          progress={load.progress}
+          progress={withWarm(load.progress, !!engine, warm)}
           failed={load.failed}
           onRetry={load.retry}
         />

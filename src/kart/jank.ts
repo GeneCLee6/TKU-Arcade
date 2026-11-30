@@ -78,7 +78,25 @@ export interface JankLog {
   /** The race's moment as of the last frame */
   phase: JankPhase
   race: number
+  /**
+   * 2026-11-30 (docs/KART-PERF.md §18): ms since the loop started when the scene was made ready
+   * (KartScene.prewarm; null until then), and when GO came
+   */
+  warmed: number | null
+  go: number | null
+  /** What the GPU held just before GO (the last countdown frame's counts), and as of the last frame */
+  atGo: JankCounts | null
+  now: JankCounts | null
+  /**
+   * Each frame that saw something for the first time (FIRSTS: GO, a boost's kind, a shot, a hit's
+   * burst, a shield, a mirror, a wall), long or not: its marks, the gap that ended it, and the
+   * programs it added
+   */
+  readonly firsts: { readonly marks: readonly string[]; readonly gap: number; readonly programs: number; readonly race: number }[]
 }
+
+/** The marks of a first time (jankFirst, and GO) */
+const FIRSTS = /^(go|boost:|shot:|burst:|shield|mirror|wall-hit)/
 
 /** The counts of what the GPU holds, read from the scene once a frame while measuring */
 export interface JankCounts {
@@ -164,6 +182,11 @@ export function startJank(): JankRecorder | null {
     renders: 0,
     phase: 'free',
     race: 0,
+    warmed: null,
+    go: null,
+    atGo: null,
+    now: null,
+    firsts: [],
   }
   measured = log
   const observers: PerformanceObserver[] = []
@@ -225,6 +248,10 @@ export function startJank(): JankRecorder | null {
         log.draws[slot] = before.draw
         log.phases[slot] = PHASES.indexOf(before.phase)
         log.count++
+        const firsts = [...before.marks, ...between].filter((mark) => FIRSTS.test(mark))
+        if (firsts.length > 0) {
+          log.firsts.push({ marks: firsts, gap, programs: before.programs, race: before.race })
+        }
         if (gap > LONG_MS) {
           log.long.push({
             ...before,
@@ -235,6 +262,11 @@ export function startJank(): JankRecorder | null {
           })
         }
       }
+      if (phase === 'racing' && log.go === null) {
+        log.go = now - log.started
+        log.atGo = lastCounts ?? counts
+      }
+      log.now = counts
       // This frame's own news, for the gap that ends at the next frame
       before = {
         work,

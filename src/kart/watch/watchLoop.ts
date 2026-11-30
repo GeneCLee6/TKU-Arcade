@@ -50,6 +50,12 @@ export interface WatchLoopOptions {
   /** A gamepad button pressed */
   onCommand?(command: WatchCommand): void
   onContextLost(): void
+  /**
+   * 2026-11-30 (docs/KART-PERF.md §18): given, nothing is drawn while the scene is made ready
+   * (KartScene.prewarm, with the karts and the items of the view's first frame), and this hears how
+   * far along it is, 1 when done; the page keeps its loading screen up until then
+   */
+  onWarm?(share: number): void
 }
 
 /** Starts drawing into `container`; returns the way to stop. Throws when three.js cannot start */
@@ -62,8 +68,28 @@ export function startWatchLoop(container: HTMLElement, options: WatchLoopOptions
   let followed: number | null | undefined
   let buttons: boolean[] = []
 
+  // 2026-11-30 (§18): made ready first, with what the view shows at its start
+  let warming = options.onWarm !== undefined
+  let stopped = false
+  const first = options.frame(0, scene)
+  const warmed = () => {
+    if (stopped) return
+    warming = false
+    last = performance.now()
+    options.onWarm?.(1)
+  }
+  scene
+    .prewarm({ karts: first.karts, items: first.props !== null }, (share) => {
+      if (warming && !stopped) options.onWarm?.(share)
+    })
+    .then(warmed, (error: unknown) => {
+      console.warn('kart: could not make the scene ready', error)
+      warmed()
+    })
+
   const frame = (now: number) => {
     handle = requestAnimationFrame(frame)
+    if (warming) return
     const seconds = Math.min(0.1, Math.max(0, (now - last) / 1000))
     last = now
     const pad = readGamepad()
@@ -98,7 +124,6 @@ export function startWatchLoop(container: HTMLElement, options: WatchLoopOptions
     options.drawn?.(scene, watched)
   }
 
-  let stopped = false
   const stop = () => {
     if (stopped) return
     stopped = true
