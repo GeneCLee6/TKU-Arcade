@@ -5,6 +5,7 @@
 // barriers; a Ferris wheel and hot-air balloons drifting in the distance; a far skyline of towers.
 // All our own low-poly shapes in kartFestival's colours; no model or image files (docs/ASSETS.md),
 // nothing taken from any game. Counts follow the quality's density; each kind is one instanced draw.
+import { drain, type Steps } from './steps.ts'
 import {
   BufferAttribute,
   BufferGeometry,
@@ -65,7 +66,13 @@ function mergeShapes(shapes: readonly BufferGeometry[]): BufferGeometry {
   return merged
 }
 
+/** The race-day dressing, at once (`festivalSteps` drained) */
 export function buildFestival(kit: ArtKit, options: FestivalOptions): Festival {
+  return drain(festivalSteps(kit, options))
+}
+
+/** `buildFestival` a piece at a time (2026-11-30, docs/KART-PERF.md §19): yields between its parts */
+export function* festivalSteps(kit: ArtKit, options: FestivalOptions): Steps<Festival> {
   const { track, level, group, keep, own, standard, shadowed, place } = kit
   const { groundAt, fits } = options
   const rng = createRng(1114)
@@ -75,6 +82,7 @@ export function buildFestival(kit: ArtKit, options: FestivalOptions): Festival {
     instances.setColorAt(index, new Color(colour))
   const count = (high: number) => Math.max(1, Math.round(high * level.density))
 
+  yield
   // ── The arch over the road, just past the line: striped, like a party balloon arch ──
   const archAt = 4 % road.length
   const archPoint = road[archAt]!
@@ -104,6 +112,7 @@ export function buildFestival(kit: ArtKit, options: FestivalOptions): Festival {
   arch.rotation.y = Math.atan2(archDirection.dx, archDirection.dz)
   group.add(arch)
 
+  yield
   // ── Flags and banners on poles along both sides, about every 22 m ──
   const flagSpots: { x: number; z: number; turn: number; colour: string; tall: boolean }[] = []
   const flagEvery = level.density < 0.5 ? 44 : 22
@@ -155,6 +164,7 @@ export function buildFestival(kit: ArtKit, options: FestivalOptions): Festival {
   })
   group.add(shadowed(flagPoles), banners)
 
+  yield
   // ── Grandstands with crowds, outside the sharpest corners ──
   const standSpots: { x: number; z: number; turn: number }[] = []
   const wanted = level.density < 0.5 ? 2 : 4
@@ -231,6 +241,7 @@ export function buildFestival(kit: ArtKit, options: FestivalOptions): Festival {
   })
   group.add(shadowed(steps), shadowed(roofs), shadowed(bodies), headsMesh)
 
+  yield
   // ── Flower beds by the barriers ──
   const flowers = scatter(road, {
     seed: 1115,
@@ -263,6 +274,7 @@ export function buildFestival(kit: ArtKit, options: FestivalOptions): Festival {
   })
   group.add(blooms, leaves)
 
+  yield
   // ── The theme park beyond: a Ferris wheel, balloons, a skyline ──
   const box = trackBounds(track)
   const centreX = (box.minX + box.maxX) / 2
