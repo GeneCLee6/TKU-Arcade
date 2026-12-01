@@ -20,7 +20,7 @@ export interface RaceSettings {
    */
   readonly opening: OpeningShow
   /**
-   * 2026-12-01 (docs/KART-PERF.md §22, shed.ts): a processor that cannot keep up sheds the
+   * 2026-12-01 (docs/KART-PERF.md §23, shed.ts): a processor that cannot keep up sheds the
    * picture's dearer parts during the race (never past the quality picked); off, never
    */
   readonly autoQuality: boolean

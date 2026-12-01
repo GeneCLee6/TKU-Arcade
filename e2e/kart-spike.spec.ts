@@ -1053,7 +1053,7 @@ test('the kart page races on Riverside without the tuning tools, and the sound s
   expect(errors).toEqual([])
 })
 
-// 2026-12-01 (docs/KART-PERF.md §22, shed.ts): the setting that lets a slow processor shed the
+// 2026-12-01 (docs/KART-PERF.md §23, shed.ts): the setting that lets a slow processor shed the
 // picture's dearer parts: on to start with, kept when turned off; the level the race is at is read
 // out (0 here: where the processor draws, nothing is ever shed)
 test('the automatic picture setting is on to start with, kept off once turned off', async ({ page }) => {

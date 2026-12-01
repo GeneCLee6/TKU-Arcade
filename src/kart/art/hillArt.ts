@@ -104,7 +104,7 @@ export function buildHillGround(kit: ArtKit, height: (x: number, z: number) => n
 }
 
 /** Vertices of the height field worked out between two yields (each a few road lookups) */
-const HILL_VERTICES_A_STEP = 1500
+const HILL_VERTICES_A_STEP = 300
 
 /** `buildHillGround` a piece at a time (2026-11-30, docs/KART-PERF.md §19) */
 export function* hillGroundSteps(

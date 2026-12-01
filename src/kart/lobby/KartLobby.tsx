@@ -574,11 +574,10 @@ function HeroPicture({ stage, member }: { stage: LobbyStage | null; member: Room
   const name = memberName(member, 'kart')
   return (
     <Hero $swatch={kartBodies[pick.kart].accent} data-testid="kart-lobby-hero">
-      {stage === null && (
-        <HeroFlat data-flat="">
-          <KartArt kart={pick.kart} driver={pick.driver} />
-        </HeroFlat>
-      )}
+      {/* §22 (docs/KART-PERF.md): until the 3D picture's first frame, and without WebGL */}
+      <HeroFlat data-flat="">
+        <KartArt kart={pick.kart} driver={pick.driver} />
+      </HeroFlat>
       <canvas
         ref={canvas}
         role="img"
@@ -655,7 +654,7 @@ function PlaceCard({ seat, member, isYou, viewerIsHost, team, stage, span, onMan
     >
       <Picture $swatch={swatch}>
         {pick && (
-          <Flat $shown={stage === null} data-flat="">
+          <Flat data-flat="">
             <KartArt kart={pick.kart} driver={pick.driver} />
           </Flat>
         )}
@@ -1176,6 +1175,13 @@ const Picture = styled.div<{ $swatch: string }>`
       display: none;
     }
   }
+
+  /* 2026-12-01 (docs/KART-PERF.md §22): the flat drawing until the 3D picture's first frame */
+  @media not ${UPRIGHT} {
+    &:has(> canvas[data-drawn]) > [data-flat] {
+      display: none;
+    }
+  }
 `
 
 /** 2026-11-23 (§4.91): the big picture over the list, upright only */
@@ -1200,6 +1206,11 @@ const Hero = styled.div<{ $swatch: string }>`
       display: block;
       width: 100%;
       height: 100%;
+    }
+
+    /* 2026-12-01 (docs/KART-PERF.md §22): the flat drawing until the 3D picture's first frame */
+    &:has(> canvas[data-drawn]) > [data-flat] {
+      display: none;
     }
   }
 `
@@ -1236,10 +1247,10 @@ const HeroName = styled.p`
   }
 `
 
-const Flat = styled.div<{ $shown: boolean }>`
+const Flat = styled.div`
   position: absolute;
   inset: 14% 6% 0;
-  display: ${({ $shown }) => ($shown ? 'block' : 'none')};
+  display: block;
 
   svg {
     display: block;

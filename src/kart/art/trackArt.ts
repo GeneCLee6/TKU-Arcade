@@ -49,7 +49,7 @@ import {
   BARRIER_LENGTH,
   KERB_LENGTH,
   painted,
-  trackTextures,
+  trackTextureSteps,
   type TrackTextures,
 } from './textures.ts'
 import { forwardId } from '../../../shared/kart/tracks/reverseId.ts'
@@ -317,7 +317,7 @@ export function* trackArtSteps(
   features: TrackFeatures | null = loadedFeatures(track),
 ): Steps<TrackArt> {
   const group = new Group()
-  const textures = trackTextures(level.anisotropy)
+  const textures = yield* trackTextureSteps(level.anisotropy)
   yield
   const theme = themeOf(track)
   if (!scenery) console.error(`kart: ${track.id}'s scenery was not loaded before its scene`)

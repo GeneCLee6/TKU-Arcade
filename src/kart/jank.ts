@@ -123,7 +123,7 @@ export interface JankLog {
   gcs: number
   gcsLong: number
   /**
-   * 2026-12-01 (docs/KART-PERF.md §22, shed.ts): each change of the shed level: the gap count as
+   * 2026-12-01 (docs/KART-PERF.md §23, shed.ts): each change of the shed level: the gap count as
    * the frame that changed it was logged (gap `at + 1` is that frame's own, `at + 2` the first drawn
    * at the new level), the level and the race second
    */

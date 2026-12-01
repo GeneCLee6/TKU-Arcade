@@ -257,7 +257,7 @@ export interface KartScene {
    */
   prewarm(plan: WarmPlan, progress?: (share: number) => void): Promise<void>
   /**
-   * 2026-12-01 (docs/KART-PERF.md §22, shed.ts): after a frame, its gap since the last one and the
+   * 2026-12-01 (docs/KART-PERF.md §23, shed.ts): after a frame, its gap since the last one and the
    * JS it took, ms: a processor that cannot keep up has the picture's dearer parts shed, a level at
    * a time, and given back once it keeps up again. Not where the processor draws (the browser
    * tests), nor with the setting off

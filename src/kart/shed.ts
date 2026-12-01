@@ -1,4 +1,4 @@
-// 2026-12-01 (docs/KART-PERF.md §22, ROADMAP Q3 fifth round): the processor's side of keeping up.
+// 2026-12-01 (docs/KART-PERF.md §23, ROADMAP Q3 fifth round): the processor's side of keeping up.
 // resolution.ts draws fewer pixels when the frames are slow, which helps a phone whose GPU is the
 // limit but not one whose processor is (a mid-range phone, docs/KART-PERF.md §15): its frames are
 // long because the JS of a frame is. Over each second this looks at the frames' gaps and the JS each

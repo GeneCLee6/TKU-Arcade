@@ -25,6 +25,11 @@
 // foot), cheer on Ready and then wait ready (`ready`: bouncing on the balls of the feet, a thumb up).
 // Every picture is drawn into its own corner of the one canvas at its own size (the big picture is
 // bigger than a card's), so nothing is resized between them.
+//
+// 2026-12-01 (docs/KART-PERF.md §22): opened without a long frame. The paint's environment is made a
+// piece a frame, a kart is built one a frame at most and compiled for in the background
+// (stageWarm.ts) before its first picture; until a card's first picture its canvas says so (no
+// `data-drawn`) and the card shows its flat drawing (KartLobby.tsx).
 import type { OutfitId } from '../../../shared/kart/outfits.ts'
 import {
   Box3,
@@ -37,11 +42,12 @@ import {
   PerspectiveCamera,
   Scene,
   WebGLRenderer,
+  type Texture,
 } from 'three'
 import type { DriverId, KartId } from '../../../shared/kart/karts.ts'
 import { kartParts, kartThemes } from '../../styles/kartTokens.ts'
 import { loadBodies } from '../art/bodyLoad.ts'
-import { buildKartEnvironment } from '../art/kartParts.ts'
+import { environmentLater, frameChores, readyToDraw } from '../art/stageWarm.ts'
 import { buildKartModel, solidBox, type KartModel } from '../art/kartModel.ts'
 import { BODY_DETAIL } from '../art/bodyDetail.ts'
 import { releaseSharedTextures } from '../art/sharedTextures.ts'
@@ -104,6 +110,10 @@ interface Place {
   look: LobbyLook | null
   model: KartModel | null
   built: string | null
+  /** §22: its model's programs not compiled yet: not drawn */
+  compiling: boolean
+  /** §22: its look changed and its model is to be built (one a frame) */
+  stale: boolean
   canvas: HTMLCanvasElement | null
   context: CanvasRenderingContext2D | null
   visible: boolean
@@ -144,17 +154,10 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
   // From in front, so that the faces are lit
   sun.position.set(2, 6, -5)
   scene.add(sun)
-  const environment = buildKartEnvironment(renderer)
-  const floorMaterial = new MeshStandardMaterial({
-    color: new Color(kartParts.dark),
-    roughness: 0.6,
-    metalness: 0.3,
-    envMap: environment,
-  })
+  // §22: the environment and the floor that reflects it come a few frames later; no kart before
+  let environment: Texture | null = null
+  let floorMaterial: MeshStandardMaterial | null = null
   const floorGeometry = new CircleGeometry(1.9, 40)
-  const floor = new Mesh(floorGeometry, floorMaterial)
-  floor.rotation.x = -Math.PI / 2
-  scene.add(floor)
   const camera = new PerspectiveCamera(FOV, 1, 0.1, 50)
   const halfTan = Math.tan(((FOV / 2) * Math.PI) / 180)
   /**
@@ -176,6 +179,8 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
     look: null,
     model: null,
     built: null,
+    compiling: false,
+    stale: false,
     canvas: null,
     context: null,
     visible: true,
@@ -242,9 +247,11 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
 
   let disposed = false
   let handle = 0
+  const chores = frameChores()
   let lastFrame = 0
 
   const build = (place: Place) => {
+    place.stale = false
     const look = place.look
     const key = look ? `${look.kart}.${look.driver}.${look.outfit ?? ''}` : null
     if (key === place.built) return
@@ -254,13 +261,14 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
       place.model = null
     }
     place.built = null
-    if (!look) return
+    place.compiling = false
+    if (!look || !environment) return
     // A family not fetched yet comes first (bodyLoad.ts); the last pick wins
     if (!bodyReady(look.kart)) {
       void loadBodies([look.kart]).then(
         () => {
           if (!disposed && place.look === look) {
-            build(place)
+            place.stale = true
             place.fresh = false
           }
         },
@@ -287,6 +295,14 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
     place.model.group.visible = false
     scene.add(place.model.group)
     place.built = key
+    // §22: drawn once the driver has its programs
+    const model = place.model
+    place.compiling = true
+    void readyToDraw(renderer, scene, camera, model.group, chores.inFrame).then(() => {
+      if (place.model !== model) return
+      place.compiling = false
+      place.fresh = false
+    })
   }
 
   const drawPlace = (index: number, now: number, seconds: number) => {
@@ -294,7 +310,7 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
     const model = place.model
     const context = place.context
     const framing = place.framing
-    if (!model || !context || !place.canvas || !framing) return
+    if (!model || !context || !place.canvas || !framing || place.compiling) return
     const gesture = gestureOf(place, now)
     place.drawn = gesture
     model.group.visible = true
@@ -347,14 +363,23 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
     )
     place.fresh = true
     place.at = now
+    // §22: the card's flat drawing may go (KartLobby.tsx)
+    if (!('drawn' in target.dataset)) target.dataset.drawn = ''
   }
 
   const frame = (now: number) => {
     if (disposed) return
     handle = requestAnimationFrame(frame)
+    // §22: a kart's one-pixel draw before its first picture (the canvas is off the page: any frame)
+    chores.run()
     if (now - lastFrame < (slow ? FRAME_MS.slow : FRAME_MS.fast) - 2 || document.hidden) return
     lastFrame = now
     frameCount++
+    // §22: a kart built a frame at most, once the environment is there
+    if (environment) {
+      const next = places.find((place) => place.stale)
+      if (next) build(next)
+    }
     // Drawn once, a card is drawn again when its gesture changes (Ready's cheer, and its end)
     if (stills) {
       for (const place of places) {
@@ -377,6 +402,32 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
   }
   handle = requestAnimationFrame(frame)
 
+  // §22: the environment a piece a frame, then the floor (compiled for); the karts after it
+  void environmentLater(renderer, () => disposed).then(async (made) => {
+    if (!made) return
+    if (disposed) {
+      made.dispose()
+      return
+    }
+    const material = new MeshStandardMaterial({
+      color: new Color(kartParts.dark),
+      roughness: 0.6,
+      metalness: 0.3,
+      envMap: made,
+    })
+    const floor = new Mesh(floorGeometry, material)
+    floor.rotation.x = -Math.PI / 2
+    floorMaterial = material
+    await readyToDraw(renderer, scene, camera, floor, chores.inFrame)
+    if (disposed) {
+      made.dispose()
+      return
+    }
+    scene.add(floor)
+    environment = made
+    for (const place of places) if (place.look) place.stale = true
+  })
+
   return {
     set(slot, look) {
       const place = places[slot]
@@ -386,9 +437,12 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
       if (look?.ready && !was?.ready) place.readySince = performance.now()
       if (!look?.ready) place.readySince = null
       place.fresh = false
-      build(place)
+      // §22: built in the next frames (one a frame); an open place at once
+      if (look) place.stale = true
+      else build(place)
       if (!look && place.context && place.canvas) {
         place.context.clearRect(0, 0, place.canvas.width, place.canvas.height)
+        delete place.canvas.dataset.drawn
       }
     },
     attach(slot, canvas) {
@@ -397,6 +451,7 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
       if (place.canvas) {
         observer?.unobserve(place.canvas)
         sizes?.unobserve(place.canvas)
+        delete place.canvas.dataset.drawn
       }
       place.canvas = canvas
       place.context = canvas ? canvas.getContext('2d') : null
@@ -421,8 +476,8 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
         }
       }
       floorGeometry.dispose()
-      floorMaterial.dispose()
-      environment.dispose()
+      floorMaterial?.dispose()
+      environment?.dispose()
       renderer.dispose()
       renderer.forceContextLoss()
     },
