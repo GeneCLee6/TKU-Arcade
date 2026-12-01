@@ -78,6 +78,57 @@ export interface JankLog {
   /** The race's moment as of the last frame */
   phase: JankPhase
   race: number
+  /**
+   * 2026-11-30 (docs/KART-NETCODE.md §27, ROADMAP Q4): a key's way to the picture. For each driving
+   * key pressed: ms from the key's event to the start of the frame whose first step read it, to the
+   * end of that frame's drawing, and the frames it waited (0: the very next frame stepped with it)
+   */
+  readonly keys: { readonly toStep: number; readonly toDrawn: number; readonly frames: number }[]
+  /** The other karts' frames and how they were drawn (race/remotes.ts); a race in a room only */
+  readonly net: JankNet
+}
+
+/** Values kept per list in JankNet, at most */
+const NET_KEEP = 40_000
+
+/**
+ * 2026-11-30 (docs/KART-NETCODE.md §27): the other karts as this browser got them and drew them
+ */
+export interface JankNet {
+  /** Frames taken in from the others */
+  arrivals: number
+  /** ms between two frames of the same kart coming in (this browser's clock) */
+  readonly spacing: number[]
+  /** ms a frame came after its kart's quickest (the jitter the drawing has to hide) */
+  readonly late: number[]
+  /** Karts drawn a frame, kart by kart: between two frames, carried on past the newest, standing */
+  between: number
+  ahead: number
+  stale: number
+  /** ms a kart is drawn behind where it is (the room's clock), each kart every frame */
+  readonly lag: number[]
+  /** ms the drawing is held behind the newest frame (the interpolation's buffer), every frame */
+  readonly buffer: number[]
+  /** m a drawn kart jumped off its own path from one frame to the next (over JUMP_M only) */
+  readonly jumps: number[]
+}
+
+/** A drawn kart that moved this far (m) off where its speed would take it jumped */
+export const JUMP_M = 0.25
+
+/** Keeps a value while measuring, up to NET_KEEP of each */
+export function jankKeep(list: number[], value: number): void {
+  if (list.length < NET_KEEP) list.push(value)
+}
+
+/** From this many race seconds on the others are measured: the start's catching up left out */
+const NET_FROM_SECONDS = 3
+
+/** The other karts' measures, while a race is measured and on; null otherwise */
+export function jankNet(): JankNet | null {
+  return measured && measured.phase === 'racing' && measured.race >= NET_FROM_SECONDS
+    ? measured.net
+    : null
 }
 
 /** The counts of what the GPU holds, read from the scene once a frame while measuring */
@@ -164,6 +215,18 @@ export function startJank(): JankRecorder | null {
     renders: 0,
     phase: 'free',
     race: 0,
+    keys: [],
+    net: {
+      arrivals: 0,
+      spacing: [],
+      late: [],
+      between: 0,
+      ahead: 0,
+      stale: 0,
+      lag: [],
+      buffer: [],
+      jumps: [],
+    },
   }
   measured = log
   const observers: PerformanceObserver[] = []
