@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { pacedClock } from './kartClock.ts'
 
 // 2026-11-22 (docs/ARCHITECTURE.md §4.64): watching on a phone held upright follows the race's rules
 // since #140: the item slot in the middle of the screen, the map on the left under it, none of the
@@ -7,6 +8,9 @@ import { expect, test, type Page } from '@playwright/test'
 // a replay and a spectator share the same top (WatchParts.tsx's WatchTop). Headless Chromium draws
 // with a software renderer (the flag lets it): slow, but the physics keeps time.
 test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader'] } })
+
+// 2026-12-01: the race keeps up with the wall clock however slowly the page draws (kartClock.ts)
+test.beforeEach(({ context }) => pacedClock(context))
 
 type Box = { x: number; y: number; width: number; height: number }
 const overlap = (a: Box, b: Box) =>

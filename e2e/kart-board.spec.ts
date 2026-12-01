@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
+import { pacedClock } from './kartClock.ts'
 
 // 2026-11-23 (docs/ARCHITECTURE.md §4.81): the time trial's leaderboard, end to end through the real
 // Worker and D1. A time trial driven by the autopilot (`?autopilot`) finishes; its results offer the
@@ -7,6 +8,9 @@ import { readFile } from 'node:fs/promises'
 // downloads as a .tkureplay file; and its ghost races along in the time trial. Headless Chromium draws
 // with a software renderer (the flag lets it).
 test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader'] } })
+
+// 2026-12-01: the race keeps up with the wall clock however slowly the page draws (kartClock.ts)
+test.beforeEach(({ context }) => pacedClock(context))
 test.setTimeout(420_000)
 
 // A nickname of its own, so that a shared preview database's board does not get in the way

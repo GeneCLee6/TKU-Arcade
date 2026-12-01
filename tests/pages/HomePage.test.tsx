@@ -56,6 +56,18 @@ const stubFetch = (
 const created = () => Promise.resolve(Response.json({ id: ROOM }, { status: 201 }))
 
 // jsdom has <dialog> but not its methods
+// 2026-12-01: the lobby's lazy parts (the public rooms, Play the computer, the hero's arena) loaded
+// once here, where loading may take as long as a busy machine needs: a test then waits on the page,
+// not on the module (its 4 s ran out in full runs)
+beforeAll(
+  () =>
+    Promise.all([
+      import('../../src/components/PublicRooms.tsx'),
+      import('../../src/components/QuickPlay.tsx'),
+      import('../../src/components/GameArt.tsx'),
+    ]),
+  60_000,
+)
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function () {
     this.setAttribute('open', '')

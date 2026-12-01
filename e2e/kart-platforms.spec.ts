@@ -1,12 +1,16 @@
 import { expect, test, type Page } from '@playwright/test'
 import { trackLedges } from '../shared/kart/ledges.ts'
 import { raceTrack } from '../shared/kart/tracks/registry.ts'
+import { pacedClock } from './kartClock.ts'
 
 // 2026-11-23 (docs/ARCHITECTURE.md §4.77): high platforms. The Breakwater Roofs open from /kart's
 // course picker; the master driver (`?autopilot=master`, the one who knows the shortcuts) flies off
 // the first ramp onto the breakwater's crown, up at its height, while the expert keeps to the road
 // round it. Headless Chromium draws with a software renderer (the flag lets it).
 test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader'] } })
+
+// 2026-12-01: the race keeps up with the wall clock however slowly the page draws (kartClock.ts)
+test.beforeEach(({ context }) => pacedClock(context))
 test.setTimeout(360_000)
 
 interface SpikeReading {

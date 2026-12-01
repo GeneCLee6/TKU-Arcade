@@ -374,6 +374,12 @@ describe('advanceClock', () => {
     expect(steps).toBe(Math.round(MAX_FRAME_SECONDS * 60))
   })
 
+  it('takes a longer frame whole when told to (a browser test keeping up with the wall)', () => {
+    expect(advanceClock(0, 1).steps).toBe(Math.round(MAX_FRAME_SECONDS * 60))
+    expect(advanceClock(0, 1, 2).steps).toBe(60)
+    expect(advanceClock(0, 60, 2).steps).toBe(120)
+  })
+
   it('ignores a clock that went backwards', () => {
     expect(advanceClock(0, -1).steps).toBe(0)
   })

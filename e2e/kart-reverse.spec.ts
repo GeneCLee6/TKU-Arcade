@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { pacedClock } from './kartClock.ts'
 
 // 2026-11-23 (#131, docs/ARCHITECTURE.md §4.90): a track driven the other way round. Hobe Fort Hill
 // reversed is on /kart's course picker under its own name; the time trial on it starts from the
@@ -6,6 +7,9 @@ import { expect, test, type Page } from '@playwright/test'
 // round, the gates the other way) with nobody going the wrong way. Headless Chromium draws with a
 // software renderer (the flag lets it).
 test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader'] } })
+
+// 2026-12-01: the race keeps up with the wall clock however slowly the page draws (kartClock.ts)
+test.beforeEach(({ context }) => pacedClock(context))
 test.setTimeout(300_000)
 
 interface SpikeReading {

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { joinRoom, newPerson } from './helpers.ts'
+import { pacedClock } from './kartClock.ts'
 
 // e9 (L1–L5): an item race room with two people, each in their own browser. The room is made through the
 // API on the shortest setting (one lap), both drive with the test autopilot (`?autopilot`), and the
@@ -29,7 +30,9 @@ test('two people race each other in one room, from the countdown to the results'
 }) => {
   const viewport = { width: 480, height: 320 }
   const ann = await newPerson(browser, { viewport })
+  await pacedClock(ann)
   const bob = await newPerson(browser, { viewport })
+  await pacedClock(bob)
   // The least to draw: two software-rendered races share one machine
   for (const page of [ann, bob]) {
     await page.addInitScript(() => localStorage.setItem('tku-arcade.kart.quality', 'low'))
@@ -77,6 +80,7 @@ test('two people race each other in one room, from the countdown to the results'
   }
   // e9-t10: someone who comes in during the race watches it live, and can change kart
   const cara = await newPerson(browser, { viewport })
+  await pacedClock(cara)
   await cara.addInitScript(() => localStorage.setItem('tku-arcade.kart.quality', 'low'))
   await cara.goto(`/r/${id}`)
   await cara.getByRole('textbox', { name: 'Nickname' }).fill('Cara')
@@ -145,7 +149,9 @@ const watchSplits = (page: Page) =>
 test('two people and a computer kart race one lap in one room', async ({ browser }) => {
   const viewport = { width: 480, height: 320 }
   const ann = await newPerson(browser, { viewport })
+  await pacedClock(ann)
   const bob = await newPerson(browser, { viewport })
+  await pacedClock(bob)
   for (const page of [ann, bob]) {
     await page.addInitScript(() => localStorage.setItem('tku-arcade.kart.quality', 'low'))
     await watchSplits(page)

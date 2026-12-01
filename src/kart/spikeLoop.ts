@@ -57,7 +57,7 @@ import {
   type TrialPhase,
 } from '../../shared/kart/timeTrial.ts'
 import { advanceClock } from '../../shared/kart/clock.ts'
-import { testClock } from './testClock.ts'
+import { PACED_FRAME_SECONDS, testClock, testPaced } from './testClock.ts'
 import { obstaclesOf } from '../../shared/kart/obstacles.ts'
 import { obstacleCues } from './obstacleCues.ts'
 import { startRun, stepRun, type Run, type Spot } from '../../shared/kart/course.ts'
@@ -825,6 +825,8 @@ function runSpikeLoop(
   // 2026-11-23 (QA follow-up): a browser test's clock in place of the wall's (testClock.ts); null
   // whenever no test asked for it
   const manual = testClock()
+  // 2026-12-01: or a race that keeps up with the wall clock however slowly the page draws
+  const paced = !manual && testPaced()
   const frame = (now: number) => {
     handle = requestAnimationFrame(frame)
     if (warming) return
@@ -870,7 +872,7 @@ function runSpikeLoop(
     }
     const clock = manual
       ? { steps: paused ? 0 : manual.take(), accumulator: 0, alpha: 1 }
-      : advanceClock(accumulator, frameMs / 1000)
+      : advanceClock(accumulator, frameMs / 1000, paced ? PACED_FRAME_SECONDS : undefined)
     accumulator = clock.accumulator
     let callout: Callout | undefined
     let ran = 0
