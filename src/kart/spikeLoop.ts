@@ -829,6 +829,12 @@ function runSpikeLoop(
     if (warming) return
     const workFrom = performance.now()
     if (shown) jank?.begin()
+    // §20: the first frame on screen, and what the GPU held before drawing it
+    if (shown && jank && jank.log.shown === null) {
+      jank.log.shown = now - jank.log.started
+      const held = scene.stats()
+      jank.log.atShown = { programs: held.programs, geometries: held.geometries, textures: held.textures }
+    }
     if (firstFrameAt === null) {
       firstFrameAt = now
       // (2026-11-23, QA sweep: a first frame in the very frame the loop started is stamped with that

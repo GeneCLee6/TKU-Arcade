@@ -49,6 +49,13 @@
 // `--net 100,30` puts a phone's network between the page and the room (round trip 100 ms, each
 // message up to 30 ms later still, in order, like TCP: the page's WebSocket is wrapped); `--profile`
 // also sums the time by what started each task (the frame, a socket message, React, a timer)
+// 2026-12-01 (docs/KART-PERF.md §20, ROADMAP Q2): `--scene entry` the way into a mode with no race
+// against others: `--entry menu` (the default) opens /kart?track=… (the time trial's free run behind
+// /kart's menu), `--entry school` the driving school's first lesson (on its own track), `--entry
+// challenge` the first challenge. Says the longest frame from the navigation (or the click) to 3 s
+// after the first frame on screen, the frames over 50 ms, how long until that first frame, and the
+// shader programs, geometries and textures the GPU took on from just before that first frame to 3 s
+// after it (what the player waited for on screen; 0 is the aim)
 // Those other counts take frames from the page's own requestAnimationFrame, draw calls from the
 // wrapped WebGL, and JS time from the DevTools protocol (`Performance.getMetrics`, ScriptDuration)
 import { writeFileSync } from 'node:fs'
@@ -97,7 +104,8 @@ const callersOf = option('callers', '').split(',').filter(Boolean)
 const heapSeconds = Number(option('heap', '0'))
 const moments = args.includes('--moments')
 // A stutter is a frame the screen waited for: counted with the frame rate locked to the screen
-const uncapped = sceneName !== 'jank' || args.includes('--uncapped')
+const uncapped = (sceneName !== 'jank' && sceneName !== 'entry') || args.includes('--uncapped')
+const entryOption = option('entry', 'menu')
 const rows = []
 
 /**
@@ -312,7 +320,7 @@ async function newPage(screenName, quality) {
     localStorage.setItem('tku-arcade.kart.quality', level)
     localStorage.setItem('tku-arcade.language', 'en')
     if (jank) window.__kartJank = true
-  }, [quality, sceneName === 'jank'])
+  }, [quality, sceneName === 'jank' || sceneName === 'entry'])
   const page = await context.newPage()
   const cdp = await context.newCDPSession(page)
   await cdp.send('Performance.enable')
@@ -633,6 +641,64 @@ async function waitPhase(page, phase, timeout, every) {
     }
     await page.waitForTimeout(every)
   }
+}
+
+/** §20: into a mode with no race against others, to 3 s after its first frame on screen */
+async function measureEntry(screenName, track, quality) {
+  const { context, page, cdp, screen } = await newPage(screenName, quality)
+  let from = 0
+  if (entryOption === 'school' || entryOption === 'challenge') {
+    await page.goto(`${base}/kart?${entryOption}`)
+    const go = entryOption === 'school'
+      ? page.getByTestId('kart-school-start-drive')
+      : page.locator('[data-testid^="kart-challenge-start-"]').first()
+    await go.waitFor({ timeout: 60_000 })
+    await page.waitForTimeout(1000)
+    from = await page.evaluate(() => performance.now())
+    await go.click()
+  } else {
+    await page.goto(`${base}/kart?track=${track}`)
+  }
+  await page.waitForFunction(() => window.__kartSpike?.jank?.shown != null, undefined, { timeout: 120_000 })
+  await page.waitForTimeout(3000)
+  const got = await page.evaluate(() => {
+    const log = window.__kartSpike.jank
+    return {
+      started: log.started,
+      shown: log.shown,
+      atShown: log.atShown,
+      now: log.now,
+      warmMs: window.__kartSpike.warmMs ?? null,
+      pageGaps: window.__pageGaps,
+    }
+  })
+  const shownAt = got.started + got.shown
+  const gaps = got.pageGaps.filter(([at]) => at >= from && at < shownAt + 3000)
+  const before = gaps.filter(([at]) => at < shownAt).map(([, gap]) => gap)
+  const after = gaps.filter(([at]) => at >= shownAt).map(([, gap]) => gap)
+  const added = got.atShown && got.now
+    ? {
+        programs: got.now.programs - got.atShown.programs,
+        geometries: got.now.geometries - got.atShown.geometries,
+        textures: got.now.textures - got.atShown.textures,
+      }
+    : null
+  const row = {
+    scene: 'entry', entry: entryOption, screen: screen.label, track, quality, cpu: cpuRate,
+    longest: Math.round(Math.max(0, ...before, ...after)),
+    longestBefore: Math.round(Math.max(0, ...before)),
+    longestAfter: Math.round(Math.max(0, ...after)),
+    over50: [...before, ...after].filter((gap) => gap > 50).length,
+    toShownMs: Math.round(shownAt - from),
+    warmMs: got.warmMs === null ? null : Math.round(got.warmMs),
+    added,
+    gaps: gaps.filter(([, gap]) => gap > 100).map(([at, gap]) => [Math.round(at - shownAt), Math.round(gap)]),
+  }
+  rows.push(row)
+  const where = entryOption === 'menu' ? track : entryOption
+  console.log(`${screen.label} ${where} ${quality}${cpuRate > 1 ? ` cpu${cpuRate}x` : ''} entry: longest ${row.longest} ms (before the first frame ${row.longestBefore}, after ${row.longestAfter}), ${row.over50} over 50; first frame at ${row.toShownMs} ms (warming ${row.warmMs ?? '-'} ms); after it the GPU took on ${added ? `${added.programs} programs, ${added.geometries} geometries, ${added.textures} textures` : '-'}`)
+  console.log(`  gaps > 100 ms (ms from the first frame, length): ${JSON.stringify(row.gaps)}`)
+  await context.close()
 }
 
 async function measureJank(screenName, track, quality) {
@@ -1085,6 +1151,7 @@ for (const screenName of screens) {
       for (const track of tracks) {
         if (sceneName === 'podium') await measurePodium(screenName, track, quality)
         else if (sceneName === 'jank') await measureJank(screenName, track, quality)
+        else if (sceneName === 'entry') await measureEntry(screenName, track, quality)
         else await measureRace(screenName, track, quality)
       }
     }
