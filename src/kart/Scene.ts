@@ -37,6 +37,7 @@ import { DRIVER_DETAIL } from './art/driverModel.ts'
 import { releaseSharedTextures } from './art/sharedTextures.ts'
 import { createKartPools } from './art/kartPools.ts'
 import { nextResolution, SHED_SECONDS, startResolution } from './resolution.ts'
+import { createShed, SHEDDING } from './shed.ts'
 import { createKartEffects, type KartEffects } from './art/effects.ts'
 import { kartEnvironmentSteps } from './art/kartParts.ts'
 import { createPost, type PostFrame } from './post.ts'
@@ -170,6 +171,8 @@ export interface RenderStats {
   readonly programs: number
   /** Device pixels per CSS pixel drawn now */
   readonly pixelRatio: number
+  /** 2026-12-01 (shed.ts): how many levels the processor's side has taken the picture down; 0 none */
+  readonly shed: number
 }
 
 /** Where a point of the world is on the canvas, in CSS pixels from its top left; null off screen */
@@ -253,6 +256,13 @@ export interface KartScene {
    * a slice a frame; `progress` hears the share done after each. Resolves when done (or disposed)
    */
   prewarm(plan: WarmPlan, progress?: (share: number) => void): Promise<void>
+  /**
+   * 2026-12-01 (docs/KART-PERF.md §23, shed.ts): after a frame, its gap since the last one and the
+   * JS it took, ms: a processor that cannot keep up has the picture's dearer parts shed, a level at
+   * a time, and given back once it keeps up again. Not where the processor draws (the browser
+   * tests), nor with the setting off
+   */
+  pace(gapMs: number, workMs: number): void
   /** Frees everything on the GPU and takes the canvas out of the page */
   dispose(): void
 }
@@ -291,7 +301,7 @@ export function* kartSceneSteps(
   outfit: OutfitId = DEFAULT_OUTFIT,
 ): Steps<KartScene> {
   const settings = QUALITY[quality]
-  const farAt = FAR_KART[quality]
+  let farAt = FAR_KART[quality]
   const software = softwareRenderer()
   // 2026-11-22 (§4.73): the effects level may develop the picture less than the quality would
   const raceSettings = loadSettings()
@@ -311,6 +321,13 @@ export function* kartSceneSteps(
   // 2026-11-20 (resolution.ts): fewer pixels when the frames cannot keep up; not where the processor
   // draws (the browser tests), which never keeps up and whose pictures should stay as they are
   let resolution = software ? null : startResolution(topRatio)
+  // 2026-12-01 (shed.ts): and less to draw on the processor when it is the processor that is slow
+  const shed = software ? null : createShed()
+  let shedding = SHEDDING[0]!
+  /** Frames presented, for a shadow map drawn every few (shedding.shadowEvery) */
+  let presented = 0
+  /** Whether the last `draw` or `watch` drew (held, nothing is: those frames say nothing) */
+  let drew = false
   // 2026-11-18: bloom, a tone curve and (high) a vignette, heat shimmer and a boost's streak
   const post = createPost(renderer, postLevel, settings.antialias ? 4 : 0)
   // A track's art casts shadows near the car when the quality allows (e8-t06)
@@ -410,6 +427,7 @@ export function* kartSceneSteps(
   scene.add(car)
   yield
   const effects = createKartEffects(scene, kart, false, finish.glow)
+  // (shedding's share, applied to each kart's as it is made)
   // 2026-11-20 (§4.47): at night the lamps light the road: the headlights (a real light on this
   // kart on high), the tail lamps' glow, the street lamps' pools
   // (2026-11-23: their code is fetched with the track's parts, trackFeatures.ts)
@@ -531,7 +549,9 @@ export function* kartSceneSteps(
       model = buildKartModel(false, false, body, other.driver, finish, { far: true, outfit: otherOutfit, pools })
       otherKarts.set(other.id, model)
       scene.add(model.group)
-      otherEffects.set(other.id, createKartEffects(scene, model, true, finish.glow))
+      const fx = createKartEffects(scene, model, true, finish.glow)
+      fx.thin(shedding.particles)
+      otherEffects.set(other.id, fx)
       // Only this kart carries a real light: the others' beams are pools
       if (night && nightKit) {
         otherLights.set(
@@ -578,7 +598,13 @@ export function* kartSceneSteps(
   const present = (boost: number, frameSeconds: number, shimmer: boolean) => {
     renderer.info.reset()
     stale = false
+    drew = true
     pools.place()
+    // A shadow map kept between its draws stays true to the world (its own matrix is kept with it):
+    // only what moves has its shadow a frame or so behind
+    if (shadows && shedding.shadowEvery > 1 && presented++ % shedding.shadowEvery === 0) {
+      renderer.shadowMap.needsUpdate = true
+    }
     if (!post) {
       renderer.render(scene, camera)
       return
@@ -656,6 +682,16 @@ export function* kartSceneSteps(
     if (!changed) return
     renderer.setPixelRatio(next.ratio)
     resize()
+  }
+  /** A level from shed.ts: each a switch or a number, so that the frame it changes costs no more */
+  const shedTo = (level: number) => {
+    shedding = SHEDDING[level] ?? SHEDDING[0]!
+    renderer.shadowMap.autoUpdate = shedding.shadowEvery === 1
+    presented = 0
+    effects.thin(shedding.particles)
+    for (const fx of otherEffects.values()) fx.thin(shedding.particles)
+    farAt = FAR_KART[quality] * shedding.farKart
+    post?.glowing(shedding.bloom)
   }
   /** Held and drawn already: nothing to draw (and nothing counted) */
   const resting = () => {
@@ -986,7 +1022,14 @@ export function* kartSceneSteps(
       textures: renderer.info.memory.textures,
       programs: renderer.info.programs?.length ?? 0,
       pixelRatio: renderer.getPixelRatio(),
+      shed: shed?.level ?? 0,
     }),
+    pace(gapMs, workMs) {
+      if (!shed || !drew) return
+      drew = false
+      const level = shed.frame(gapMs, workMs, loadSettings().autoQuality)
+      if (level !== null) shedTo(level)
+    },
     dispose() {
       disposed = true
       observer.disconnect()

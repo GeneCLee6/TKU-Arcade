@@ -90,6 +90,15 @@ export function SettingsPanel({ t, onControls, onQuality }: SettingsPanelProps) 
           />
           {t('kart.flow.settings.shake')}
         </Check>
+        <Check>
+          <input
+            type="checkbox"
+            checked={settings.autoQuality}
+            onChange={(event) => change({ autoQuality: event.target.checked })}
+            data-testid="kart-settings-auto-quality"
+          />
+          {t('kart.flow.settings.autoQuality')}
+        </Check>
         <Small>{t('kart.flow.settings.qualityNote')}</Small>
       </Group>
       <Group>

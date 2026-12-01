@@ -122,6 +122,11 @@ export interface KartEffects {
    * bends the picture there); null while nothing burns
    */
   heat(): HeatSpot | null
+  /**
+   * 2026-12-01 (shed.ts): lays only this share of what the effects level lays (1: all of it), for
+   * a processor that cannot keep up; a number read as they are laid, nothing built again
+   */
+  thin(share: number): void
   dispose(): void
 }
 
@@ -261,7 +266,8 @@ export function createKartEffects(
   const RIBBON = lite ? 16 : FULL_RIBBON
   const texture = softTexture()
   // 2026-11-22 (§4.73, src/kart/settings.ts): the effects level lays fewer of them
-  const share = PARTICLE_SHARE[loadSettings().effects]
+  const ownShare = PARTICLE_SHARE[loadSettings().effects]
+  let share = ownShare
   let clock = 0
 
   // 2026-11-20 (docs/KART-PERF.md): the smoke, the sparks and the fire are particles in two
@@ -666,6 +672,9 @@ export function createKartEffects(
   }
 
   return {
+    thin(part) {
+      share = ownShare * part
+    },
     update(pose, look, seconds) {
       clock += seconds
       floor = pose.y ?? 0

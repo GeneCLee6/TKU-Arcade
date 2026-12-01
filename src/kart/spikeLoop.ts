@@ -1341,6 +1341,8 @@ function runSpikeLoop(
     // The JS a frame took, smoothed, and what it drew (docs/KART-PERF.md)
     const workMs = performance.now() - workFrom
     debug.jsMs = (debug.jsMs ?? 0) * 0.95 + workMs * 0.05
+    // 2026-12-01 (docs/KART-PERF.md §23, shed.ts): a processor that cannot keep up draws less
+    scene.pace(frameMs, workMs)
     const drawn = scene.drawn()
     const totals = (debug.totals ??= { frames: 0, calls: 0, triangles: 0, jsMs: 0 })
     totals.frames++

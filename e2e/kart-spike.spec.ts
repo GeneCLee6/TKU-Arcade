@@ -1053,6 +1053,33 @@ test('the kart page races on Riverside without the tuning tools, and the sound s
   expect(errors).toEqual([])
 })
 
+// 2026-12-01 (docs/KART-PERF.md §23, shed.ts): the setting that lets a slow processor shed the
+// picture's dearer parts: on to start with, kept when turned off; the level the race is at is read
+// out (0 here: where the processor draws, nothing is ever shed)
+test('the automatic picture setting is on to start with, kept off once turned off', async ({ page }) => {
+  test.info().setTimeout(test.info().timeout + LOADING_MS)
+  await page.goto('/kart')
+  await expect.poll(() => framesOf(page), { timeout: LOADING_MS }).toBeGreaterThan(5)
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as unknown as { __kartSpike: { render?: { shed: number } } }).__kartSpike.render?.shed,
+      ),
+    )
+    .toBe(0)
+  await page.getByTestId('kart-settings-open').click()
+  const auto = page.getByTestId('kart-settings-auto-quality')
+  await expect(auto).toBeChecked()
+  await auto.uncheck()
+  await expect
+    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('tku-arcade.kart.settings') ?? '{}').autoQuality))
+    .toBe(false)
+  await page.reload()
+  await expect.poll(() => framesOf(page), { timeout: LOADING_MS }).toBeGreaterThan(5)
+  await page.getByTestId('kart-settings-open').click()
+  await expect(page.getByTestId('kart-settings-auto-quality')).not.toBeChecked()
+})
+
 // e8-t11: a best run kept in this browser shows as the record, and its ghost races along
 test('a kept best run shows as the record, its ghost racing along', async ({ page }) => {
   const errors = watchConsole(page)

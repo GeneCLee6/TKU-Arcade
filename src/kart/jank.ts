@@ -122,6 +122,12 @@ export interface JankLog {
    */
   gcs: number
   gcsLong: number
+  /**
+   * 2026-12-01 (docs/KART-PERF.md §23, shed.ts): each change of the shed level: the gap count as
+   * the frame that changed it was logged (gap `at + 1` is that frame's own, `at + 2` the first drawn
+   * at the new level), the level and the race second
+   */
+  readonly sheds: { readonly at: number; readonly level: number; readonly race: number }[]
 }
 
 /** A heap that shrank by more than this (MB) from one frame to the next was a collection */
@@ -178,6 +184,8 @@ export interface JankCounts {
   readonly programs: number
   readonly geometries: number
   readonly textures: number
+  /** shed.ts's level (Scene.ts's stats) */
+  readonly shed?: number
 }
 
 interface Pending {
@@ -278,6 +286,7 @@ export function startJank(): JankRecorder | null {
     firsts: [],
     gcs: 0,
     gcsLong: 0,
+    sheds: [],
   }
   measured = log
   const observers: PerformanceObserver[] = []
@@ -319,6 +328,8 @@ export function startJank(): JankRecorder | null {
     frame(now, work, draw, phase, race, counts, objects) {
       log.phase = phase
       log.race = race
+      const level = counts.shed ?? 0
+      if (level !== (log.sheds.at(-1)?.level ?? 0)) log.sheds.push({ at: log.count, level, race })
       const heap = memory()
       if (now - sampledAt >= SAMPLE_MS) {
         sampledAt = now
