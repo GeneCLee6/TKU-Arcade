@@ -19,6 +19,11 @@ export interface RaceSettings {
    * behind all the way). It was each driver presented in turn, or a fly round the grid
    */
   readonly opening: OpeningShow
+  /**
+   * 2026-12-01 (docs/KART-PERF.md §23, shed.ts): a processor that cannot keep up sheds the
+   * picture's dearer parts during the race (never past the quality picked); off, never
+   */
+  readonly autoQuality: boolean
 }
 
 export type OpeningShow = 'group' | 'off'
@@ -28,6 +33,7 @@ export const DEFAULT_SETTINGS: RaceSettings = {
   effects: 'high',
   shake: true,
   opening: 'group',
+  autoQuality: true,
 }
 
 /** The share of the particles each level lays */
@@ -64,6 +70,7 @@ export function parseSettings(stored: string | null): RaceSettings {
       opening: OPENING_SHOWS.includes(json.opening as OpeningShow)
         ? (json.opening as OpeningShow)
         : DEFAULT_SETTINGS.opening,
+      autoQuality: flag(json.autoQuality, DEFAULT_SETTINGS.autoQuality),
     }
   } catch {
     return DEFAULT_SETTINGS

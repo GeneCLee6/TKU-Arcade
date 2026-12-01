@@ -326,6 +326,11 @@ async function newPage(screenName, quality) {
     if (jank) window.__kartJank = true
   }, [quality, sceneName === 'jank' || sceneName === 'entry' || sceneName === 'small'])
   const page = await context.newPage()
+  // A page that fails mid-run says so (a race that stops early is otherwise a short, odd row)
+  page.on('pageerror', (error) => console.log(`  page error: ${error.message}`))
+  page.on('console', (message) => {
+    if (message.type() === 'error') console.log(`  console error: ${message.text().slice(0, 300)}`)
+  })
   const cdp = await context.newCDPSession(page)
   await cdp.send('Performance.enable')
   if (cpuRate > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpuRate })
@@ -374,6 +379,11 @@ async function startBotRace(page, { track, laps, wait = true, beforeStart = asyn
   await setup.getByTestId('kart-bots-mode').selectOption('items')
   await setup.getByTestId('kart-bots-laps').selectOption(String(laps))
   await beforeStart()
+  // 2026-12-01 (§23): the free run behind the menu has a loop (and a jank log) of its own; the race's
+  // is the one that comes after this
+  await page.evaluate(() => {
+    window.__kartSpikeBefore = window.__kartSpike ?? null
+  })
   await setup.getByTestId('kart-bots-start').click()
   await page.getByTestId('kart-race').waitFor({ timeout: 60_000 })
   if (wait) await page.waitForFunction(() => (window.__kartSpike?.tick ?? 0) > 60, undefined, { timeout: 60_000 })
@@ -838,7 +848,12 @@ async function measureJank(screenName, track, quality) {
   }
   if (inRoom) await startRoomRace(page, { track, laps: lapsOption })
   else await startBotRace(page, { track, laps: lapsOption, wait: false, beforeStart, beforeLoad, afterLoad })
-  await page.waitForFunction(() => window.__kartSpike?.jank, undefined, { timeout: 60_000 })
+  // (Not the free run's behind the menu, which can reach its own GO first on a quick load)
+  await page.waitForFunction(
+    () => window.__kartSpike?.jank && (window.__kartSpikeBefore === undefined || window.__kartSpike !== window.__kartSpikeBefore),
+    undefined,
+    { timeout: 60_000 },
+  )
   // From GO to the finish: the page's JS time all told (DevTools), and the frames' own share of it
   const script = async () => {
     const { metrics } = await cdp.send('Performance.getMetrics')
@@ -912,6 +927,14 @@ async function measureJank(screenName, track, quality) {
       firsts: log.firsts ?? [],
       gcs: log.gcs ?? null,
       gcsLong: log.gcsLong ?? null,
+      // §23 (shed.ts): each change of the shed level, with the frame that changed it and the next two
+      sheds: (log.sheds ?? []).map((one) => ({
+        level: one.level,
+        race: one.race,
+        gaps: [one.at + 1, one.at + 2, one.at + 3]
+          .filter((index) => index < log.count && index >= log.count - log.gaps.length)
+          .map((index) => log.gaps[index % log.gaps.length]),
+      })),
     }
   })
   const PHASES = ['free', 'intro', 'countdown', 'racing', 'finished']
@@ -1033,6 +1056,9 @@ async function measureJank(screenName, track, quality) {
       const one = got.firsts.find((first) => first.marks.includes('go'))
       return one ? { gap: Math.round(one.gap), work: Math.round(one.work ?? 0), marks: one.marks } : null
     })(),
+    // §23: where the shed level went, when, and the longest of the frames around each change
+    sheds: got.sheds.map((one) => ({ level: one.level, race: Number(one.race.toFixed(1)), frameMs: Math.round(Math.max(0, ...one.gaps)) })),
+    shedAtEnd: got.sheds.at(-1)?.level ?? 0,
     opening: spread(opening),
     racing: spread(racing),
     segments: segments.map(spread),
@@ -1109,6 +1135,7 @@ async function measureJank(screenName, track, quality) {
     }
   }
   console.log(`  first times (frames, longest ms, programs): ${Object.entries(row.firsts).map(([name, one]) => `${name} ${one.count}/${one.max}/${one.programs}`).join('  ')}`)
+  console.log(`  shed (shed.ts): ends at level ${row.shedAtEnd}; changes ${row.sheds.map((one) => `${one.level}@${one.race}s (${one.frameMs} ms)`).join(' ') || 'none'}`)
   console.log(line('opening', row.opening))
   console.log(line('racing', row.racing))
   row.segments.forEach((one, i) => console.log(line(`${i * segmentSeconds}-${(i + 1) * segmentSeconds}s`, one)))
