@@ -728,6 +728,10 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
   let accumulator = 0
   let lastFrame: number | undefined
   let handle = 0
+  // 2026-11-30 (docs/KART-NETCODE.md §27): while measuring, the last driving key pressed and not yet
+  // read by a step (its event's time stamp), and the frames it has waited
+  let keyAt: number | null = null
+  let keyFrames = 0
   let lastHud: SpikeHud | undefined
   // When the HUD last went to the page (SPEED_EVERY_MS)
   let hudAt = -Infinity
@@ -1007,6 +1011,8 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
       ran++
       if (manual?.stepped(run.kart, input)) break
     }
+    const keyRead = keyAt !== null && ran > 0
+    if (keyAt !== null && !keyRead) keyFrames++
     const current = run.kart
     debug.tick += ran
     debug.frames++
@@ -1169,6 +1175,17 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
       look,
     )
     const drawMs = jank ? performance.now() - drawFrom : 0
+    if (jank && keyRead && keyAt !== null) {
+      if (jank.log.keys.length < 10_000) {
+        jank.log.keys.push({
+          toStep: workFrom - keyAt,
+          toDrawn: performance.now() - keyAt,
+          frames: keyFrames,
+        })
+      }
+      keyAt = null
+      keyFrames = 0
+    }
     net?.drawn(scene)
     audio.update({
       speed: look.speed,
@@ -1359,6 +1376,7 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
     options.touch?.otherDevice()
     held.add(event.code)
     if (event.repeat) return
+    if (jank && keyAt === null) keyAt = event.timeStamp
     if (actionKeys(bindings, 'boost').includes(event.code)) boostTapped = true
     if (actionKeys(bindings, 'reset').includes(event.code)) resetTapped = true
     if (actionKeys(bindings, 'item').includes(event.code)) itemTapped = true

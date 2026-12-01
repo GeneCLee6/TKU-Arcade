@@ -17,13 +17,21 @@ export interface ServerClock {
   stop(): void
 }
 
-export function createServerClock(realtime: RoomRealtime): ServerClock {
+/**
+ * `now` is this page's performance.now(); 2026-11-30 (docs/KART-NETCODE.md §27): a worker passes its
+ * own put on the page's, so that its pings' answers, which every listener on the page hears, mean the
+ * same to the page's clocks as to its own
+ */
+export function createServerClock(
+  realtime: RoomRealtime,
+  now: () => number = () => performance.now(),
+): ServerClock {
   const samples: ClockSample[] = []
   let offset: number | null = null
   const ping = () => {
     const bytes = new Uint8Array(CLOCK_PING_BYTES)
     bytes[0] = CLOCK_FRAME
-    new DataView(bytes.buffer).setFloat64(1, performance.now(), true)
+    new DataView(bytes.buffer).setFloat64(1, now(), true)
     realtime.send(bytes)
   }
   const stopListening = realtime.listen((data) => {
@@ -31,7 +39,7 @@ export function createServerClock(realtime: RoomRealtime): ServerClock {
     const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
     samples.push({
       sent: view.getFloat64(1, true),
-      received: performance.now(),
+      received: now(),
       server: view.getFloat64(CLOCK_PING_BYTES, true),
     })
     if (samples.length > KEEP_SAMPLES) samples.shift()
@@ -49,7 +57,7 @@ export function createServerClock(realtime: RoomRealtime): ServerClock {
     burst()
   })
   return {
-    now: () => (offset === null ? Date.now() : performance.now() + offset),
+    now: () => (offset === null ? Date.now() : now() + offset),
     synced: () => offset !== null,
     stop() {
       stopListening()
