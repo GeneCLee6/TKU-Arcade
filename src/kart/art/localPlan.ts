@@ -10,8 +10,9 @@
 //   steam rising from vents below the second jump.
 // All of it our own simple shapes: no model or image files, no real building, sign or logo copied.
 // Pure and seeded: the same track always gets the same scenery.
+import { drain, type Steps } from './steps.ts'
 import { createRng } from '../../../shared/games/rng.ts'
-import { roadClearance, scatter } from '../../../shared/kart/scenery.ts'
+import { roadClearance, scatter, scatterSteps } from '../../../shared/kart/scenery.ts'
 import { roadDirection, trackBounds, type RoadPoint, type Track } from '../../../shared/kart/track.ts'
 import { forwardId } from '../../../shared/kart/tracks/reverseId.ts'
 
@@ -132,6 +133,14 @@ export function localPlan(
   track: Pick<Track, 'id' | 'road'> & Partial<Pick<Track, 'jumps'>>,
   density: number,
 ): LocalPlan | null {
+  return drain(localPlanSteps(track, density))
+}
+
+/** `localPlan` a piece at a time (2026-11-30, docs/KART-PERF.md §19): yields between its scatters */
+export function* localPlanSteps(
+  track: Pick<Track, 'id' | 'road'> & Partial<Pick<Track, 'jumps'>>,
+  density: number,
+): Steps<LocalPlan | null> {
   // A reversed track (2026-11-23) is dressed as its original
   const id = forwardId(track.id)
   if (!isLocalTrack(id)) return null
@@ -313,7 +322,7 @@ export function localPlan(
   // The ridgeline
   const top = Math.max(...road.map((point) => point.y ?? 0))
   const high = (x: number, z: number) => heightNear(x, z) >= top * 0.3
-  const grass = scatter(road, {
+  const grass = (yield* scatterSteps(road, {
     seed: 53,
     count: count(900),
     box: reach(70),
@@ -321,7 +330,8 @@ export function localPlan(
     spacing: 2.6,
     maxClearance: 60,
     fits: high,
-  }).map((spot) => ({ x: spot.x, z: spot.z, size: 0.8 + spot.a * 0.9, turn: spot.b * 6 }))
+  })).map((spot) => ({ x: spot.x, z: spot.z, size: 0.8 + spot.a * 0.9, turn: spot.b * 6 }))
+  yield
   const rocks = scatter(road, {
     seed: 59,
     count: count(110),
@@ -330,6 +340,7 @@ export function localPlan(
     spacing: 9,
     maxClearance: 70,
   }).map((spot) => ({ x: spot.x, z: spot.z, size: 0.7 + spot.a * 2.2, turn: spot.b * 6 }))
+  yield
   const domeSpot = clearest(
     road,
     reach(30),
@@ -338,6 +349,7 @@ export function localPlan(
     (x, z) => heightNear(x, z) >= top - 3,
   )
   const dome = domeSpot ? { ...domeSpot, size: DOME_RADIUS, turn: 0 } : null
+  yield
   const vents = scatter(road, {
     seed: 67,
     count: 7,

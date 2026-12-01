@@ -92,8 +92,25 @@ export interface JankLog {
    * burst, a shield, a mirror, a wall), long or not: its marks, the gap that ended it, and the
    * programs it added
    */
-  readonly firsts: { readonly marks: readonly string[]; readonly gap: number; readonly programs: number; readonly race: number }[]
+  readonly firsts: {
+    readonly marks: readonly string[]
+    /** §19: ms since the loop started at the frame's start, and its JS time */
+    readonly from: number
+    readonly gap: number
+    readonly work: number
+    readonly programs: number
+    readonly race: number
+  }[]
+  /**
+   * 2026-11-30 (docs/KART-PERF.md §19): collections seen in the race (the JS heap shrank by more than
+   * GC_MB from one frame to the next, from GO on), and of them the ones whose frame was long
+   */
+  gcs: number
+  gcsLong: number
 }
+
+/** A heap that shrank by more than this (MB) from one frame to the next was a collection */
+const GC_MB = 1
 
 /** The marks of a first time (jankFirst, and GO) */
 const FIRSTS = /^(go|boost:|shot:|burst:|shield|mirror|wall-hit)/
@@ -187,6 +204,8 @@ export function startJank(): JankRecorder | null {
     atGo: null,
     now: null,
     firsts: [],
+    gcs: 0,
+    gcsLong: 0,
   }
   measured = log
   const observers: PerformanceObserver[] = []
@@ -250,7 +269,12 @@ export function startJank(): JankRecorder | null {
         log.count++
         const firsts = [...before.marks, ...between].filter((mark) => FIRSTS.test(mark))
         if (firsts.length > 0) {
-          log.firsts.push({ marks: firsts, gap, programs: before.programs, race: before.race })
+          log.firsts.push({ marks: firsts, from: lastNow - log.started, gap, work: before.work, programs: before.programs, race: before.race })
+        }
+        const drop = Math.max(0, (lastHeap - heap) / 1e6)
+        if (before.phase === 'racing' && drop > GC_MB) {
+          log.gcs++
+          if (gap > LONG_MS) log.gcsLong++
         }
         if (gap > LONG_MS) {
           log.long.push({
@@ -258,7 +282,7 @@ export function startJank(): JankRecorder | null {
             from: lastNow - log.started,
             gap,
             marks: [...before.marks, ...between],
-            heapDrop: Math.max(0, (lastHeap - heap) / 1e6),
+            heapDrop: drop,
           })
         }
       }

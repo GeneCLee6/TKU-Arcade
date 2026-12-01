@@ -109,7 +109,7 @@ import { BURST_POWER, burstBetween, skidStrength } from './feelFx.ts'
 import { BOOST_FX, boostFx, boostKindOf, type BoostKind } from './boostFx.ts'
 import { readGamepad } from './devices.ts'
 import {
-  createKartScene,
+  kartSceneSteps,
   type HitFrame,
   type ItemProps,
   type KartScene,
@@ -118,6 +118,7 @@ import {
   type RenderStats,
 } from './Scene.ts'
 import { nextFrame } from './art/warm.ts'
+import { drain, runSteps } from './art/steps.ts'
 import type { KartLook } from './art/kartModel.ts'
 import type { HitBurst, ItemCue } from './hitFx.ts'
 import type { ShotItem } from '../../shared/kart/shots.ts'
@@ -593,6 +594,54 @@ function report(fps: number, loadMs: number, quality: Quality): void {
 export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): () => void {
   const loadStarted = performance.now()
   const track = options.track ?? spikeTrack(options.course ?? 'arena')
+  // 2026-11-30 (docs/KART-PERF.md §19): the scene built a slice a frame (kartSceneSteps), the
+  // renderer in this call (a page without WebGL still hears of it here, as before), the rest behind
+  // the loading screen, which keeps drawing; then the race as it always started
+  const steps = kartSceneSteps(
+    container,
+    (track ? courseOf(track) : TEST_ARENA).walls,
+    track ?? undefined,
+    options.quality,
+    options.body,
+    options.driver,
+    // 2026-11-23 (shared/kart/outfits.ts): what the driver wears, as picked in the garage
+    options.outfit ?? loadOutfit(options.driver ?? DEFAULT_DRIVER),
+  )
+  const first = steps.next()
+  if (first.done) return runSpikeLoop(options, first.value, loadStarted)
+  let stopped = false
+  let stop: (() => void) | null = null
+  void runSteps(steps, BUILD_SLICE_MS, nextFrame, () => stopped).then(
+    (built) => {
+      if (built && !stopped) stop = runSpikeLoop(options, built.value, loadStarted)
+    },
+    (error: unknown) => console.error('kart: could not build the scene', error),
+  )
+  return () => {
+    if (stopped) return
+    stopped = true
+    if (stop) {
+      stop()
+      return
+    }
+    // Left while it was being built: built to the end and let go of (its renderer, its canvas)
+    try {
+      drain(steps).dispose()
+    } catch {
+      // It never could be built: nothing held
+    }
+  }
+}
+
+/** ms of the scene's building a frame (startSpikeLoop): the loading screen keeps drawing between */
+const BUILD_SLICE_MS = 40
+
+function runSpikeLoop(
+  options: SpikeOptions,
+  scene: KartScene,
+  loadStarted: number,
+): () => void {
+  const track = options.track ?? spikeTrack(options.course ?? 'arena')
   const net = options.net
   const plainCourse = track ? courseOf(track) : TEST_ARENA
   // In a race each kart starts on its own place on the grid
@@ -662,16 +711,6 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
   }
   let board: BoardRecorder | null = null
   let boardTuning: KartTuning | null = null
-  const scene = createKartScene(
-    container,
-    course.walls,
-    track ?? undefined,
-    options.quality,
-    options.body,
-    options.driver,
-    // 2026-11-23 (shared/kart/outfits.ts): what the driver wears, as picked in the garage
-    options.outfit ?? loadOutfit(options.driver ?? DEFAULT_DRIVER),
-  )
   // 2026-11-22: a bike's own engine, and as much sound as the quality has (audio/tiers.ts)
   const audio = createKartAudio({ quality: options.quality, kind: kartKind(kartId) })
   // 2026-11-23 (audio/unlock.ts): the sound from the moment the race is built (the intro, the world
@@ -1442,16 +1481,11 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
     const aspect = window.innerWidth / Math.max(1, window.innerHeight)
     const grounded = run.kart.y ?? 0
     const steps = groupAngleSteps(spots, scene.sightBlocked, grounded, groupHalfAngle(aspect), reduced)
-    for (;;) {
-      const next = steps.next()
-      if (next.done) {
-        groupAngle = { key: groupKey(spots.length, aspect, grounded, reduced), angle: next.value }
-        debug.groupAngle = next.value
-        return
-      }
-      await nextFrame()
-      if (stopped) return
-    }
+    // §19: a kart's sight lines at a time, a slice of them a frame
+    const picked = await runSteps(steps, BUILD_SLICE_MS, nextFrame, () => stopped)
+    if (!picked) return
+    groupAngle = { key: groupKey(spots.length, aspect, grounded, reduced), angle: picked.value }
+    debug.groupAngle = picked.value
   }
   const warmed = () => {
     if (stopped) return

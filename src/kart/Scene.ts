@@ -27,7 +27,7 @@ import {
   rollOf,
   terrainOf,
 } from '../../shared/kart/terrain.ts'
-import { buildTrackArt, isNightTrack, themeOf, type TrackArt } from './art/trackArt.ts'
+import { trackArtSteps, isNightTrack, themeOf, type TrackArt } from './art/trackArt.ts'
 import type { KartLights } from './art/nightLights.ts'
 import { headlightLevel } from './art/headlights.ts'
 import { loadedFeatures } from './art/trackFeatures.ts'
@@ -55,6 +55,7 @@ import { createHitArt, type HitArt, type HitBurst } from './art/hitArt.ts'
 import { OWN_KART, type SpinPose } from './hitFx.ts'
 import { softwareRenderer } from './webgl.ts'
 import { compileRoots, drawRoots, lightPaths, nextFrame, slicesOf } from './art/warm.ts'
+import { drain, type Steps } from './art/steps.ts'
 import { SHOT_ITEMS } from '../../shared/kart/shots.ts'
 
 const STILL: KartLook = { speed: 0, steer: 0, drift: 0, boosting: false }
@@ -269,7 +270,16 @@ export interface WarmPlan {
 export { softwareRenderer, supportsWebGL2 } from './webgl.ts'
 
 /** Builds the scene inside `container`, with `walls` and, for a track, its art. Throws when three.js cannot start. */
-export function createKartScene(
+export function createKartScene(...args: Parameters<typeof kartSceneSteps>): KartScene {
+  return drain(kartSceneSteps(...args))
+}
+
+/**
+ * `createKartScene` a piece at a time (2026-11-30, docs/KART-PERF.md §19): the renderer at once
+ * (so that a page without WebGL hears of it straight away), then yields between the track's parts,
+ * the paint's sky and the kart, for the loading screen to keep drawing (spikeLoop.ts `runSteps`)
+ */
+export function* kartSceneSteps(
   container: HTMLElement,
   walls: readonly Wall[],
   track?: Track,
@@ -278,7 +288,7 @@ export function createKartScene(
   driver: DriverId = 'spade',
   /** 2026-11-23 (shared/kart/outfits.ts): what this kart's driver wears */
   outfit: OutfitId = DEFAULT_OUTFIT,
-): KartScene {
+): Steps<KartScene> {
   const settings = QUALITY[quality]
   const farAt = FAR_KART[quality]
   const software = softwareRenderer()
@@ -362,7 +372,8 @@ export function createKartScene(
   // 2026-11-23: made the first time the group shot asks
   let sight: SightBlocked | null = null
   if (track) {
-    art = buildTrackArt(track, {
+    yield
+    art = yield* trackArtSteps(track, {
       density: settings.density,
       shadows,
       anisotropy: Math.min(settings.anisotropy, renderer.capabilities.getMaxAnisotropy()),
@@ -380,6 +391,7 @@ export function createKartScene(
   const environment = software
     ? null
     : buildKartEnvironment(renderer, theme.skyTop, theme.skyHorizon)
+  yield
   // 2026-11-22 (#99): the bodies' fine detail by the quality (art/bodyDetail.ts): none on low
   // 2026-11-23 (§4.86): and the drivers' (art/driverModel.ts): plain and still on low
   const finish: KartFinish = {
@@ -392,6 +404,7 @@ export function createKartScene(
   const kart = buildKartModel(shadows, false, body, driver, finish, { shadowProxy: true, outfit })
   const car = kart.group
   scene.add(car)
+  yield
   const effects = createKartEffects(scene, kart, false, finish.glow)
   // 2026-11-20 (§4.47): at night the lamps light the road: the headlights (a real light on this
   // kart on high), the tail lamps' glow, the street lamps' pools
@@ -451,6 +464,17 @@ export function createKartScene(
       pitch: pitchOf(terrain, pose.x, pose.z, pose.heading, speed, y),
       ...(roll !== 0 ? { roll } : {}),
     }
+  }
+  // 2026-11-30 (docs/KART-PERF.md §19): the other karts' frame, nothing new a frame: the ids seen,
+  // and where one stands as its effects read it (read there and then, not kept)
+  const seenOthers = new Set<number>()
+  const otherPose: { x: number; z: number; heading: number; y?: number } = { x: 0, z: 0, heading: 0 }
+  const placeOther = (other: OtherKart, y: number | undefined) => {
+    otherPose.x = other.x
+    otherPose.z = other.z
+    otherPose.heading = other.heading
+    otherPose.y = y
+    return otherPose
   }
   /** Another racer's kart as `other` has it: made (or made again, its looks changed) as needed */
   const kartOf = (other: OtherKart): KartModel => {
@@ -794,7 +818,8 @@ export function createKartScene(
         spinModel(shown.group, pose.heading, undefined, liftOf(pose, pose.speed ?? 0, 'ghost'))
     },
     others(karts, frameSeconds) {
-      const seen = new Set<number>()
+      const seen = seenOthers
+      seen.clear()
       for (const other of karts) {
         seen.add(other.id)
         const model = kartOf(other)
@@ -811,7 +836,7 @@ export function createKartScene(
         otherEffects
           .get(other.id)
           ?.update(
-            { x: other.x, z: other.z, heading: other.heading, ...(terrain ? { y: lift.y } : {}) },
+            placeOther(other, terrain ? lift.y : undefined),
             other.airborne === true ? { ...other.look, airborne: true } : other.look,
             frameSeconds,
           )

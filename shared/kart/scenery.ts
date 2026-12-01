@@ -70,10 +70,29 @@ export function scatter(
     fits?: (x: number, z: number) => boolean
   },
 ): Scattered[] {
+  const steps = scatterSteps(road, options)
+  for (;;) {
+    const next = steps.next()
+    if (next.done) return next.value
+  }
+}
+
+/** Tries of `scatter` between two yields of `scatterSteps` */
+const SCATTER_TRIES_A_STEP = 1500
+
+/**
+ * `scatter` a piece at a time (2026-11-30, docs/KART-PERF.md §19: a track's grass is thousands of
+ * tries, each a look along the whole road): yields every few tries, the same spots in the end
+ */
+export function* scatterSteps(
+  road: readonly RoadPoint[],
+  options: Parameters<typeof scatter>[1],
+): Generator<void, Scattered[], void> {
   const rng = createRng(options.seed)
   const out: Scattered[] = []
   const { box } = options
   for (let tries = 0; tries < options.count * 30 && out.length < options.count; tries++) {
+    if (tries % SCATTER_TRIES_A_STEP === SCATTER_TRIES_A_STEP - 1) yield
     const x = box.minX + rng.float() * (box.maxX - box.minX)
     const z = box.minZ + rng.float() * (box.maxZ - box.minZ)
     const a = rng.float()
