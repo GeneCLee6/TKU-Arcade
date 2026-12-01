@@ -59,6 +59,8 @@ export interface Post {
   shed(): void
   /** Whether the scene's edges are still smoothed */
   readonly smoothed: boolean
+  /** 2026-11-30 (art/warm.ts): the buffer the scene itself is drawn into, before its development */
+  target(): WebGLRenderTarget
   dispose(): void
 }
 
@@ -345,6 +347,7 @@ export function createPost(renderer: WebGLRenderer, level: PostLevel, samples: n
     get smoothed() {
       return sceneTarget.samples > 0
     },
+    target: () => sceneTarget,
     dispose() {
       sceneTarget.dispose()
       for (const one of [...downs, ...ups]) one.dispose()
