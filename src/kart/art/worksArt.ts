@@ -22,6 +22,7 @@ import { pathDirection } from '../../../shared/kart/branches.ts'
 import { roadClearance, scatter } from '../../../shared/kart/scenery.ts'
 import { roadDirection, trackBounds } from '../../../shared/kart/track.ts'
 import { worksScene } from '../../styles/kartTokens.ts'
+import { createPuffs } from './puffs.ts'
 import { addBatch, Batch, corrugatedTexture, hazardTexture, type Point3 } from './skillKit.ts'
 import type { ArtKit } from './trackArt.ts'
 
@@ -207,22 +208,15 @@ export function buildWorks(
 
   // Steam: puffs rising from the last three stacks (the foundry's, if there is one)
   const puffGeometry = keep(new IcosahedronGeometry(1, 1))
-  const puffs: { mesh: Mesh; material: MeshBasicMaterial; from: Point3; phase: number }[] = []
+  const puffs: { from: Point3; phase: number }[] = []
   chimneyTops.slice(-3).forEach((from, at) => {
-    for (let index = 0; index < 4; index++) {
-      const material = own(
-        new MeshBasicMaterial({
-          color: worksScene.steam,
-          transparent: true,
-          opacity: 0.3,
-          depthWrite: false,
-        }),
-      )
-      const mesh = new Mesh(puffGeometry, material)
-      group.add(mesh)
-      puffs.push({ mesh, material, from, phase: index / 4 + at * 0.13 })
-    }
+    for (let index = 0; index < 4; index++) puffs.push({ from, phase: index / 4 + at * 0.13 })
   })
+  // 2026-12-01 (docs/KART-PERF.md §20): every puff one draw (puffs.ts)
+  const steam = createPuffs(puffGeometry, worksScene.steam, puffs.length)
+  keep(steam.mesh.geometry)
+  own(steam.mesh.material as MeshBasicMaterial)
+  if (puffs.length > 0) group.add(steam.mesh)
 
   // ── The elevated line: across the north of the quarter, a pier wherever it is off the road ──
   const lineZ = box.minZ - 26
@@ -335,12 +329,12 @@ export function buildWorks(
   addBatch(kit, stripes, { map: hazardTexture(kit), cast: false })
 
   const drift = (seconds: number) => {
-    for (const one of puffs) {
+    for (let index = 0; index < puffs.length; index++) {
+      const one = puffs[index]!
       const t = (seconds * 0.12 + one.phase) % 1
-      one.mesh.position.set(one.from.x + t * 6, one.from.y + 1 + t * 16, one.from.z + t * 2)
-      one.mesh.scale.setScalar(1.4 + t * 5)
-      one.material.opacity = 0.4 * (1 - t)
+      steam.set(index, one.from.x + t * 6, one.from.y + 1 + t * 16, one.from.z + t * 2, 1.4 + t * 5, 0.4 * (1 - t))
     }
+    steam.done()
   }
   drift(0)
   return { update: drift }

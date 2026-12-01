@@ -831,7 +831,23 @@ export function pitchOf(
   y: number,
   numbers: TerrainTuning = TERRAIN_TUNING,
 ): number {
-  const ground = groundAt(terrain, x, z, y)
+  return pitchOn(terrain, groundAt(terrain, x, z, y), x, z, heading, speed, y, numbers)
+}
+
+/**
+ * pitchOf with the ground under the kart already found (`groundAt(terrain, x, z, y)`): the drawing
+ * finds it once for the pitch and the roll (2026-12-01, docs/KART-PERF.md §20)
+ */
+export function pitchOn(
+  terrain: Terrain,
+  ground: Ground,
+  x: number,
+  z: number,
+  heading: number,
+  speed: number,
+  y: number,
+  numbers: TerrainTuning = TERRAIN_TUNING,
+): number {
   const fx = Math.sin(heading)
   const fz = -Math.cos(heading)
   if (y <= ground.y + 0.05 || speed < 1) return Math.atan(ground.gx * fx + ground.gz * fz)
@@ -852,7 +868,12 @@ export function pitchOf(
  */
 export function rollOf(terrain: Terrain, x: number, z: number, heading: number, y: number): number {
   if (!terrain.banked) return 0
-  const ground = groundAt(terrain, x, z, y)
+  return rollOn(terrain, groundAt(terrain, x, z, y), heading, y)
+}
+
+/** rollOf with the ground under the kart already found (`groundAt(terrain, x, z, y)`), as pitchOn */
+export function rollOn(terrain: Terrain, ground: Ground, heading: number, y: number): number {
+  if (!terrain.banked) return 0
   if (ground.cant === undefined || y > ground.y + 0.05) return 0
   // The kart's right is (cos h, sin h); the road falls by `cant` a metre towards the road's right
   return Math.atan(ground.cant * (Math.cos(heading) * ground.rx! + Math.sin(heading) * ground.rz!))

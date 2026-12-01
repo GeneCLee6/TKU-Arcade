@@ -14,7 +14,10 @@ import {
   TorusGeometry,
   CylinderGeometry,
   Group,
+  Euler,
   IcosahedronGeometry,
+  InstancedMesh,
+  Matrix4,
   Mesh,
   MeshLambertMaterial,
   type Scene,
@@ -48,6 +51,8 @@ export interface ItemArt {
     seconds: number,
     shots?: readonly ShotLook[],
     mirrors?: readonly { x: number; z: number }[],
+    /** 2026-12-01: where the camera is, the boxes' shells drawn from the farthest to the nearest */
+    eye?: { readonly x: number; readonly y: number; readonly z: number },
   ): void
   dispose(): void
 }
@@ -166,37 +171,82 @@ export function createItemArt(
   /** The shots drawn, by their number: made when one first appears, taken away when it is gone */
   const shotGroups = new Map<number, Group>()
 
-  const boxes: Group[] = []
+  // 2026-12-01 (docs/KART-PERF.md §20): every box's shell one draw and every core another, where
+  // each box was two. The shells are see-through and write depth: drawn, as three.js drew them one
+  // by one, from the farthest to the nearest (sorted here every frame)
+  let shells = new InstancedMesh(shell, shellMaterial, 0)
+  let cores = new InstancedMesh(core, coreMaterial, 0)
+  /** The road's height under each box, worked out once for where it stands */
+  const grounds: { x: number; z: number; y: number }[] = []
+  const shown: { index: number; x: number; y: number; z: number; turn: number; away: number }[] = []
+  const order: number[] = []
+  /** Farthest first; the same distance, as they come */
+  const farther = (a: number, b: number) => shown[b]!.away - shown[a]!.away || a - b
+  const boxMatrix = new Matrix4()
+  const outerMatrix = new Matrix4().makeRotationFromEuler(new Euler(Math.PI / 4, 0, Math.atan(Math.SQRT1_2)))
+  const shellMatrix = new Matrix4()
+  const ensure = (count: number) => {
+    if (count <= shells.instanceMatrix.count) return
+    const capacity = Math.max(32, count, shells.instanceMatrix.count * 2)
+    for (const old of [shells, cores]) {
+      scene.remove(old)
+      old.dispose()
+    }
+    shells = new InstancedMesh(shell, shellMaterial, capacity)
+    cores = new InstancedMesh(core, coreMaterial, capacity)
+    shells.count = 0
+    cores.count = 0
+    scene.add(shells, cores)
+  }
+
   const bubbles: Mesh[] = []
   const rings: Group[] = []
   let time = 0
 
   return {
-    update(looks, shields, seconds, shots = [], mirrors = []) {
+    update(looks, shields, seconds, shots = [], mirrors = [], eye) {
       time += seconds
-      while (boxes.length < looks.length) {
-        const group = new Group()
-        const outer = new Mesh(shell, shellMaterial)
-        // Stood on a corner
-        outer.rotation.set(Math.PI / 4, 0, Math.atan(Math.SQRT1_2))
-        group.add(outer, new Mesh(core, coreMaterial))
-        scene.add(group)
-        boxes.push(group)
-      }
-      looks.forEach((look, index) => {
-        const group = boxes[index]!
-        group.visible = look.shown
-        if (!look.shown) return
+      ensure(looks.length)
+      let count = 0
+      for (let index = 0; index < looks.length; index++) {
+        const look = looks[index]!
+        if (!look.shown) continue
+        let under = grounds[index]
+        if (!under || under.x !== look.x || under.z !== look.z) {
+          under = { x: look.x, z: look.z, y: ground(look.x, look.z) }
+          grounds[index] = under
+        }
         // Each a little out of step with the next, so a row does not move as one
         const phase = time * 1.6 + index * 0.7
-        group.position.set(
-          look.x,
-          BOX_HEIGHT + Math.sin(phase) * 0.18 + ground(look.x, look.z),
-          look.z,
-        )
-        group.rotation.y = time * 1.4 + index
-      })
-      for (let i = looks.length; i < boxes.length; i++) boxes[i]!.visible = false
+        const one = (shown[count] ??= { index: 0, x: 0, y: 0, z: 0, turn: 0, away: 0 })
+        one.index = index
+        one.x = look.x
+        one.y = BOX_HEIGHT + Math.sin(phase) * 0.18 + under.y
+        one.z = look.z
+        one.turn = time * 1.4 + index
+        one.away = eye ? (one.x - eye.x) ** 2 + (one.y - eye.y) ** 2 + (one.z - eye.z) ** 2 : 0
+        order[count] = count
+        count++
+      }
+      order.length = count
+      if (eye) order.sort(farther)
+      for (let at = 0; at < count; at++) {
+        const one = shown[order[at]!]!
+        // The box's own frame (where it bobs, how it turns), then the shell stood on a corner
+        boxMatrix.makeRotationY(one.turn).setPosition(one.x, one.y, one.z)
+        cores.setMatrixAt(at, boxMatrix)
+        shells.setMatrixAt(at, shellMatrix.multiplyMatrices(boxMatrix, outerMatrix))
+      }
+      shells.count = count
+      cores.count = count
+      shells.visible = count > 0
+      cores.visible = count > 0
+      if (count > 0) {
+        shells.instanceMatrix.needsUpdate = true
+        cores.instanceMatrix.needsUpdate = true
+        shells.computeBoundingSphere()
+        cores.computeBoundingSphere()
+      }
 
       while (bubbles.length < shields.length) {
         const mesh = new Mesh(bubble, shieldMaterial)
@@ -274,7 +324,10 @@ export function createItemArt(
       }
     },
     dispose() {
-      for (const group of boxes) scene.remove(group)
+      for (const boxes of [shells, cores]) {
+        scene.remove(boxes)
+        boxes.dispose()
+      }
       for (const mesh of bubbles) scene.remove(mesh)
       for (const group of rings) scene.remove(group)
       for (const group of shotGroups.values()) scene.remove(group)

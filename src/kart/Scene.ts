@@ -23,8 +23,8 @@ import type { Track } from '../../shared/kart/track.ts'
 import {
   createHeightKeeper,
   groundAt,
-  pitchOf,
-  rollOf,
+  pitchOn,
+  rollOn,
   terrainOf,
 } from '../../shared/kart/terrain.ts'
 import { trackArtSteps, isNightTrack, themeOf, type TrackArt } from './art/trackArt.ts'
@@ -35,6 +35,7 @@ import { QUALITY, type Quality } from './quality.ts'
 import { BODY_DETAIL } from './art/bodyDetail.ts'
 import { DRIVER_DETAIL } from './art/driverModel.ts'
 import { releaseSharedTextures } from './art/sharedTextures.ts'
+import { createKartPools } from './art/kartPools.ts'
 import { nextResolution, SHED_SECONDS, startResolution } from './resolution.ts'
 import { createKartEffects, type KartEffects } from './art/effects.ts'
 import { buildKartEnvironment } from './art/kartParts.ts'
@@ -401,7 +402,9 @@ export function* kartSceneSteps(
     driver: DRIVER_DETAIL[quality],
   }
   // The hover kart and its driver (e8-t07, 2026-11-14), with its sparks, trails and boost flames
-  const kart = buildKartModel(shadows, false, body, driver, finish, { shadowProxy: true, outfit })
+  // 2026-12-01 (docs/KART-PERF.md §20): every kart's pools of light on the road, one draw
+  const pools = createKartPools(scene)
+  const kart = buildKartModel(shadows, false, body, driver, finish, { shadowProxy: true, outfit, pools })
   const car = kart.group
   scene.add(car)
   yield
@@ -455,15 +458,44 @@ export function* kartSceneSteps(
   const roadHeight = terrain ? (x: number, z: number) => groundAt(terrain, x, z).y : undefined
   // Each kart's height as last drawn (2026-11-22): at a crossing, it stays on its own road
   const keptHeight = createHeightKeeper(terrain)
+  // 2026-12-01 (docs/KART-PERF.md §20): worked out again only when the kart has moved (standing on
+  // the grid, after the finish, a frame drawn twice the same), the ground under it found once for
+  // the pitch and the roll. Only the drawing: the physics finds its own
+  const lifts = new Map<number | string, { x: number; z: number; heading: number; speed: number; y?: number; airborne?: boolean; lift: Lift }>()
   const liftOf = (pose: Pose, speed: number, id: number | string): Lift => {
     if (!terrain) return FLAT
+    const kept = lifts.get(id)
+    if (
+      kept &&
+      kept.x === pose.x &&
+      kept.z === pose.z &&
+      kept.heading === pose.heading &&
+      kept.speed === speed &&
+      kept.y === pose.y &&
+      kept.airborne === pose.airborne
+    ) {
+      return kept.lift
+    }
     const y = pose.y ?? keptHeight(id, pose.x, pose.z, speed, pose.airborne)
-    const roll = rollOf(terrain, pose.x, pose.z, pose.heading, y)
-    return {
+    const ground = groundAt(terrain, pose.x, pose.z, y)
+    const roll = rollOn(terrain, ground, pose.heading, y)
+    const lift: Lift = {
       y,
-      pitch: pitchOf(terrain, pose.x, pose.z, pose.heading, speed, y),
+      pitch: pitchOn(terrain, ground, pose.x, pose.z, pose.heading, speed, y),
       ...(roll !== 0 ? { roll } : {}),
     }
+    if (kept) {
+      kept.x = pose.x
+      kept.z = pose.z
+      kept.heading = pose.heading
+      kept.speed = speed
+      kept.y = pose.y
+      kept.airborne = pose.airborne
+      kept.lift = lift
+    } else {
+      lifts.set(id, { x: pose.x, z: pose.z, heading: pose.heading, speed, y: pose.y, airborne: pose.airborne, lift })
+    }
+    return lift
   }
   // 2026-11-30 (docs/KART-PERF.md §19): the other karts' frame, nothing new a frame: the ids seen,
   // and where one stands as its effects read it (read there and then, not kept)
@@ -495,7 +527,7 @@ export function* kartSceneSteps(
     }
     if (!model) {
       jankMark(`kart-model:${body}`)
-      model = buildKartModel(false, false, body, other.driver, finish, { far: true, outfit: otherOutfit })
+      model = buildKartModel(false, false, body, other.driver, finish, { far: true, outfit: otherOutfit, pools })
       otherKarts.set(other.id, model)
       scene.add(model.group)
       otherEffects.set(other.id, createKartEffects(scene, model, true, finish.glow))
@@ -545,6 +577,7 @@ export function* kartSceneSteps(
   const present = (boost: number, frameSeconds: number, shimmer: boolean) => {
     renderer.info.reset()
     stale = false
+    pools.place()
     if (!post) {
       renderer.render(scene, camera)
       return
@@ -850,6 +883,7 @@ export function* kartSceneSteps(
         otherLights.delete(id)
         model.dispose()
         otherKarts.delete(id)
+        lifts.delete(id)
       }
     },
     items(props, frameSeconds) {
@@ -859,7 +893,7 @@ export function* kartSceneSteps(
         if (props.shields.length > 0) jankFirst('shield')
         if ((props.mirrors?.length ?? 0) > 0) jankFirst('mirror')
       }
-      things.update(props.boxes, props.shields, frameSeconds, props.shots, props.mirrors)
+      things.update(props.boxes, props.shields, frameSeconds, props.shots, props.mirrors, camera.position)
     },
     hits(frame, frameSeconds) {
       spins = frame.spins
@@ -972,6 +1006,7 @@ export function* kartSceneSteps(
       ghostKart?.dispose()
       for (const fx of otherEffects.values()) fx.dispose()
       for (const model of otherKarts.values()) model.dispose()
+      pools.dispose()
       itemArt?.dispose()
       hitArt?.dispose()
       art?.dispose()

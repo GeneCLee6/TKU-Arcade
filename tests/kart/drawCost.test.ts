@@ -3,9 +3,14 @@ import {
   AdditiveBlending,
   Color,
   DoubleSide,
+  IcosahedronGeometry,
   InstancedMesh,
+  Matrix4,
   Mesh,
+  MeshBasicMaterial,
   Object3D,
+  Scene,
+  Vector3,
   PerspectiveCamera,
   TorusGeometry,
   type Material,
@@ -14,6 +19,8 @@ import { raceTrack } from '../../shared/kart/tracks/registry.ts'
 import type { Track } from '../../shared/kart/track.ts'
 import { createKartEffects } from '../../src/kart/art/effects.ts'
 import { buildKartModel } from '../../src/kart/art/kartModel.ts'
+import { createKartPools } from '../../src/kart/art/kartPools.ts'
+import { createPuffs } from '../../src/kart/art/puffs.ts'
 import { createSpeedLines } from '../../src/kart/art/speedLines.ts'
 import { buildTrackArt } from '../../src/kart/art/trackArt.ts'
 import { loadTrackFeatures } from '../../src/kart/art/trackFeatures.ts'
@@ -142,5 +149,81 @@ describe('draw cost', () => {
     const [skids, trail] = marks().sort((a, b) => a.renderOrder - b.renderOrder)
     expect(skids!.visible).toBe(true)
     expect(trail!.visible).toBe(false)
+  })
+
+  it("lays every kart's two pools of light in one instanced mesh, where each kart is, in its colours", () => {
+    const scene = new Scene()
+    const pools = createKartPools(scene)
+    const karts = [0, 1, 2].map(() => buildKartModel(false, false, 'tide', 'heart', {}, { far: true, pools }))
+    karts.forEach((kart, index) => {
+      scene.add(kart.group)
+      kart.group.position.set(index * 10, 0, 5)
+      kart.update(LOOK, 1 / 60)
+    })
+    // No pool of its own on any kart: one draw for the field
+    for (const kart of karts) {
+      kart.group.traverse((object) => {
+        if (object instanceof Mesh) expect((object.material as Material & { polygonOffsetFactor: number }).polygonOffsetFactor).not.toBe(-3)
+      })
+    }
+    expect(pools.size).toBe(6)
+    pools.place()
+    expect(pools.mesh.count).toBe(6)
+    expect(pools.mesh.visible).toBe(true)
+    // The second kart's glow beneath it lies under it, flat on the road
+    const matrix = new Matrix4()
+    pools.mesh.getMatrixAt(2, matrix)
+    const at = new Vector3().setFromMatrixPosition(matrix)
+    expect(at.x).toBeCloseTo(10)
+    expect(at.z).toBeCloseTo(5)
+    // A kart taken off the road: its pools drawn at no size; gone: no pools
+    scene.remove(karts[1]!.group)
+    pools.place()
+    pools.mesh.getMatrixAt(2, matrix)
+    expect(matrix.elements.slice(0, 12).every((value) => value === 0)).toBe(true)
+    karts[1]!.dispose()
+    expect(pools.size).toBe(4)
+    pools.dispose()
+  })
+
+  it("draws a far kart's lamps as one and its own paints with the shared paint, the colours as they were", () => {
+    const kart = buildKartModel(false, false, 'tide', 'heart', { driver: 'low' }, { far: true })
+    kart.detail(true)
+    kart.update({ ...LOOK, speed: 20 }, 1 / 60)
+    const shown: Mesh[] = []
+    kart.group.traverse((object) => {
+      if (object instanceof Mesh && object.visible && object.parent?.visible !== false) shown.push(object)
+    })
+    const lamps = shown.filter((mesh) => mesh.geometry.getAttribute('litSlot'))
+    expect(lamps).toHaveLength(1)
+    // The near version's lamp materials, in their slots: what the far one draws, as they change
+    const material = lamps[0]!.material as MeshBasicMaterial
+    expect(material.toneMapped).toBe(false)
+    const shader = {
+      uniforms: {} as Record<string, { value: unknown }>,
+      vertexShader: '#include <common>\n#include <begin_vertex>',
+      fragmentShader: '#include <common>\n#include <color_fragment>',
+    }
+    material.onBeforeCompile(shader as never, undefined as never)
+    const colours = shader.uniforms.litColours!.value as Color[]
+    expect(colours).toHaveLength(5)
+    // A part with a paint of its own merged into the shared paint, marked as having had no bump
+    const paints = shown.filter((mesh) => mesh.geometry.getAttribute('paintEnv'))
+    expect(paints).toHaveLength(1)
+    const envs = paints[0]!.geometry.getAttribute('paintEnv')
+    const woven = new Set<number>()
+    for (let index = 0; index < envs.count; index++) woven.add(envs.getY(index))
+    expect([...woven].some((value) => value < 0)).toBe(true)
+    kart.dispose()
+  })
+
+  it("draws the vents' steam as one mesh, each puff its own opacity", () => {
+    const puffs = createPuffs(new IcosahedronGeometry(1, 1), '#ffffff', 3)
+    puffs.set(1, 4, 5, 6, 2, 0.25)
+    puffs.done()
+    const matrix = new Matrix4()
+    puffs.mesh.getMatrixAt(1, matrix)
+    expect(new Vector3().setFromMatrixPosition(matrix).toArray()).toEqual([4, 5, 6])
+    expect(puffs.mesh.geometry.getAttribute('puffOpacity').getX(1)).toBe(Math.fround(0.25))
   })
 })
