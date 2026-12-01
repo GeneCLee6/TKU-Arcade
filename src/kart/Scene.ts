@@ -37,7 +37,7 @@ import { DRIVER_DETAIL } from './art/driverModel.ts'
 import { releaseSharedTextures } from './art/sharedTextures.ts'
 import { createKartPools } from './art/kartPools.ts'
 import { nextResolution, SHED_SECONDS, startResolution } from './resolution.ts'
-import { createShed, SHEDDING } from './shed.ts'
+import { createShed, SHED_LEVELS, SHEDDING, steadyThirty } from './shed.ts'
 import { createKartEffects, type KartEffects } from './art/effects.ts'
 import { kartEnvironmentSteps } from './art/kartParts.ts'
 import { createPost, type PostFrame } from './post.ts'
@@ -173,6 +173,12 @@ export interface RenderStats {
   readonly pixelRatio: number
   /** 2026-12-01 (shed.ts): how many levels the processor's side has taken the picture down; 0 none */
   readonly shed: number
+  /** 2026-12-01 (§24, pacer.ts): whether the frames are paced at a steady 30, and the setting */
+  readonly steady30: boolean
+  readonly frameRate: 'auto' | '60' | '30'
+  /** Paced, vsyncs to a frame and the screen's vsync as told, ms (the race loop's, pacer.ts) */
+  readonly vsyncs?: number
+  readonly vsyncMs?: number
 }
 
 /** Where a point of the world is on the canvas, in CSS pixels from its top left; null off screen */
@@ -263,6 +269,11 @@ export interface KartScene {
    * tests), nor with the setting off
    */
   pace(gapMs: number, workMs: number): void
+  /**
+   * 2026-12-01 (docs/KART-PERF.md §24, pacer.ts): whether the race loop is to draw a steady 30 frames
+   * a second (the frame-rate setting's 30, or shed.ts's last level); never where the processor draws
+   */
+  steady(): boolean
   /** Frees everything on the GPU and takes the canvas out of the page */
   dispose(): void
 }
@@ -602,7 +613,9 @@ export function* kartSceneSteps(
     pools.place()
     // A shadow map kept between its draws stays true to the world (its own matrix is kept with it):
     // only what moves has its shadow a frame or so behind
-    if (shadows && shedding.shadowEvery > 1 && presented++ % shedding.shadowEvery === 0) {
+    // (§24: at a steady 30, every half as many frames: as often a second as at 60)
+    const every = steady() ? Math.max(1, Math.round(shedding.shadowEvery / 2)) : shedding.shadowEvery
+    if (shadows && shedding.shadowEvery > 1 && presented++ % every === 0) {
       renderer.shadowMap.needsUpdate = true
     }
     if (!post) {
@@ -668,10 +681,13 @@ export function* kartSceneSteps(
     camera.updateProjectionMatrix()
   }
   resize()
+  /** Whether the frames are paced at a steady 30 (KartScene.steady) */
+  const steady = () => shed !== null && steadyThirty(shed.level, loadSettings().frameRate)
   /** The frame rate's say on the pixel ratio (resolution.ts) */
   const tune = (frameSeconds: number) => {
     if (!resolution) return
-    const next = nextResolution(resolution, frameSeconds)
+    // §24: paced at 30, a frame on time is 33 ms: measured against 30 rather than 60
+    const next = nextResolution(resolution, steady() ? frameSeconds / 2 : frameSeconds)
     const changed = next.ratio !== resolution.ratio
     resolution = next
     // Still too slow with the fewest pixels: the edges' smoothing goes, once (post.ts)
@@ -685,7 +701,8 @@ export function* kartSceneSteps(
   }
   /** A level from shed.ts: each a switch or a number, so that the frame it changes costs no more */
   const shedTo = (level: number) => {
-    shedding = SHEDDING[level] ?? SHEDDING[0]!
+    // (STEADY_LEVEL draws as the last level, at a steady 30: pacer.ts)
+    shedding = SHEDDING[Math.min(level, SHED_LEVELS)] ?? SHEDDING[0]!
     renderer.shadowMap.autoUpdate = shedding.shadowEvery === 1
     presented = 0
     effects.thin(shedding.particles)
@@ -1023,13 +1040,17 @@ export function* kartSceneSteps(
       programs: renderer.info.programs?.length ?? 0,
       pixelRatio: renderer.getPixelRatio(),
       shed: shed?.level ?? 0,
+      steady30: steady(),
+      frameRate: loadSettings().frameRate,
     }),
     pace(gapMs, workMs) {
       if (!shed || !drew) return
       drew = false
-      const level = shed.frame(gapMs, workMs, loadSettings().autoQuality)
+      const { autoQuality, frameRate } = loadSettings()
+      const level = shed.frame(gapMs, workMs, autoQuality, frameRate)
       if (level !== null) shedTo(level)
     },
+    steady,
     dispose() {
       disposed = true
       observer.disconnect()

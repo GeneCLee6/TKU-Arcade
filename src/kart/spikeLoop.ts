@@ -58,6 +58,7 @@ import {
 } from '../../shared/kart/timeTrial.ts'
 import { advanceClock } from '../../shared/kart/clock.ts'
 import { testClock } from './testClock.ts'
+import { createPacer } from './pacer.ts'
 import { obstaclesOf } from '../../shared/kart/obstacles.ts'
 import { obstacleCues } from './obstacleCues.ts'
 import { startRun, stepRun, type Run, type Spot } from '../../shared/kart/course.ts'
@@ -825,9 +826,15 @@ function runSpikeLoop(
   // 2026-11-23 (QA follow-up): a browser test's clock in place of the wall's (testClock.ts); null
   // whenever no test asked for it
   const manual = testClock()
+  // 2026-12-01 (docs/KART-PERF.md §24, pacer.ts): a steady 30 when the scene asks for it. The frames
+  // between are left at once: no step, no input read, no drawing; the next frame drawn steps by all
+  // the time that has passed (the same fixed steps) and reads the keys then, at most one vsync later
+  // than unpaced. Never under a test's clock (the scene never asks for it where the processor draws)
+  const pacer = createPacer()
   const frame = (now: number) => {
     handle = requestAnimationFrame(frame)
     if (warming) return
+    if (!pacer.frame(now, manual === null && shown && scene.steady())) return
     const workFrom = performance.now()
     if (shown) jank?.begin()
     // §20: the first frame on screen, and what the GPU held before drawing it
@@ -1370,7 +1377,7 @@ function runSpikeLoop(
         rendererName: scene.rendererName,
         gamepad: pad?.id,
       })
-      debug.render = scene.stats()
+      debug.render = { ...scene.stats(), vsyncs: pacer.every, vsyncMs: Math.round(pacer.vsyncMs * 10) / 10 }
       statsFrom = now
       statsFrames = 1
       slowest = 0
