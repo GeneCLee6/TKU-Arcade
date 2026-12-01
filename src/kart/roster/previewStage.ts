@@ -4,7 +4,7 @@
 // is picked is what is driven. No post-processing and no shadows: it is a few hundred pixels across
 // and must cost next to nothing beside the race behind it.
 //
-// 2026-12-01 (docs/KART-PERF.md §21): opened without a long frame: the paint's environment made a
+// 2026-12-01 (docs/KART-PERF.md §22): opened without a long frame: the paint's environment made a
 // piece a frame, and a vehicle compiled for in the background (stageWarm.ts) before it is drawn; the
 // canvas is see-through until its first picture (the panel's own glow shows), and a new pick keeps
 // the last one on screen until it is ready.
@@ -212,7 +212,7 @@ export function createPreviewStage(container: HTMLElement, still: boolean): Prev
       },
       { outfit },
     )
-    // §21: drawn once its programs are compiled; the one before stays until then
+    // §22: drawn once its programs are compiled; the one before stays until then
     void readyToDraw(renderer, scene, camera, next.group, chores.inFrame).then(() => {
       if (disposed || asked !== pick) {
         next.dispose()
@@ -228,7 +228,7 @@ export function createPreviewStage(container: HTMLElement, still: boolean): Prev
     })
   }
 
-  // §21: the environment a piece a frame, then the floor (compiled for), then the pick asked for
+  // §22: the environment a piece a frame, then the floor (compiled for), then the pick asked for
   void environmentLater(renderer, () => disposed).then(async (made) => {
     if (!made) return
     if (disposed) {

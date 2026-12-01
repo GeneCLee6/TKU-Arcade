@@ -26,7 +26,7 @@
 // Every picture is drawn into its own corner of the one canvas at its own size (the big picture is
 // bigger than a card's), so nothing is resized between them.
 //
-// 2026-12-01 (docs/KART-PERF.md §21): opened without a long frame. The paint's environment is made a
+// 2026-12-01 (docs/KART-PERF.md §22): opened without a long frame. The paint's environment is made a
 // piece a frame, a kart is built one a frame at most and compiled for in the background
 // (stageWarm.ts) before its first picture; until a card's first picture its canvas says so (no
 // `data-drawn`) and the card shows its flat drawing (KartLobby.tsx).
@@ -110,9 +110,9 @@ interface Place {
   look: LobbyLook | null
   model: KartModel | null
   built: string | null
-  /** §21: its model's programs not compiled yet: not drawn */
+  /** §22: its model's programs not compiled yet: not drawn */
   compiling: boolean
-  /** §21: its look changed and its model is to be built (one a frame) */
+  /** §22: its look changed and its model is to be built (one a frame) */
   stale: boolean
   canvas: HTMLCanvasElement | null
   context: CanvasRenderingContext2D | null
@@ -154,7 +154,7 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
   // From in front, so that the faces are lit
   sun.position.set(2, 6, -5)
   scene.add(sun)
-  // §21: the environment and the floor that reflects it come a few frames later; no kart before
+  // §22: the environment and the floor that reflects it come a few frames later; no kart before
   let environment: Texture | null = null
   let floorMaterial: MeshStandardMaterial | null = null
   const floorGeometry = new CircleGeometry(1.9, 40)
@@ -295,7 +295,7 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
     place.model.group.visible = false
     scene.add(place.model.group)
     place.built = key
-    // §21: drawn once the driver has its programs
+    // §22: drawn once the driver has its programs
     const model = place.model
     place.compiling = true
     void readyToDraw(renderer, scene, camera, model.group, chores.inFrame).then(() => {
@@ -363,19 +363,19 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
     )
     place.fresh = true
     place.at = now
-    // §21: the card's flat drawing may go (KartLobby.tsx)
+    // §22: the card's flat drawing may go (KartLobby.tsx)
     if (!('drawn' in target.dataset)) target.dataset.drawn = ''
   }
 
   const frame = (now: number) => {
     if (disposed) return
     handle = requestAnimationFrame(frame)
-    // §21: a kart's one-pixel draw before its first picture (the canvas is off the page: any frame)
+    // §22: a kart's one-pixel draw before its first picture (the canvas is off the page: any frame)
     chores.run()
     if (now - lastFrame < (slow ? FRAME_MS.slow : FRAME_MS.fast) - 2 || document.hidden) return
     lastFrame = now
     frameCount++
-    // §21: a kart built a frame at most, once the environment is there
+    // §22: a kart built a frame at most, once the environment is there
     if (environment) {
       const next = places.find((place) => place.stale)
       if (next) build(next)
@@ -402,7 +402,7 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
   }
   handle = requestAnimationFrame(frame)
 
-  // §21: the environment a piece a frame, then the floor (compiled for); the karts after it
+  // §22: the environment a piece a frame, then the floor (compiled for); the karts after it
   void environmentLater(renderer, () => disposed).then(async (made) => {
     if (!made) return
     if (disposed) {
@@ -437,7 +437,7 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
       if (look?.ready && !was?.ready) place.readySince = performance.now()
       if (!look?.ready) place.readySince = null
       place.fresh = false
-      // §21: built in the next frames (one a frame); an open place at once
+      // §22: built in the next frames (one a frame); an open place at once
       if (look) place.stale = true
       else build(place)
       if (!look && place.context && place.canvas) {

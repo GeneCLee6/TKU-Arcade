@@ -5,7 +5,7 @@
 // the drivers' gestures from driverGestures.ts. One small renderer of its own, made after the race's
 // is gone; no shadows, no post-processing.
 //
-// 2026-12-01 (docs/KART-PERF.md §21): opened without a long frame. The paint's environment is made a
+// 2026-12-01 (docs/KART-PERF.md §22): opened without a long frame. The paint's environment is made a
 // piece a frame, the stage built and compiled for in the background (stageWarm.ts) before its first
 // picture (until then the canvas is hidden and the page's own sky colour shows), and each kart built
 // a frame apart and compiled for before it is put on its step. The show's clock still starts when the
@@ -119,7 +119,7 @@ export function createPodiumStage(
   }
   canvas.setAttribute('role', 'img')
   canvas.setAttribute('aria-label', label)
-  // §21: hidden until its first picture (the page's sky colour shows meanwhile)
+  // §22: hidden until its first picture (the page's sky colour shows meanwhile)
   Object.assign(canvas.style, { display: 'block', width: '100%', height: '100%', visibility: 'hidden' })
   container.append(canvas)
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO))
@@ -225,7 +225,7 @@ export function createPodiumStage(
 
   const camera = new PerspectiveCamera(34, 1, 0.1, 80)
 
-  // §21: the environment a piece a frame, then the stage (compiled for, then shown), then the karts
+  // §22: the environment a piece a frame, then the stage (compiled for, then shown), then the karts
   // (their families fetched meanwhile), a frame apart, each compiled for before it is put up
   const bodies = loadBodies(entries.map((entry) => entry.kart))
   void (async () => {

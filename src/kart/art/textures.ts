@@ -70,7 +70,7 @@ export function trackTextures(anisotropy: number): TrackTextures {
 }
 
 /**
- * 2026-12-01 (docs/KART-PERF.md §21): `trackTextures` a texture at a time (the grain of the asphalt
+ * 2026-12-01 (docs/KART-PERF.md §22): `trackTextures` a texture at a time (the grain of the asphalt
  * and the grass is thousands of dots: 0.1 s on a mid phone all told), the same textures in the same
  * order and from the same seeds
  */

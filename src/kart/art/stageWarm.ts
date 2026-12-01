@@ -1,4 +1,4 @@
-// 2026-12-01 (docs/KART-PERF.md §21, ROADMAP Q2): the small 3D scenes off the race (the garage's
+// 2026-12-01 (docs/KART-PERF.md §22, ROADMAP Q2): the small 3D scenes off the race (the garage's
 // preview, the race room's pictures, the podium) made ready the way the race is (§18, §20), so that
 // opening one does not freeze the page: the paint's environment made in pieces, its programs compiled
 // in the background first (art/kartParts.ts's `kartEnvironmentSteps`), and every program a kart or a

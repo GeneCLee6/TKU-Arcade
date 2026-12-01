@@ -177,7 +177,7 @@ describe('warming the scene (KART-PERF §18)', () => {
     expect(state().target).toBe(null)
   })
 
-  // 2026-12-01 (KART-PERF §21): every program's first look at its uniforms before any draw
+  // 2026-12-01 (KART-PERF §22): every program's first look at its uniforms before any draw
   it('takes every program uniforms once compiled', async () => {
     const { scene, kart } = build()
     const { renderer } = fakeRenderer()
@@ -190,7 +190,7 @@ describe('warming the scene (KART-PERF §18)', () => {
   })
 })
 
-describe('a small stage made ready (KART-PERF §21)', () => {
+describe('a small stage made ready (KART-PERF §22)', () => {
   it('compiles for a kart, draws it once in the stage frame, and leaves it out of the scene', async () => {
     const { scene, sun } = build()
     const kart = new Group()

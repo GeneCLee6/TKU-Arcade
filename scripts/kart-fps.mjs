@@ -56,7 +56,7 @@
 // after the first frame on screen, the frames over 50 ms, how long until that first frame, and the
 // shader programs, geometries and textures the GPU took on from just before that first frame to 3 s
 // after it (what the player waited for on screen; 0 is the aim)
-// 2026-12-01 (docs/KART-PERF.md §21): `--scene entry --moments` also profiles the way in (its longest
+// 2026-12-01 (docs/KART-PERF.md §22): `--scene entry --moments` also profiles the way in (its longest
 // busy stretches by function); `--scene small --small garage|podium|lobby` a small 3D scene's opening
 // (the longest frame, the frames over 50 ms), `--screens upright` a phone held upright (390x844@3)
 // Those other counts take frames from the page's own requestAnimationFrame, draw calls from the
@@ -651,7 +651,7 @@ async function waitPhase(page, phase, timeout, every) {
 async function measureEntry(screenName, track, quality) {
   const { context, page, cdp, screen } = await newPage(screenName, quality)
   let from = 0
-  // 2026-12-01 (§21): `--moments` a CPU profile of the way in, cut to its longest busy stretches
+  // 2026-12-01 (§22): `--moments` a CPU profile of the way in, cut to its longest busy stretches
   if (moments) {
     await cdp.send('Profiler.enable')
     await cdp.send('Profiler.setSamplingInterval', { interval: 200 })
@@ -725,7 +725,7 @@ function printStretches(stretches) {
 }
 
 /**
- * 2026-12-01 (docs/KART-PERF.md §21): a small 3D scene's opening, the longest frame from just before
+ * 2026-12-01 (docs/KART-PERF.md §22): a small 3D scene's opening, the longest frame from just before
  * it is asked for to `--seconds` after (the page's own requestAnimationFrame gaps): `--small garage`
  * the garage's preview behind /kart's menu (opened with the button), `podium` the podium after a
  * one-lap race against the computer, `lobby` a race room's waiting room (needs the Worker: `npm run

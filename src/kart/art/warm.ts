@@ -111,7 +111,7 @@ export async function compileRoots(
 }
 
 /**
- * 2026-12-01 (docs/KART-PERF.md §21): three's first look at a program's uniforms (the first time it
+ * 2026-12-01 (docs/KART-PERF.md §22): three's first look at a program's uniforms (the first time it
  * draws with it) asks WebGL questions that wait for the GPU process to finish everything asked of it
  * before, and a first draw there may be slow (ANGLE's Direct3D builds the GPU's own shader then). Drawn
  * one after another, each program's look waited for the draws before it. Taken here for every program

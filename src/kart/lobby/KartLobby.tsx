@@ -574,7 +574,7 @@ function HeroPicture({ stage, member }: { stage: LobbyStage | null; member: Room
   const name = memberName(member, 'kart')
   return (
     <Hero $swatch={kartBodies[pick.kart].accent} data-testid="kart-lobby-hero">
-      {/* §21 (docs/KART-PERF.md): until the 3D picture's first frame, and without WebGL */}
+      {/* §22 (docs/KART-PERF.md): until the 3D picture's first frame, and without WebGL */}
       <HeroFlat data-flat="">
         <KartArt kart={pick.kart} driver={pick.driver} />
       </HeroFlat>
@@ -1176,7 +1176,7 @@ const Picture = styled.div<{ $swatch: string }>`
     }
   }
 
-  /* 2026-12-01 (docs/KART-PERF.md §21): the flat drawing until the 3D picture's first frame */
+  /* 2026-12-01 (docs/KART-PERF.md §22): the flat drawing until the 3D picture's first frame */
   @media not ${UPRIGHT} {
     &:has(> canvas[data-drawn]) > [data-flat] {
       display: none;
@@ -1208,7 +1208,7 @@ const Hero = styled.div<{ $swatch: string }>`
       height: 100%;
     }
 
-    /* 2026-12-01 (docs/KART-PERF.md §21): the flat drawing until the 3D picture's first frame */
+    /* 2026-12-01 (docs/KART-PERF.md §22): the flat drawing until the 3D picture's first frame */
     &:has(> canvas[data-drawn]) > [data-flat] {
       display: none;
     }
