@@ -44,6 +44,39 @@ import { DETAIL_BUMP } from './bodyDetail.ts'
 import { bakeSkinned } from './driverSkin.ts'
 import { kartParts } from '../../styles/kartTokens.ts'
 import { drain, type Steps } from './steps.ts'
+import { takeUniforms } from './warm.ts'
+
+/**
+ * 2026-12-01 (docs/KART-PERF.md §21): resolves once the GPU has done everything asked of it so far
+ * (a WebGL 2 fence, asked after between tasks: Chrome answers without waiting), or after `maxMs`; at
+ * once where there is no fence (WebGL 1, a test's renderer) or the context is lost
+ */
+export function gpuCaughtUp(renderer: Pick<WebGLRenderer, 'getContext'>, maxMs: number): Promise<void> {
+  const gl = renderer.getContext() as WebGL2RenderingContext | WebGLRenderingContext
+  if (typeof (gl as WebGL2RenderingContext).fenceSync !== 'function' || gl.isContextLost()) {
+    return Promise.resolve()
+  }
+  const gl2 = gl as WebGL2RenderingContext
+  const fence = gl2.fenceSync(gl2.SYNC_GPU_COMMANDS_COMPLETE, 0)
+  if (!fence) return Promise.resolve()
+  gl2.flush()
+  const began = performance.now()
+  return new Promise((resolve) => {
+    const check = () => {
+      if (
+        gl2.isContextLost() ||
+        gl2.getSyncParameter(fence, gl2.SYNC_STATUS) === gl2.SIGNALED ||
+        performance.now() - began > maxMs
+      ) {
+        if (!gl2.isContextLost()) gl2.deleteSync(fence)
+        resolve()
+        return
+      }
+      setTimeout(check, 8)
+    }
+    setTimeout(check, 0)
+  })
+}
 
 // ── The environment the paint reflects ──────────────────────────────────────────────────────────
 
@@ -112,7 +145,11 @@ export function* kartEnvironmentSteps(
   }
   const generator = new PMREMGenerator(renderer)
   const ahead = compileEnvironmentAhead(renderer, generator, room)
-  if (ahead) yield ahead.ready
+  if (ahead) {
+    yield ahead.ready
+    // 2026-12-01 (§21): and each drawn once, a pixel, the GPU waited for (see `rehearse`)
+    yield ahead.rehearse()
+  }
   // Small: a kart is a few hundred pixels across, and the blur of its paint hides the rest
   const target = generator.fromScene(room, ENV_SIGMA, ENV_NEAR, ENV_FAR, { size: ENV_SIZE })
   ahead?.dispose()
@@ -130,6 +167,8 @@ interface PmremInside {
   _allocateTargets?: () => WebGLRenderTarget
   _blurMaterial?: Material | null
   _ggxMaterial?: Material | null
+  /** The flat meshes the blur and the roughness filter are drawn on, one a level of the map */
+  _lodMeshes?: Mesh[]
 }
 
 /**
@@ -144,7 +183,7 @@ function compileEnvironmentAhead(
   renderer: WebGLRenderer,
   generator: PMREMGenerator,
   room: Scene,
-): { readonly ready: Promise<unknown>; dispose(): void } | null {
+): { readonly ready: Promise<unknown>; rehearse(): Promise<unknown>; dispose(): void } | null {
   const inside = generator as unknown as PmremInside
   if (
     typeof renderer.compileAsync !== 'function' ||
@@ -155,6 +194,8 @@ function compileEnvironmentAhead(
   }
   inside._setSize(ENV_SIZE)
   const scratch = inside._allocateTargets()
+  // As fromScene's own target is (the room's faces are drawn with a depth buffer)
+  scratch.depthBuffer = true
   const blur = inside._blurMaterial
   const ggx = inside._ggxMaterial
   // As fromScene's own: a box drawn from inside in the background's colour, never tested for depth
@@ -163,9 +204,25 @@ function compileEnvironmentAhead(
     new MeshBasicMaterial({ side: BackSide, depthWrite: false, depthTest: false }),
   )
   const flat = new OrthographicCamera()
-  const flatMeshes = [blur, ggx].flatMap((material) =>
-    material ? [new Mesh(new BufferGeometry(), material)] : [],
-  )
+  // 2026-12-01 (§21): on the generator's own flat meshes (the first two levels), as fromScene draws
+  // them: a program's key counts the mesh's attributes, and an empty mesh's built a second program
+  const levels = inside._lodMeshes ?? []
+  const flats = [blur, ggx].flatMap((material, index) => {
+    const level = levels[index]
+    return material && level ? [{ material, level }] : []
+  })
+  /** Draws (or compiles) each flat level with its filter's material, then puts its own back */
+  const onFlats = (work: (level: Mesh) => void) => {
+    for (const { material, level } of flats) {
+      const own = level.material
+      level.material = material
+      try {
+        work(level)
+      } finally {
+        level.material = own
+      }
+    }
+  }
   const face = new PerspectiveCamera(90, 1, ENV_NEAR, ENV_FAR)
   const was = renderer.getRenderTarget()
   const toneMapping = renderer.toneMapping
@@ -175,7 +232,7 @@ function compileEnvironmentAhead(
     renderer.toneMapping = NoToneMapping
     waits.push(renderer.compileAsync(room, face))
     waits.push(renderer.compileAsync(backdrop, face))
-    for (const mesh of flatMeshes) waits.push(renderer.compileAsync(mesh, flat))
+    onFlats((level) => waits.push(renderer.compileAsync(level, flat)))
   } finally {
     renderer.toneMapping = toneMapping
     renderer.setRenderTarget(was)
@@ -189,11 +246,44 @@ function compileEnvironmentAhead(
   ]).finally(() => clearTimeout(timer))
   return {
     ready,
+    rehearse() {
+      // 2026-12-01 (docs/KART-PERF.md §21): a program linked is not yet a program ready to draw:
+      // ANGLE's Direct3D (Windows) builds the GPU's own shader for a target's format and a mesh's
+      // attributes at the first draw, in the GPU process, and the page's next call that waits for an
+      // answer (three's first look at a program's uniforms) waited 0.4 s for the roughness filter's.
+      // So each is drawn once here, one pixel, with the meshes fromScene draws, and the GPU's
+      // catching up waited for between frames
+      takeUniforms(renderer)
+      const was = renderer.getRenderTarget()
+      const toneMapping = renderer.toneMapping
+      const autoClear = renderer.autoClear
+      const viewport = scratch.viewport.clone()
+      const scissor = scratch.scissor.clone()
+      const scissored = scratch.scissorTest
+      try {
+        scratch.viewport.set(0, 0, 1, 1)
+        scratch.scissor.set(0, 0, 1, 1)
+        scratch.scissorTest = true
+        renderer.setRenderTarget(scratch)
+        renderer.toneMapping = NoToneMapping
+        renderer.autoClear = false
+        renderer.render(backdrop, face)
+        renderer.render(room, face)
+        onFlats((level) => renderer.render(level, flat))
+      } finally {
+        scratch.viewport.copy(viewport)
+        scratch.scissor.copy(scissor)
+        scratch.scissorTest = scissored
+        renderer.autoClear = autoClear
+        renderer.toneMapping = toneMapping
+        renderer.setRenderTarget(was)
+      }
+      return gpuCaughtUp(renderer, ENV_COMPILE_WAIT_MS)
+    },
     dispose() {
       scratch.dispose()
       backdrop.geometry.dispose()
       backdrop.material.dispose()
-      for (const mesh of flatMeshes) mesh.geometry.dispose()
     },
   }
 }

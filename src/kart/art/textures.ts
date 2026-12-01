@@ -10,6 +10,7 @@ import {
 } from 'three'
 import { createRng } from '../../../shared/games/rng.ts'
 import { kartScene } from '../../styles/kartTokens.ts'
+import { drain, type Steps } from './steps.ts'
 
 export type Paint = (context: CanvasRenderingContext2D, size: number, random: () => number) => void
 
@@ -63,7 +64,17 @@ export const ASPHALT_LENGTH = 12
 export const KERB_LENGTH = 4
 export const BARRIER_LENGTH = 8
 
+/** Every texture the track art uses: what `trackTextureSteps` paints, all at once */
 export function trackTextures(anisotropy: number): TrackTextures {
+  return drain(trackTextureSteps(anisotropy))
+}
+
+/**
+ * 2026-12-01 (docs/KART-PERF.md §21): `trackTextures` a texture at a time (the grain of the asphalt
+ * and the grass is thousands of dots: 0.1 s on a mid phone all told), the same textures in the same
+ * order and from the same seeds
+ */
+export function* trackTextureSteps(anisotropy: number): Steps<TrackTextures> {
   const asphalt = painted(
     512,
     11,
@@ -93,6 +104,7 @@ export function trackTextures(anisotropy: number): TrackTextures {
     },
     anisotropy,
   )
+  yield
   const grass = painted(
     512,
     12,
@@ -113,6 +125,7 @@ export function trackTextures(anisotropy: number): TrackTextures {
     },
     anisotropy,
   )
+  yield
   const kerb = painted(
     128,
     13,
@@ -126,6 +139,7 @@ export function trackTextures(anisotropy: number): TrackTextures {
     },
     anisotropy,
   )
+  yield
   const barrier = painted(
     256,
     14,
@@ -143,6 +157,7 @@ export function trackTextures(anisotropy: number): TrackTextures {
     },
     anisotropy,
   )
+  yield
   const water = painted(
     256,
     15,
@@ -165,6 +180,7 @@ export function trackTextures(anisotropy: number): TrackTextures {
     },
     anisotropy,
   )
+  yield
   const checker = painted(
     128,
     16,
@@ -184,6 +200,7 @@ export function trackTextures(anisotropy: number): TrackTextures {
     },
     anisotropy,
   )
+  yield
   const brick = painted(
     256,
     17,
@@ -205,6 +222,7 @@ export function trackTextures(anisotropy: number): TrackTextures {
     },
     anisotropy,
   )
+  yield
   const sand = painted(
     256,
     18,
@@ -215,6 +233,7 @@ export function trackTextures(anisotropy: number): TrackTextures {
     },
     anisotropy,
   )
+  yield
   const all = [asphalt, grass, kerb, barrier, water, checker, brick, sand]
   return {
     asphalt,

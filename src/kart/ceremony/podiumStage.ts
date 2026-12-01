@@ -4,6 +4,12 @@
 // stage, and the winner holds a cup overhead. The same kart model as the race (art/kartModel.ts),
 // the drivers' gestures from driverGestures.ts. One small renderer of its own, made after the race's
 // is gone; no shadows, no post-processing.
+//
+// 2026-12-01 (docs/KART-PERF.md §21): opened without a long frame. The paint's environment is made a
+// piece a frame, the stage built and compiled for in the background (stageWarm.ts) before its first
+// picture (until then the canvas is hidden and the page's own sky colour shows), and each kart built
+// a frame apart and compiled for before it is put on its step. The show's clock still starts when the
+// stage is made, in step with the name plates over it.
 import {
   AmbientLight,
   BoxGeometry,
@@ -24,11 +30,13 @@ import {
   WebGLRenderer,
   type BufferGeometry,
   type Material,
+  type Texture,
 } from 'three'
 import { kartPodium } from '../../styles/kartTokens.ts'
 import { loadBodies } from '../art/bodyLoad.ts'
 import { releaseSharedTextures } from '../art/sharedTextures.ts'
-import { buildKartEnvironment } from '../art/kartParts.ts'
+import { environmentLater, frameChores, readyToDraw } from '../art/stageWarm.ts'
+import { nextFrame } from '../art/warm.ts'
 import { buildKartModel, type KartModel } from '../art/kartModel.ts'
 import {
   podiumCamera,
@@ -111,61 +119,34 @@ export function createPodiumStage(
   }
   canvas.setAttribute('role', 'img')
   canvas.setAttribute('aria-label', label)
-  Object.assign(canvas.style, { display: 'block', width: '100%', height: '100%' })
+  // §21: hidden until its first picture (the page's sky colour shows meanwhile)
+  Object.assign(canvas.style, { display: 'block', width: '100%', height: '100%', visibility: 'hidden' })
   container.append(canvas)
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO))
   const scene = new Scene()
   scene.background = new Color(kartPodium.sky)
   scene.fog = new Fog(kartPodium.sky, 14, 34)
-  const environment = buildKartEnvironment(renderer)
   scene.add(new HemisphereLight(kartPodium.spot, kartPodium.floor, 0.35))
   scene.add(new AmbientLight(kartPodium.spot, 0.12))
 
   const geometries: BufferGeometry[] = []
   const materials: Material[] = []
-  const floorMaterial = new MeshStandardMaterial({
-    color: new Color(kartPodium.floor),
-    roughness: 0.35,
-    metalness: 0.4,
-    envMap: environment,
-  })
-  materials.push(floorMaterial)
-  const floorGeometry = new CylinderGeometry(9, 9, 0.1, 48)
-  geometries.push(floorGeometry)
-  const floor = new Mesh(floorGeometry, floorMaterial)
-  floor.position.y = -0.05
-  scene.add(floor)
+  let environment: Texture | null = null
+  /** The floor and the steps: put in the scene once compiled for */
+  const stand = new Group()
+  const models: { model: KartModel; place: PodiumPlace }[] = []
+  let disposed = false
+  /** Nothing drawn before the stage is compiled for */
+  let drawing = false
+  const chores = frameChores()
 
-  const sideMaterial = new MeshStandardMaterial({ color: new Color(kartPodium.stepSide), roughness: 0.5 })
-  materials.push(sideMaterial)
-  const trophyMaterial = new MeshStandardMaterial({
-    color: new Color(kartPodium.trophy),
-    roughness: 0.18,
-    metalness: 1,
-    envMap: environment,
-  })
-  materials.push(trophyMaterial)
-
-  // The steps and their warm spots
+  // The warm spots over the steps. The lights are all in the scene from the start: their number is
+  // part of every program's key, so what is compiled for before is what is drawn
   const spots = new Map<PodiumPlace, SpotLight>()
   for (const place of [1, 2, 3] as const) {
-    const height = STEP_HEIGHT[place]
-    const geometry = new BoxGeometry(2.6, height, 2.4)
-    geometries.push(geometry)
-    const top = new MeshStandardMaterial({
-      color: new Color(kartPodium.steps[place - 1]),
-      roughness: 0.3,
-      metalness: 0.65,
-      envMap: environment,
-    })
-    materials.push(top)
-    // Top and front in the place's metal, the other faces dark
-    const step = new Mesh(geometry, [sideMaterial, sideMaterial, top, sideMaterial, top, sideMaterial])
-    step.position.set(STEP_X[place], height / 2, 0)
-    scene.add(step)
     const spot = new SpotLight(kartPodium.spot, 0, 0, 0.32, 0.55, 0)
     spot.position.set(STEP_X[place], 9, 3)
-    spot.target.position.set(STEP_X[place], height, 0)
+    spot.target.position.set(STEP_X[place], STEP_HEIGHT[place], 0)
     scene.add(spot, spot.target)
     spots.set(place, spot)
   }
@@ -180,34 +161,105 @@ export function createPodiumStage(
     return { light, target, phase: index * 2.1 }
   })
 
-  // The karts, once their families are fetched
-  const models: { model: KartModel; place: PodiumPlace }[] = []
-  let disposed = false
-  void loadBodies(entries.map((entry) => entry.kart)).then(
-    () => {
-      if (disposed) return
-      for (const entry of entries) {
-        const model = buildKartModel(false, false, entry.kart, entry.driver, { environment }, {
-          ...(entry.outfit ? { outfit: entry.outfit } : {}),
-        })
-        model.group.position.set(STEP_X[entry.place], STEP_HEIGHT[entry.place], 0)
-        // Facing the camera (a kart faces -z)
-        model.group.rotation.y = Math.PI + (STEP_X[entry.place] === 0 ? 0 : -Math.sign(STEP_X[entry.place]) * 0.25)
-        if (entry.place === 1) {
-          const cup = trophyMesh(trophyMaterial, geometries)
-          cup.position.set(0, TROPHY_UP, 0.05)
-          cup.visible = false
-          model.group.add(cup)
-          cup.name = 'trophy'
-        }
-        scene.add(model.group)
-        models.push({ model, place: entry.place })
-      }
-    },
-    () => {},
-  )
+  /** The floor and the steps into `stand`, with the environment made; the cup's metal back */
+  const buildStand = (made: Texture): Material => {
+    const floorMaterial = new MeshStandardMaterial({
+      color: new Color(kartPodium.floor),
+      roughness: 0.35,
+      metalness: 0.4,
+      envMap: made,
+    })
+    materials.push(floorMaterial)
+    const floorGeometry = new CylinderGeometry(9, 9, 0.1, 48)
+    geometries.push(floorGeometry)
+    const floor = new Mesh(floorGeometry, floorMaterial)
+    floor.position.y = -0.05
+    stand.add(floor)
+
+    const sideMaterial = new MeshStandardMaterial({ color: new Color(kartPodium.stepSide), roughness: 0.5 })
+    materials.push(sideMaterial)
+    const trophyMaterial = new MeshStandardMaterial({
+      color: new Color(kartPodium.trophy),
+      roughness: 0.18,
+      metalness: 1,
+      envMap: made,
+    })
+    materials.push(trophyMaterial)
+
+    for (const place of [1, 2, 3] as const) {
+      const height = STEP_HEIGHT[place]
+      const geometry = new BoxGeometry(2.6, height, 2.4)
+      geometries.push(geometry)
+      const top = new MeshStandardMaterial({
+        color: new Color(kartPodium.steps[place - 1]),
+        roughness: 0.3,
+        metalness: 0.65,
+        envMap: made,
+      })
+      materials.push(top)
+      // Top and front in the place's metal, the other faces dark
+      const step = new Mesh(geometry, [sideMaterial, sideMaterial, top, sideMaterial, top, sideMaterial])
+      step.position.set(STEP_X[place], height / 2, 0)
+      stand.add(step)
+    }
+    return trophyMaterial
+  }
+
+  /** A winner's kart and driver on their step, facing the camera (the winner's with the cup) */
+  const buildWinner = (entry: PodiumEntry, made: Texture, trophyMaterial: Material): KartModel => {
+    const model = buildKartModel(false, false, entry.kart, entry.driver, { environment: made }, {
+      ...(entry.outfit ? { outfit: entry.outfit } : {}),
+    })
+    model.group.position.set(STEP_X[entry.place], STEP_HEIGHT[entry.place], 0)
+    // Facing the camera (a kart faces -z)
+    model.group.rotation.y = Math.PI + (STEP_X[entry.place] === 0 ? 0 : -Math.sign(STEP_X[entry.place]) * 0.25)
+    if (entry.place === 1) {
+      const cup = trophyMesh(trophyMaterial, geometries)
+      cup.position.set(0, TROPHY_UP, 0.05)
+      cup.visible = false
+      model.group.add(cup)
+      cup.name = 'trophy'
+    }
+    return model
+  }
 
   const camera = new PerspectiveCamera(34, 1, 0.1, 80)
+
+  // §21: the environment a piece a frame, then the stage (compiled for, then shown), then the karts
+  // (their families fetched meanwhile), a frame apart, each compiled for before it is put up
+  const bodies = loadBodies(entries.map((entry) => entry.kart))
+  void (async () => {
+    const made = await environmentLater(renderer, () => disposed)
+    if (!made) return
+    if (disposed) {
+      made.dispose()
+      return
+    }
+    environment = made
+    const trophyMaterial = buildStand(made)
+    await readyToDraw(renderer, scene, camera, stand, chores.inFrame)
+    if (disposed) return
+    scene.add(stand)
+    drawing = true
+    try {
+      await bodies
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      await nextFrame()
+      if (disposed) return
+      const model = buildWinner(entry, made, trophyMaterial)
+      await readyToDraw(renderer, scene, camera, model.group, chores.inFrame)
+      if (disposed) {
+        model.dispose()
+        return
+      }
+      scene.add(model.group)
+      models.push({ model, place: entry.place })
+    }
+  })()
+
   const resize = () => {
     const width = canvas.clientWidth
     const height = canvas.clientHeight
@@ -251,7 +303,10 @@ export function createPodiumStage(
       const cup = model.group.getObjectByName('trophy')
       if (cup) cup.visible = gesture === 'trophy'
     }
+    chores.run()
+    if (!drawing) return
     renderer.render(scene, camera)
+    if (canvas.style.visibility) canvas.style.visibility = ''
   }
   frame = requestAnimationFrame(draw)
 
@@ -303,7 +358,7 @@ export function createPodiumStage(
       }
       for (const geometry of geometries) geometry.dispose()
       for (const material of materials) material.dispose()
-      environment.dispose()
+      environment?.dispose()
       renderer.dispose()
       renderer.forceContextLoss()
       canvas.remove()

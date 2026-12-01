@@ -767,3 +767,63 @@ node scripts/kart-fps.mjs --base http://localhost:9100 --scene jank --laps 3 --s
 
 1. 第一幀之前的 0.4–0.6 s 長任務：用 `--moments` 的 load profile 切開，看是 chunk 解析、`SpikePage` 首次 render 還是建自己的車，能切段的再切。
 2. 大廳等待室、頒獎台、車庫預覽的小場景（`lobbyStage`、`podiumStage`、`previewStage`）仍同步做環境貼圖與第一次畫；不在比賽路上，排在後面。
+
+## 21. 第一幀之前的長幀、小場景（車庫預覽、等待室、頒獎台）也先編好再畫（2026-12-01，ROADMAP Q2 最後補充，`feat/smooth-q2-small-scenes`）
+
+§20.3 的兩點。物理沒動（`tests/kart` 全過）、外觀沒動（預熱畫的都在 1 個像素裡；環境貼圖同場景同參數）。
+
+### 21.1 量法（加的）
+
+- `kart-fps.mjs --scene entry --moments`：從進頁（或按開始）到第一幀後 3 秒錄 CPU profile，切出最長的幾段「沒有 idle 的連續忙碌」，各列函式（self／inclusive）。
+- `--scene small --small garage|podium|lobby`：小場景打開時的最長幀與 > 50 ms 幀數（頁面自己的 rAF 間隔）。`garage`：`/kart` 自由跑跑起來 3 秒後按「車庫」（窄畫面先開選單）；`podium`：1 圈單機賽跑完到頒獎台出現後 4 秒；`lobby`：房間頁輸入暱稱進等待室，再加 7 台電腦車。`--screens upright` 是直拿手機 390×844@3。
+
+### 21.2 第一幀之前 0.4–0.6 s 的長幀，拆開來是什麼
+
+`--moments`（CPU 4×，844×390@3，河濱低畫質，計時賽）：
+
+| 長幀 | 內容 | 處理 |
+| --- | --- | --- |
+| **約 500 ms** | 車漆天空 PMREM 的 `fromScene`：GGX 濾鏡第一次畫時 `WebGLUniforms` 等了 420–450 ms。§20 的「先在背景編」其實沒編到：模糊與 GGX 是用空的 `BufferGeometry` 編的，program 的鍵算進了 mesh 的屬性，`fromScene` 用自己的 LOD 平面時又編了一套（`renderer.info.programs` 從 5 個變 7 個） | 改用 PMREMGenerator 自己的 `_lodMeshes` 編；編好後每個材質先畫 1 個像素（ANGLE 的 Direct3D 在第一次畫時才為 render target 格式與頂點屬性做 GPU 自己的 shader），用 WebGL 2 fence 等 GPU 追上再 `fromScene`（`kartParts.ts` 的 `rehearse`、`gpuCaughtUp`） |
+| 200–230 ms | 頁面載入：賽道 chunk 在 import 時就建好所有賽道的 spec（`zhuwei`／`oldstreet` chunk 的模組本體 130–140 ms，`gatesClearOf`、`roadDepth`）＋ `SpikePage`／`KartLoading` 第一次 render（其中 i18n `format` 約 50 ms） | **沒動**：要把 `shared/kart/tracks` 改成用到才建，牽動伺服器與編輯器，另開一批 |
+| 約 200 ms | 高度場（`hillGroundSteps`）一段 1 500 個頂點，CPU 4× 一段 200 ms | 每段 300 個頂點（結果逐位元相同，只是多停幾次） |
+| 約 120 ms | 賽道貼圖一次畫 8 張（柏油與草的顆粒是幾千個點） | `trackTextureSteps`：一張一段，同樣的種子與順序 |
+| 150–180 ms | 預熱的最後幾段與第一次整幀 | 照舊（§18、§20） |
+
+另外 `compileRoots` 編完後先對 GPU 上每個 program 取一次 uniforms（`takeUniforms`）：three 第一次用一個 program 時的查詢會等 GPU 程序把之前的指令做完，一個接一個畫時每個都在等前一個的 Direct3D 編譯；先一起取完，畫的時候就不用等。
+
+### 21.3 小場景
+
+三個小場景各有自己的 renderer，以前打開時同步做環境貼圖（PMREM，同 21.2 第一列）、同步建車、第一次畫時同步編 shader。改成（`art/stageWarm.ts`）：
+
+- 環境貼圖用 `kartEnvironmentSteps`＋`runSteps` 一段一幀（`environmentLater`）；地板、台階等用到它的材質等它好了才建。
+- 每台車、每個台子先 `readyToDraw`：`compileAsync`（場景自己的燈）→ 在小場景自己的下一幀畫面之前畫 1 個像素（`drawRoots`，藏起來的也畫，幾何與貼圖上傳；在 rAF 外畫的話透明 canvas 會只剩那 1 個像素）→ fence 等 GPU → 才放進畫面。
+- 等的時候顯示的東西：**車庫**是透明 canvas，看到面板本來的光暈；換車時舊的那台留著直到新的好了。**等待室**每張卡片的平面圖（`KartArt`）一直在，canvas 第一次畫上去（`data-drawn`）才藏起來（直拿手機的大圖也一樣）；車一幀最多建一台。**頒獎台** canvas 在第一次畫之前 `visibility: hidden`，看到頁面本來的天空色；三台車一幀建一台、各自編好才上台。頒獎的時間軸照舊從建台子算起，與名牌同步。
+
+### 21.4 前後數字（CPU 4×，低畫質）
+
+同一台機器、一次一個 `vite preview`（正式 build），前（`origin/main` 加上 21.1 的量法）、後、後、前輪流，各 2 次；可用記憶體 2.9–4.4 GB（第一輪「前」時另有一支單元測試在跑）。格子是兩次的值。
+
+| 情境 | 畫面 | 最長幀 前 → 後 (ms) |
+| --- | --- | --- |
+| 計時賽進入（第一幀之前） | 844×390@3 低 | 483／400 → **417／283** |
+| 計時賽進入（第一幀之前） | 844×390@3 中 | 517／383 → **383／267** |
+| 車庫打開 | 844×390@3 | 817／800 → **167／217** |
+| 車庫打開 | 390×844@3 | 500／467 → **183／183** |
+| 等待室打開 | 844×390@3 | 1 317／583 → **267／217** |
+| 等待室打開 | 390×844@3 | 883／250 → **383／233** |
+| 等待室加 7 台電腦車 | 844×390@3 | 250／183 → **150／100** |
+| 等待室加 7 台電腦車 | 390×844@3 | 217／83 → **183／117** |
+| 頒獎台出現 | 844×390@3 | 1 383／950 → **150／133** |
+| 頒獎台出現 | 390×844@3 | 350／450 → **83／167** |
+
+讀法：
+
+- **確定的**：車庫與頒獎台打開時的單一長幀（0.35–1.4 s，就是同步做環境貼圖＋同步編 shader）不見了，剩 83–217 ms；等待室打開最長 0.6–1.3 s → 0.22–0.38 s。
+- 計時賽進入第一幀之前的最長幀 0.4–0.5 s → 0.27–0.42 s：PMREM 那一段（約 500 ms）沒了；剩下的最長幀是頁面載入（賽道 chunk 的模組本體＋第一次 render），兩次差很多是機器的雜訊。
+- 剩下比較大的是**建一台車**（`buildKartModel`，CPU 4× 第一台 110–230 ms，車庫、等待室、頒獎台都是），純 CPU，要把建車切段才會再少。
+- 後的「第一幀出現時間」也沒有變晚（3.0–4.9 s vs 前 3.5–6.1 s）。
+
+### 21.5 還剩什麼
+
+1. 賽道定義在 import 時就全部建好（`shared/kart/tracks` 的 chunk，CPU 4× 130–200 ms）：改成用到才建。
+2. `buildKartModel` 切段（小場景與比賽預熱都用得到）。

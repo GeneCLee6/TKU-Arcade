@@ -16,7 +16,9 @@ import {
   WebGLRenderTarget,
   type Material,
 } from 'three'
-import { compileRoots, drawRoots, lightPaths, SLICE_MESHES, slicesOf } from '../../src/kart/art/warm.ts'
+import { compileRoots, drawRoots, lightPaths, SLICE_MESHES, slicesOf, takeUniforms } from '../../src/kart/art/warm.ts'
+import { frameChores, readyToDraw } from '../../src/kart/art/stageWarm.ts'
+import { gpuCaughtUp } from '../../src/kart/art/kartParts.ts'
 
 const geometry = new BoxGeometry()
 const material = new MeshBasicMaterial()
@@ -173,5 +175,59 @@ describe('warming the scene (KART-PERF §18)', () => {
     expect(compiled).toEqual([kart, fx])
     expect(during).toBe(target)
     expect(state().target).toBe(null)
+  })
+
+  // 2026-12-01 (KART-PERF §21): every program's first look at its uniforms before any draw
+  it('takes every program uniforms once compiled', async () => {
+    const { scene, kart } = build()
+    const { renderer } = fakeRenderer()
+    let looks = 0
+    const program = { getUniforms: () => looks++ }
+    const withInfo = { ...renderer, info: { programs: [program, program] } }
+    await compileRoots(withInfo, scene, new PerspectiveCamera(), [kart], null)
+    expect(looks).toBe(2)
+    takeUniforms({})
+  })
+})
+
+describe('a small stage made ready (KART-PERF §21)', () => {
+  it('compiles for a kart, draws it once in the stage frame, and leaves it out of the scene', async () => {
+    const { scene, sun } = build()
+    const kart = new Group()
+    const flame = mesh()
+    flame.visible = false
+    kart.add(mesh(), flame)
+    const { renderer, seen, compiled } = fakeRenderer()
+    const chores = frameChores()
+    let done = false
+    const ready = readyToDraw(
+      { ...renderer, getContext: () => ({}) } as unknown as Parameters<typeof readyToDraw>[0],
+      scene,
+      new PerspectiveCamera(),
+      kart,
+      chores.inFrame,
+    ).then(() => {
+      done = true
+    })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(compiled).toEqual([kart])
+    // Not drawn before the stage's frame comes
+    expect(seen).toHaveLength(0)
+    chores.run()
+    expect(seen).toHaveLength(1)
+    expect(seen[0]!.visible).toContain(flame)
+    expect(seen[0]!.visible).toContain(sun)
+    expect(seen[0]!.scissor).toBe(true)
+    await ready
+    expect(done).toBe(true)
+    expect(kart.parent).toBe(null)
+    expect(flame.visible).toBe(false)
+    chores.run()
+    expect(seen).toHaveLength(1)
+  })
+
+  it('does not wait for a GPU it cannot ask (no fence, a lost context)', async () => {
+    await gpuCaughtUp({ getContext: () => ({ isContextLost: () => false }) } as never, 1000)
+    await gpuCaughtUp({ getContext: () => ({ fenceSync: () => null, isContextLost: () => true }) } as never, 1000)
   })
 })
