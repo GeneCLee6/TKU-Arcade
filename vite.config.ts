@@ -1,8 +1,8 @@
-/// <reference types="vitest/config" />
 import { cloudflare } from '@cloudflare/vite-plugin'
 import react from '@vitejs/plugin-react'
 import { createHash } from 'node:crypto'
 import { defineConfig, type Plugin } from 'vite'
+import { configDefaults } from 'vitest/config'
 import { serviceWorker } from './scripts/pwa/serviceWorker.ts'
 import { headersFile } from './shared/security-headers.ts'
 
@@ -62,6 +62,20 @@ const securityHeaders = (): Plugin => ({
   },
 })
 
+/** Test files that play whole races or whole games (see `test.projects` below) */
+const SIMULATIONS = [
+  'tests/kart/{technical,technicalBots,skillTracks,groupShotSight,groupShotSightReversed,reverseBots,reverseGuides,board,boardWalls}.test.ts',
+  'tests/kart/{trackContent,bots,flagship,challenge.medals,itemsMore,levels,moreTracks,oldstreet}.test.ts',
+  'tests/kart/{branches,branchGolden,botBends,skidMarks,obstacles,team}.test.ts',
+  'tests/games/{promotion,silent-table,holdem,spectrum,table-bots,table-bots-3,traders,wasabi}.test.ts',
+  'tests/games/{kite,misery,bluff,clue-clash,secret-scroll,tiles,word-bridge}.test.ts',
+  'tests/games/promotion/{full,fullChoices,fullScreen}.test.ts',
+  'tests/shared/poker-hand.test.ts',
+  'tests/worker/room-table-bots.test.ts',
+  // Starts a node for each case
+  'tests/scripts/check-i18n.test.ts',
+]
+
 // The Cloudflare plugin runs the Worker (API, Durable Objects) inside `vite dev` and builds it
 // next to the client; it is left out of Vitest, which tests the Worker's logic directly.
 export default defineConfig({
@@ -105,6 +119,33 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./tests/setup.ts'],
-    include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx'],
+    // 2026-12-01: styled-components writes its rules through the CSSOM (`insertRule`), as in a
+    // browser's production build, not as text: jsdom parses a <style> element's whole text again for
+    // every rule appended to it, and the first render of a page (the home page: 2.2 s of its 2.3 s)
+    // went on that. Under a full run's load the first test of a file ran out of its 5 s
+    env: { SC_DISABLE_SPEEDY: 'false' },
+    // 2026-12-01: half the machine's threads, not all but one. On a 20-thread, 16 GB machine 19 jsdom
+    // workers beside a dev server and a browser test or two thrashed: a full run took longer with 19
+    // (455-830 s, 9-10 tests out of time) than with 8 (425 s, none). CI's runners keep Vitest's own
+    // choice
+    maxWorkers: process.env.CI ? undefined : '50%',
+    // 2026-12-01: two groups, one after the other. The simulations (whole races and whole games
+    // played by computer players, minutes of CPU each) used to start first and take every core, and
+    // the screens' tests beside them, quick on their own, ran out of their 5 s: lobby, spike, the
+    // home page, now this one, now that. The quick ones run first, on the whole machine, then the
+    // simulations, whose long tests say how long they may take. A file that plays races or whole
+    // games goes in SIMULATIONS
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'unit',
+          include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx'],
+          exclude: [...configDefaults.exclude, ...SIMULATIONS],
+          sequence: { groupOrder: 0 },
+        },
+      },
+      { extends: true, test: { name: 'sims', include: SIMULATIONS, sequence: { groupOrder: 1 } } },
+    ],
   },
 })

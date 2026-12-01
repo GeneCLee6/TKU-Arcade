@@ -206,7 +206,9 @@ describe('the settlement (C7, fixed in C8)', () => {
     rerender(at(fresh))
     rerender(at(match.state))
     expect(screen.getByRole('region', { name: 'Settlement' })).toBeInTheDocument()
-  })
+    // A whole game, then every step of its settlement: 6 s alone, 38 s once beside a full run and a
+    // browser test (2026-12-01)
+  }, 90_000)
 })
 
 describe('career routes at the end (2026-11-13)', () => {
@@ -249,5 +251,6 @@ describe('career routes at the end (2026-11-13)', () => {
     expect(first[0]).toHaveTextContent('Round 1')
     // Every roll since scored: no turn says nothing came of it
     expect(routes).not.toHaveTextContent('No combination')
-  })
+    // (A whole game and its settlement, as above)
+  }, 90_000)
 })

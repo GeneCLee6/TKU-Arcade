@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { joinRoom, newPerson } from './helpers.ts'
+import { pacedClock } from './kartClock.ts'
 
 // e10-t07, e10-t08: the track editor. A simple track laid from the piece library and closed with
 // "Close the loop", its link shared and opened for a time trial the autopilot drives to the end
@@ -7,6 +8,9 @@ import { joinRoom, newPerson } from './helpers.ts'
 // two people race a lap on it, the room judging the laps. Headless Chromium draws with a software
 // renderer (the flag lets it): slow, but the physics keeps time.
 test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader'] } })
+
+// 2026-12-01: the race keeps up with the wall clock however slowly the page draws (kartClock.ts)
+test.beforeEach(({ context }) => pacedClock(context))
 test.setTimeout(300_000)
 
 // 2026-11-30: the first visit opens the templates and the tour; these tests start from the starter
@@ -74,7 +78,9 @@ test('a race room on a track from the editor: pasted by the host, raced by two',
 }) => {
   const viewport = { width: 1024, height: 700 }
   const ann = await newPerson(browser, { viewport })
+  await pacedClock(ann)
   const bob = await newPerson(browser, { viewport })
+  await pacedClock(bob)
   for (const page of [ann, bob]) {
     await page.addInitScript(() => localStorage.setItem('tku-arcade.kart.quality', 'low'))
   }

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { joinRoom, newPerson } from './helpers.ts'
+import { pacedClock } from './kartClock.ts'
 
 // 2026-11-18: a team race (shared/kart/team.ts). Two people, one on each side, and a computer kart
 // the host adds; the sides are picked in the waiting room, the race shows the team gauge and the
@@ -16,7 +17,9 @@ const others = (page: Page): Promise<number> =>
 test('two people on opposite sides and a computer kart race a team race', async ({ browser }) => {
   const viewport = { width: 480, height: 320 }
   const ann = await newPerson(browser, { viewport })
+  await pacedClock(ann)
   const bob = await newPerson(browser, { viewport })
+  await pacedClock(bob)
   for (const page of [ann, bob]) {
     await page.addInitScript(() => localStorage.setItem('tku-arcade.kart.quality', 'low'))
   }
@@ -42,7 +45,11 @@ test('two people on opposite sides and a computer kart race a team race', async 
   await expect(bobTeams.getByRole('button', { name: 'Put Ann on Sunset' })).toHaveCount(0)
   // The host adds a computer kart, which fills the smaller side, and then moves it to blue
   await ann.getByRole('button', { name: 'Close' }).click()
-  await ann.getByTestId('kart-lobby-add-bot').click()
+  // (2026-12-01: through the Room panel, as kart-race.spec.ts: at 480 x 320 the open place's own
+  // button is under the row of places, docs/NEXT.md)
+  await ann.getByTestId('kart-lobby-settings').click()
+  await ann.getByTestId('kart-room-bots-add').click()
+  await ann.getByRole('button', { name: 'Close' }).click()
   await expect(ann.getByTestId('bot-member')).toHaveText(/\(CPU\)$/)
   await ann.getByTestId('kart-lobby-teams').click()
   await expect(annTeams.locator('li')).toHaveCount(3)

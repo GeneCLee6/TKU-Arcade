@@ -232,7 +232,8 @@ describe('the old street (N2 item track)', () => {
     expect(trial.phase).toBe('finished')
     expect(wrongWarnings).toBe(0)
     expect(seconds(trial.steps)).toBeLessThan(420)
-  })
+    // Three whole laps, step by step: seconds of CPU, more beside the rest of the simulations
+  }, 60_000)
 })
 
 describe('the old street scenery', () => {

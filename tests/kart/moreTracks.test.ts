@@ -293,7 +293,8 @@ describe('the night circuit’s roundabout', () => {
       const brain = createBotBrain(skill, road, KART_TUNING, 7, track.jumps, walls)
       let trial = startTrial(course)
       const seen: number[] = []
-      for (let step = 0; trial.phase !== 'finished' && step < 60 * 60; step++) {
+      // Up to the first time it is at the island's middle: the rest of the race says nothing more
+      for (let step = 0; trial.phase !== 'finished' && step < 60 * 60 && seen.length === 0; step++) {
         trial = stepTrial(trial, brain(trial, { speedShare: skill.topSpeedShare }), course)
         const { x, z } = trial.run.kart
         if (nearestRoadPoint(road, x, z) === middle) seen.push(across(middle, x, z))

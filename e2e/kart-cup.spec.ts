@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { pacedClock } from './kartClock.ts'
 
 // The Grand Prix (owner 2026-11-17; docs/ARCHITECTURE.md §4.24): /kart's menu (through the race
 // against the computer's panel) starts the tests' own
@@ -8,6 +9,9 @@ import { expect, test } from '@playwright/test'
 // Headless Chromium draws with a software renderer (the flag lets it): slow, but the physics keeps
 // time.
 test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader'] } })
+
+// 2026-12-01: the race keeps up with the wall clock however slowly the page draws (kartClock.ts)
+test.beforeEach(({ context }) => pacedClock(context))
 test.setTimeout(240_000)
 
 test('a one-race cup from the menu to the podium, kept across reloads', async ({ page }) => {
