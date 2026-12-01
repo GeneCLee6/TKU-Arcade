@@ -431,7 +431,7 @@ function buildRidge(
   const moundMaterial = standard(localScene.ventMound)
   const puff = keep(new IcosahedronGeometry(1, 1))
   const puffs: { x: number; y: number; z: number; size: number; phase: number }[] = []
-  // 2026-12-01 (docs/KART-PERF.md §20): every puff of every vent one draw (puffs.ts)
+  // 2026-12-01 (docs/KART-PERF.md §21): every puff of every vent one draw (puffs.ts)
   const steam = createPuffs(puff, localScene.steam, plan.vents.length * 3)
   keep(steam.mesh.geometry)
   own(steam.mesh.material as MeshBasicMaterial)

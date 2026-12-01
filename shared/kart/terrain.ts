@@ -836,7 +836,7 @@ export function pitchOf(
 
 /**
  * pitchOf with the ground under the kart already found (`groundAt(terrain, x, z, y)`): the drawing
- * finds it once for the pitch and the roll (2026-12-01, docs/KART-PERF.md §20)
+ * finds it once for the pitch and the roll (2026-12-01, docs/KART-PERF.md §21)
  */
 export function pitchOn(
   terrain: Terrain,

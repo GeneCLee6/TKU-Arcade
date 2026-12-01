@@ -38,7 +38,7 @@ import { releaseSharedTextures } from './art/sharedTextures.ts'
 import { createKartPools } from './art/kartPools.ts'
 import { nextResolution, SHED_SECONDS, startResolution } from './resolution.ts'
 import { createKartEffects, type KartEffects } from './art/effects.ts'
-import { buildKartEnvironment } from './art/kartParts.ts'
+import { kartEnvironmentSteps } from './art/kartParts.ts'
 import { createPost, type PostFrame } from './post.ts'
 import { createSpeedLines } from './art/speedLines.ts'
 import {
@@ -388,10 +388,11 @@ export function* kartSceneSteps(
   }
 
   // What every kart's paint reflects (2026-11-18): the track's own sky, with bright panels in it
-  // (not where the processor draws: making the map alone takes it seconds, and the paint is plain)
+  // (not where the processor draws: making the map alone takes it seconds, and the paint is plain).
+  // 2026-12-01 (docs/KART-PERF.md §20): its shaders compiled in the background first, waited for
   const environment = software
     ? null
-    : buildKartEnvironment(renderer, theme.skyTop, theme.skyHorizon)
+    : yield* kartEnvironmentSteps(renderer, theme.skyTop, theme.skyHorizon)
   yield
   // 2026-11-22 (#99): the bodies' fine detail by the quality (art/bodyDetail.ts): none on low
   // 2026-11-23 (§4.86): and the drivers' (art/driverModel.ts): plain and still on low
@@ -402,7 +403,7 @@ export function* kartSceneSteps(
     driver: DRIVER_DETAIL[quality],
   }
   // The hover kart and its driver (e8-t07, 2026-11-14), with its sparks, trails and boost flames
-  // 2026-12-01 (docs/KART-PERF.md §20): every kart's pools of light on the road, one draw
+  // 2026-12-01 (docs/KART-PERF.md §21): every kart's pools of light on the road, one draw
   const pools = createKartPools(scene)
   const kart = buildKartModel(shadows, false, body, driver, finish, { shadowProxy: true, outfit, pools })
   const car = kart.group
@@ -458,7 +459,7 @@ export function* kartSceneSteps(
   const roadHeight = terrain ? (x: number, z: number) => groundAt(terrain, x, z).y : undefined
   // Each kart's height as last drawn (2026-11-22): at a crossing, it stays on its own road
   const keptHeight = createHeightKeeper(terrain)
-  // 2026-12-01 (docs/KART-PERF.md §20): worked out again only when the kart has moved (standing on
+  // 2026-12-01 (docs/KART-PERF.md §21): worked out again only when the kart has moved (standing on
   // the grid, after the finish, a frame drawn twice the same), the ground under it found once for
   // the pitch and the roll. Only the drawing: the physics finds its own
   const lifts = new Map<number | string, { x: number; z: number; heading: number; speed: number; y?: number; airborne?: boolean; lift: Lift }>()

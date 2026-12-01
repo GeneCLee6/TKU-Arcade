@@ -171,7 +171,7 @@ export function createItemArt(
   /** The shots drawn, by their number: made when one first appears, taken away when it is gone */
   const shotGroups = new Map<number, Group>()
 
-  // 2026-12-01 (docs/KART-PERF.md §20): every box's shell one draw and every core another, where
+  // 2026-12-01 (docs/KART-PERF.md §21): every box's shell one draw and every core another, where
   // each box was two. The shells are see-through and write depth: drawn, as three.js drew them one
   // by one, from the farthest to the nearest (sorted here every frame)
   let shells = new InstancedMesh(shell, shellMaterial, 0)

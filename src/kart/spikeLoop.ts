@@ -118,7 +118,7 @@ import {
   type RenderStats,
 } from './Scene.ts'
 import { nextFrame } from './art/warm.ts'
-import { drain, runSteps } from './art/steps.ts'
+import { BUILD_SLICE_MS, drain, runSteps } from './art/steps.ts'
 import type { KartLook } from './art/kartModel.ts'
 import type { HitBurst, ItemCue } from './hitFx.ts'
 import type { ShotItem } from '../../shared/kart/shots.ts'
@@ -465,8 +465,9 @@ export interface SpikeOptions {
    * 2026-11-30 (docs/KART-PERF.md §18, ROADMAP Q2): given, the race waits (no frame drawn, no time
    * passing) while the scene is made ready (KartScene.prewarm: the other karts, the item race's
    * things, every shader), hearing how far along it is, 1 when done; the page keeps its loading
-   * screen up until then (and a room hears "loaded" only after). Left out, the warming goes on
-   * beside the race
+   * screen up until then (and a room hears "loaded" only after). 2026-12-01 (docs/KART-PERF.md
+   * §20): left out, the race waits all the same (its first frame would compile every shader on
+   * screen), only nobody hears how far along it is
    */
   readonly onWarm?: (share: number) => void
   /** Called once, with a way to start the race over from the grid */
@@ -633,8 +634,6 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
   }
 }
 
-/** ms of the scene's building a frame (startSpikeLoop): the loading screen keeps drawing between */
-const BUILD_SLICE_MS = 40
 
 function runSpikeLoop(
   options: SpikeOptions,
@@ -812,9 +811,11 @@ function runSpikeLoop(
   // in a room (held on the grid until this kart is "loaded"), a few frames drawn still behind the
   // loading screen, so that the race screen's first render (the clock, the intro's card: tens of
   // components the first trial brings) is not the opening's first frame
-  let warming = options.onWarm !== undefined
-  let shown = !warming
-  let behind = warming && options.net ? WARM_FRAMES : 0
+  // 2026-12-01 (§20): in every mode, the time trial behind /kart's menu, the school, the challenges
+  // and the editor's test run as well: their first frame used to compile every shader on screen
+  let warming = true
+  let shown = false
+  let behind = options.onWarm !== undefined && options.net ? WARM_FRAMES : 0
   const reveal = () => {
     if (shown || stopped) return
     shown = true
@@ -829,6 +830,12 @@ function runSpikeLoop(
     if (warming) return
     const workFrom = performance.now()
     if (shown) jank?.begin()
+    // §20: the first frame on screen, and what the GPU held before drawing it
+    if (shown && jank && jank.log.shown === null) {
+      jank.log.shown = now - jank.log.started
+      const held = scene.stats()
+      jank.log.atShown = { programs: held.programs, geometries: held.geometries, textures: held.textures }
+    }
     if (firstFrameAt === null) {
       firstFrameAt = now
       // (2026-11-23, QA sweep: a first frame in the very frame the loop started is stamped with that

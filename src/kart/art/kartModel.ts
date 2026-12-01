@@ -264,7 +264,7 @@ export interface KartDetail {
   /** 2026-11-23 (docs/KART-WORLD.md §3.2): what the driver wears; the race suit when left out */
   readonly outfit?: OutfitId
   /**
-   * 2026-12-01 (docs/KART-PERF.md §20): the race scene's pools of light, every kart's drawn as one
+   * 2026-12-01 (docs/KART-PERF.md §21): the race scene's pools of light, every kart's drawn as one
    * (kartPools.ts); left out, the kart lays its own two
    */
   readonly pools?: KartPools
@@ -861,7 +861,7 @@ export function buildKartModel(
   })
   const farLooks: Group[] = []
   if (extra.far && !ghost) {
-    // 2026-12-01 (docs/KART-PERF.md §20): far off, the lamps (mouths, core, lines, tail and head
+    // 2026-12-01 (docs/KART-PERF.md §21): far off, the lamps (mouths, core, lines, tail and head
     // lamps) drawn as one, each still its own material's colour as it changes; and a part with a
     // paint of its own merged into the shared paint, as it looks (no bump, as it had none)
     const lamps = [core, mouth, tailLamp, strip, paint.headLamp] as MeshBasicMaterial[]
@@ -925,7 +925,7 @@ export function buildKartModel(
   // The glow on the road beneath, and the pool of the head lamps ahead: not on a ghost
   let under: Mesh | null = null
   let underMaterial: MeshBasicMaterial | null = null
-  // 2026-12-01 (docs/KART-PERF.md §20): in a race, the same two pools laid in the scene's one batch
+  // 2026-12-01 (docs/KART-PERF.md §21): in a race, the same two pools laid in the scene's one batch
   let underPool: KartPool | null = null
   let beamPool: KartPool | null = null
   if (glowMap && extra.pools) {

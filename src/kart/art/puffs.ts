@@ -1,4 +1,4 @@
-// 2026-12-01 (docs/KART-PERF.md §20, ROADMAP Q3 fourth round): puffs of steam that rise and thin
+// 2026-12-01 (docs/KART-PERF.md §21, ROADMAP Q3 fourth round): puffs of steam that rise and thin
 // out (Tatun's vents, the works' stacks), all of a set drawn as one instanced mesh where each was a
 // mesh with a material of its own: one draw where they were up to fifteen. Each puff carries its
 // own opacity (1 times it: the number its material had). Puffs of one colour blended over each

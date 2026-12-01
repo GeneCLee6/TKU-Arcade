@@ -212,7 +212,7 @@ export function buildWorks(
   chimneyTops.slice(-3).forEach((from, at) => {
     for (let index = 0; index < 4; index++) puffs.push({ from, phase: index / 4 + at * 0.13 })
   })
-  // 2026-12-01 (docs/KART-PERF.md §20): every puff one draw (puffs.ts)
+  // 2026-12-01 (docs/KART-PERF.md §21): every puff one draw (puffs.ts)
   const steam = createPuffs(puffGeometry, worksScene.steam, puffs.length)
   keep(steam.mesh.geometry)
   own(steam.mesh.material as MeshBasicMaterial)

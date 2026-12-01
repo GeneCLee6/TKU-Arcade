@@ -1,4 +1,4 @@
-// 2026-12-01 (docs/KART-PERF.md §20, ROADMAP Q3 fourth round): every kart's soft pools of light on
+// 2026-12-01 (docs/KART-PERF.md §21, ROADMAP Q3 fourth round): every kart's soft pools of light on
 // the road (the glow beneath it and its head lamps' pool ahead) drawn as one instanced mesh, one
 // draw for the whole field where they were two a kart. The same flat additive quads as before, the
 // same texture, the same material but for the colour and the opacity, which each pool carries with

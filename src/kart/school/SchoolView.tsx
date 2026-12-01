@@ -34,7 +34,7 @@ import { loadQuality } from '../quality.ts'
 import { RaceCenter, RaceClock, type RaceClockHandle } from '../RaceOverlay.tsx'
 import { supportsWebGL2 } from '../webgl.ts'
 import type { SpikeHud, SpikeTrial } from '../spikeLoop.ts'
-import { RACE_ENGINE } from '../load/kartLoad.ts'
+import { RACE_ENGINE, withWarm } from '../load/kartLoad.ts'
 import { KartLoading } from '../load/KartLoading.tsx'
 import { useKartLoad } from '../load/useKartLoad.ts'
 import { TouchControls } from '../touch/TouchControls.tsx'
@@ -303,9 +303,13 @@ function LessonScreen({
     `${track.id}|${setup.body}`,
   )
   const engine = load.engine
+  // 2026-12-01 (docs/KART-PERF.md §20): the scene made ready (every shader compiled) before its
+  // first frame, the loading screen up and its bar moving meanwhile
+  const [warm, setWarm] = useState(0)
 
   useEffect(() => {
     if (!stage.current || failure || !engine) return
+    setWarm(0)
     let pilot: ((trial: Trial) => KartInput) | null = null
     const newPilot = () =>
       autopiloted ? createDriver(DRIVERS.master, track, setup.controls.tuning, 7) : null
@@ -333,6 +337,7 @@ function LessonScreen({
         body: setup.body,
         driver: setup.driver,
         ghostPick: 'off',
+        onWarm: setWarm,
         onTrial: setTrial,
         onClock: (total, lap) => clock.current?.set(total, lap),
         onReady: (handle) => {
@@ -422,11 +427,11 @@ function LessonScreen({
     >
       <Stage ref={stage} role="img" aria-label={t('kart.spike.canvas')} />
       <PauseLayer t={t} canPause button={false} enabled={!shown.done} onRestart={restart} onKartMenu={onExit} />
-      {!engine && (
+      {(!engine || (warm < 1 && !failure)) && (
         <KartLoading
           t={t}
           track={name}
-          progress={load.progress}
+          progress={withWarm(load.progress, !!engine, warm)}
           failed={load.failed}
           onRetry={load.retry}
           bindings={setup.controls.bindings}

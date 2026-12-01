@@ -45,7 +45,7 @@ import type { Callout } from '../callouts.ts'
 import { loadBindings } from '../devices.ts'
 import { BoostVeil, CalloutText, Hud } from '../Hud.tsx'
 import { KART_COMPACT } from '../layout.ts'
-import { RACE_ENGINE } from '../load/kartLoad.ts'
+import { RACE_ENGINE, withWarm } from '../load/kartLoad.ts'
 import { KartLoading } from '../load/KartLoading.tsx'
 import { useKartLoad } from '../load/useKartLoad.ts'
 import { loadQuality } from '../quality.ts'
@@ -499,9 +499,13 @@ function MissionRun({ mission, onResult, onAgain, onNext, onList }: RunProps) {
     `${track.id}|${setup.body}`,
   )
   const engine = load.engine
+  // 2026-12-01 (docs/KART-PERF.md §20): the scene made ready (every shader compiled) before its
+  // first frame, the loading screen up and its bar moving meanwhile
+  const [warm, setWarm] = useState(0)
 
   useEffect(() => {
     if (!stage.current || failure || !engine) return
+    setWarm(0)
     const findFork = forkFinder(track)
     const findPlatform = platformFinder(track)
     const pilot: ((trial: Trial) => KartInput) | null = autopiloted
@@ -524,6 +528,7 @@ function MissionRun({ mission, onResult, onAgain, onNext, onList }: RunProps) {
         laps: mission.laps,
         // A mission's own laps, vehicle or handicap make no record of the track
         keepRecords: false,
+        onWarm: setWarm,
         onTrial: setTrial,
         onClock: (total, lap) => clock.current?.set(total, lap),
         touch: touchSource,
@@ -578,11 +583,11 @@ function MissionRun({ mission, onResult, onAgain, onNext, onList }: RunProps) {
       <Stage ref={stage} role="img" aria-label={t('kart.spike.canvas')} />
       <PauseLayer t={t} canPause button={false} enabled={!shown.done && !shown.failed} onRestart={onAgain} onKartMenu={onList} />
       {mission.fog && <FogCover aria-hidden="true" data-testid="kart-challenge-fog" />}
-      {!engine && (
+      {(!engine || (warm < 1 && !failure)) && (
         <KartLoading
           t={t}
           track={name}
-          progress={load.progress}
+          progress={withWarm(load.progress, !!engine, warm)}
           failed={load.failed}
           onRetry={load.retry}
           bindings={setup.controls.bindings}
@@ -941,6 +946,8 @@ function MedalScreen({
   )
   const engine = load.engine
   const name = trackName(t, trackId)
+  // §20: as the missions'
+  const [warm, setWarm] = useState(0)
 
   // The target's ghost, worked out once the race is asked for: the master's line at the medal's pace
   useEffect(() => {
@@ -959,6 +966,7 @@ function MedalScreen({
 
   useEffect(() => {
     if (!started || ghost === undefined || !stage.current || failure || !engine) return
+    setWarm(0)
     let stop: (() => void) | undefined
     try {
       stop = engine.startSpikeLoop(stage.current, {
@@ -972,6 +980,7 @@ function MedalScreen({
         body: setup.body,
         driver: setup.driver,
         ghost,
+        onWarm: setWarm,
         onTrial: setTrial,
         onClock: (total, lap) => clock.current?.set(total, lap),
         touch: touchSource,
@@ -1061,11 +1070,11 @@ function MedalScreen({
     >
       <Stage ref={stage} role="img" aria-label={t('kart.spike.canvas')} />
       <PauseLayer t={t} canPause button={false} enabled={!result} onRestart={onAgain} onKartMenu={onList} />
-      {(!engine || ghost === undefined) && (
+      {(!engine || ghost === undefined || (warm < 1 && !failure)) && (
         <KartLoading
           t={t}
           track={name}
-          progress={load.progress}
+          progress={withWarm(load.progress, !!engine && ghost !== undefined, warm)}
           failed={load.failed}
           onRetry={load.retry}
           bindings={setup.controls.bindings}

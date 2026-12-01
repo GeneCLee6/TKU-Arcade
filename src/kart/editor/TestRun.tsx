@@ -17,7 +17,7 @@ import { loadBindings, loadRules, loadTuning } from '../devices.ts'
 import { BoostVeil, CalloutText, Hud } from '../Hud.tsx'
 import { createHudStore, useHud, type HudStore } from '../hudStore.ts'
 import { KartLoading } from '../load/KartLoading.tsx'
-import { RACE_ENGINE } from '../load/kartLoad.ts'
+import { RACE_ENGINE, withWarm } from '../load/kartLoad.ts'
 import { useKartLoad } from '../load/useKartLoad.ts'
 import { loadQuality } from '../quality.ts'
 import { RaceCenter, RaceClock, type RaceClockHandle } from '../RaceOverlay.tsx'
@@ -83,6 +83,9 @@ export default function TestRun({
     `editor|${track.id}|${setup.body}`,
   )
   const engine = load.engine
+  // 2026-12-01 (docs/KART-PERF.md §20): the scene made ready (every shader compiled) before its
+  // first frame, the loading screen up and its bar moving meanwhile
+  const [warm, setWarm] = useState(0)
   const pilot = useMemo(
     () => (autopilot ? createAutopilot(track, setup.controls.tuning) : null),
     [autopilot, track, setup],
@@ -91,6 +94,7 @@ export default function TestRun({
   useEffect(() => {
     if (!stage.current || !engine || failed) return
     setTrial(undefined)
+    setWarm(0)
     hudStore.set(EMPTY_HUD)
     try {
       return engine.startSpikeLoop(stage.current, {
@@ -105,6 +109,7 @@ export default function TestRun({
         driver: setup.driver,
         outfit: setup.outfit,
         ghostPick: setup.ghostPick,
+        onWarm: setWarm,
         onTrial: setTrial,
         onClock: (total, lap) => clock.current?.set(total, lap),
         onReady: (handle) => {
@@ -145,11 +150,11 @@ export default function TestRun({
     <Layer role="dialog" aria-modal="true" aria-label={t('kart.editor.run.stage')} data-testid="kart-editor-run">
       <Stage ref={stage} role="img" aria-label={t('kart.editor.run.stage')} />
       {failed && <Failed role="alert">{t('kart.editor.noWebgl')}</Failed>}
-      {!engine && !failed && (
+      {(!engine || warm < 1) && !failed && (
         <KartLoading
           t={t}
           track={name}
-          progress={load.progress}
+          progress={withWarm(load.progress, !!engine, warm)}
           failed={load.failed}
           onRetry={load.retry}
           bindings={setup.controls.bindings}
