@@ -645,7 +645,7 @@ async function waitPhase(page, phase, timeout, every) {
 
 /** §20: into a mode with no race against others, to 3 s after its first frame on screen */
 async function measureEntry(screenName, track, quality) {
-  const { context, page, cdp, screen } = await newPage(screenName, quality)
+  const { context, page, screen } = await newPage(screenName, quality)
   let from = 0
   if (entryOption === 'school' || entryOption === 'challenge') {
     await page.goto(`${base}/kart?${entryOption}`)

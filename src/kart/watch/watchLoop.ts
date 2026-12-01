@@ -7,8 +7,10 @@ import { padCommands, type WatchCommand } from '../../../shared/kart/watch.ts'
 import { readGamepad } from '../devices.ts'
 import type { CameraShot } from '../director.ts'
 import type { Quality } from '../quality.ts'
+import { BUILD_SLICE_MS, drain, runSteps } from '../art/steps.ts'
+import { nextFrame } from '../art/warm.ts'
 import {
-  createKartScene,
+  kartSceneSteps,
   type HitFrame,
   type ItemProps,
   type KartScene,
@@ -60,8 +62,38 @@ export interface WatchLoopOptions {
 
 /** Starts drawing into `container`; returns the way to stop. Throws when three.js cannot start */
 export function startWatchLoop(container: HTMLElement, options: WatchLoopOptions): () => void {
+  // 2026-12-01 (docs/KART-PERF.md §20): the scene built a slice a frame, as a race's (spikeLoop.ts):
+  // the renderer in this call (a page without WebGL hears of it here), the rest behind the loading
+  // screen, the paint's sky with its shaders compiled in the background
+  const steps = kartSceneSteps(container, [], options.track, options.quality)
+  const first = steps.next()
+  if (first.done) return runWatchLoop(options, first.value)
+  let stopped = false
+  let stop: (() => void) | null = null
+  void runSteps(steps, BUILD_SLICE_MS, nextFrame, () => stopped).then(
+    (built) => {
+      if (built && !stopped) stop = runWatchLoop(options, built.value)
+    },
+    (error: unknown) => console.error('kart: could not build the scene', error),
+  )
+  return () => {
+    if (stopped) return
+    stopped = true
+    if (stop) {
+      stop()
+      return
+    }
+    // Left while it was being built: built to the end and let go of
+    try {
+      drain(steps).dispose()
+    } catch {
+      // It never could be built: nothing held
+    }
+  }
+}
+
+function runWatchLoop(options: WatchLoopOptions, scene: KartScene): () => void {
   const { track } = options
-  const scene = createKartScene(container, [], track, options.quality)
   const grid = gridSpot(track, 0)
   let handle = 0
   let last = performance.now()
