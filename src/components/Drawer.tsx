@@ -42,6 +42,9 @@ export function Drawer({ open, onClose, title, children, modal = true }: DrawerP
   const ref = useRef<HTMLDialogElement>(null)
   const [showing, setShowing] = useState(false)
   const opener = useRef<Element | null>(null)
+  const focusFrame = useRef(0)
+
+  useEffect(() => () => cancelAnimationFrame(focusFrame.current), [])
 
   useEffect(() => {
     const dialog = ref.current
@@ -49,9 +52,22 @@ export function Drawer({ open, onClose, title, children, modal = true }: DrawerP
     if (open && !dialog.open) {
       opener.current = document.activeElement
       if (modal) dialog.showModal()
-      else dialog.show()
+      else {
+        // Not show(): its focusing steps lay out, there and then, the page React has just changed
+        // (over promotion's full board some 50 ms of a slowed phone's tap). The attribute shows the
+        // sheet as show() does; the focus goes in two frames later, once the tap has painted
+        dialog.setAttribute('open', '')
+        focusFrame.current = requestAnimationFrame(() => {
+          focusFrame.current = requestAnimationFrame(() => {
+            focusFrame.current = 0
+            if (dialog.open && !dialog.contains(document.activeElement)) focusFirst(dialog)
+          })
+        })
+      }
     }
     if (!open && dialog.open) {
+      cancelAnimationFrame(focusFrame.current)
+      focusFrame.current = 0
       const inside = dialog.contains(document.activeElement)
       dialog.close()
       // What showModal's close does by itself: the focus back where it came from
@@ -110,7 +126,7 @@ export function Drawer({ open, onClose, title, children, modal = true }: DrawerP
 
   return (
     <>
-      {!modal && open && <Scrim aria-hidden="true" onClick={onClose} />}
+      {!modal && <Scrim aria-hidden="true" data-open={open ? '' : undefined} onClick={onClose} />}
       <Sheet
         ref={ref}
         aria-labelledby={titleId}
@@ -142,14 +158,33 @@ export function Drawer({ open, onClose, title, children, modal = true }: DrawerP
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]'
 
+/** Where show() puts the focus: the first control that takes it (here always at least Close) */
+function focusFirst(dialog: HTMLDialogElement): void {
+  const target =
+    dialog.querySelector<HTMLElement>('[autofocus]') ??
+    [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].find((element) => element.tabIndex >= 0)
+  target?.focus({ preventScroll: true })
+}
+
 // Above the room's bar (10, 11), as the top layer was; the sheet after it in the page, so over it
 const LIGHT_LAYER = 12
 
+// Always there, on a layer of its own, and shown by its opacity: one that came and went was a new
+// layer over the whole page, every layer of it worked out again (over promotion's full board some
+// 20 ms of a slowed phone's frame), and its whole screen painted
 const Scrim = styled.div`
   position: fixed;
   inset: 0;
   z-index: ${LIGHT_LAYER};
   background: ${color.overlay};
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
+
+  &[data-open] {
+    opacity: 1;
+    pointer-events: auto;
+  }
 `
 
 const slideUp = keyframes`
