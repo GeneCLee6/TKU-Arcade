@@ -27,7 +27,6 @@ import {
   AdditiveBlending,
   Box3,
   BoxGeometry,
-  CanvasTexture,
   CircleGeometry,
   Color,
   CylinderGeometry,
@@ -66,6 +65,7 @@ import {
 } from '../boostFx.ts'
 import { bodyDetailTexture, wearDecal, type BodyDetailLevel } from './bodyDetail.ts'
 import { buildDriver, STANDING_HIP, type DriverDetail } from './driverModel.ts'
+import { glowTexture, type KartPool, type KartPools } from './kartPools.ts'
 import { DEFAULT_OUTFIT, type OutfitId } from '../../../shared/kart/outfits.ts'
 import { blendPose, gesturePose, heartFlight, REST, type DriverGesture, type GesturePose } from '../driverGestures.ts'
 import { driveJoints, elbowBend, reachArm } from '../driverRig.ts'
@@ -91,9 +91,13 @@ import { buildKartBody } from './vehicleBodies.ts'
 import {
   bell,
   carbonTexture,
+  createLitSetMaterial,
   createPaintMaterial,
+  markLitPiece,
   markPaint,
+  markPaintPiece,
   mergeTree,
+  paintLookOf,
   decalTexture,
   flatten,
   hinge,
@@ -259,6 +263,11 @@ export interface KartDetail {
   readonly standing?: boolean
   /** 2026-11-23 (docs/KART-WORLD.md §3.2): what the driver wears; the race suit when left out */
   readonly outfit?: OutfitId
+  /**
+   * 2026-12-01 (docs/KART-PERF.md §21): the race scene's pools of light, every kart's drawn as one
+   * (kartPools.ts); left out, the kart lays its own two
+   */
+  readonly pools?: KartPools
 }
 
 /** The racing number, slanted, with a bar under it: white over the driver's colour */
@@ -401,23 +410,6 @@ function paintMark(context: CanvasRenderingContext2D, size: number, body: KartBo
     context.fillStyle = fill === 'accent' ? accent : kartLivery[fill]
     context.fill()
   }
-}
-
-/** A soft round glow, white in the middle: tinted by its material */
-function glowTexture(): CanvasTexture {
-  const canvas = document.createElement('canvas')
-  canvas.width = 64
-  canvas.height = 64
-  const context = canvas.getContext('2d')
-  if (context) {
-    const gradient = context.createRadialGradient(32, 32, 0, 32, 32, 32)
-    gradient.addColorStop(0, 'rgba(255,255,255,0.95)')
-    gradient.addColorStop(0.45, 'rgba(255,255,255,0.45)')
-    gradient.addColorStop(1, 'rgba(255,255,255,0)')
-    context.fillStyle = gradient
-    context.fillRect(0, 0, 64, 64)
-  }
-  return new CanvasTexture(canvas)
 }
 
 /**
@@ -869,11 +861,25 @@ export function buildKartModel(
   })
   const farLooks: Group[] = []
   if (extra.far && !ghost) {
+    // 2026-12-01 (docs/KART-PERF.md §21): far off, the lamps (mouths, core, lines, tail and head
+    // lamps) drawn as one, each still its own material's colour as it changes; and a part with a
+    // paint of its own merged into the shared paint, as it looks (no bump, as it had none)
+    const lamps = [core, mouth, tailLamp, strip, paint.headLamp] as MeshBasicMaterial[]
+    const lampSet = own(createLitSetMaterial(lamps.map((lamp) => lamp.color)))
+    const shared = paintAll
+    const regroup = (mesh: Mesh) => {
+      const material = mesh.material as Material
+      const slot = lamps.indexOf(material as MeshBasicMaterial)
+      if (slot >= 0) return { as: lampSet, mark: (piece: BufferGeometry) => markLitPiece(piece, slot) }
+      const look = paintLookOf(material)
+      if (!shared || !look || material === shared || material.userData.mergeAs === shared) return undefined
+      return { as: shared, mark: (piece: BufferGeometry) => markPaintPiece(piece, look) }
+    }
     const shapes = morphs.length > 0 ? [0, 1] : [0]
     for (const shape of shapes) {
       for (const morph of morphs) morph(shape)
       const look = new Group()
-      for (const mesh of mergeTree(chassis, parts, keep)) look.add(mesh)
+      for (const mesh of mergeTree(chassis, parts, keep, undefined, regroup)) look.add(mesh)
       look.visible = false
       farLooks.push(look)
     }
@@ -919,7 +925,13 @@ export function buildKartModel(
   // The glow on the road beneath, and the pool of the head lamps ahead: not on a ghost
   let under: Mesh | null = null
   let underMaterial: MeshBasicMaterial | null = null
-  if (glowMap) {
+  // 2026-12-01 (docs/KART-PERF.md §21): in a race, the same two pools laid in the scene's one batch
+  let underPool: KartPool | null = null
+  let beamPool: KartPool | null = null
+  if (glowMap && extra.pools) {
+    underPool = extra.pools.add(group, bike ? 1.3 : 2.2, 3.4, 0, 0.1, 0, colours.glow, 0.6)
+    beamPool = extra.pools.add(group, bike ? 1.6 : 2.6, 4.4, 0, 0.1, -3.1, kartParts.headLamp, 0.14)
+  } else if (glowMap) {
     const texture = glowMap
     const pool = (color: string, opacity: number) =>
       own(
@@ -977,6 +989,7 @@ export function buildKartModel(
   let reading: BoostReading = NO_BOOST
   let shaped = -1
   const tint = new Color()
+  const poolColour = new Color()
   const flameColour = new Color()
   const ease = (from: number, to: number, rate: number, seconds: number) =>
     from + (to - from) * (1 - Math.exp(-rate * seconds))
@@ -1174,9 +1187,15 @@ export function buildKartModel(
         under.scale.set(1 + lift * 2 + open * 0.25, 1 + lift * 2 + open * 0.2, 1)
         underMaterial.opacity = 0.7 - lift * 2 + heat * 0.15
         underMaterial.color.copy(glowColour).lerp(flameColour, heat * 0.4)
+      } else if (underPool) {
+        const lift = chassis.position.y - HOVER
+        underPool.spread(1 + lift * 2 + open * 0.25, 1 + lift * 2 + open * 0.2)
+        underPool.tint(poolColour.copy(glowColour).lerp(flameColour, heat * 0.4), 0.7 - lift * 2 + heat * 0.15)
       }
     },
     dispose() {
+      underPool?.remove()
+      beamPool?.remove()
       driver.skeleton?.dispose()
       for (const geometry of geometries) geometry.dispose()
       for (const material of materials) material.dispose()

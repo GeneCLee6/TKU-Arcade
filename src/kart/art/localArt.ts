@@ -21,6 +21,7 @@ import {
 } from 'three'
 import { localScene } from '../../styles/kartTokens.ts'
 import type { LocalPlan } from './localPlan.ts'
+import { createPuffs } from './puffs.ts'
 import { painted } from './textures.ts'
 import type { ArtKit } from './trackArt.ts'
 
@@ -429,8 +430,12 @@ function buildRidge(
   const mound = keep(new ConeGeometry(2.2, 1.1, 7))
   const moundMaterial = standard(localScene.ventMound)
   const puff = keep(new IcosahedronGeometry(1, 1))
-  const puffs: { mesh: Mesh; material: MeshBasicMaterial; x: number; y: number; z: number; size: number; phase: number }[] =
-    []
+  const puffs: { x: number; y: number; z: number; size: number; phase: number }[] = []
+  // 2026-12-01 (docs/KART-PERF.md §21): every puff of every vent one draw (puffs.ts)
+  const steam = createPuffs(puff, localScene.steam, plan.vents.length * 3)
+  keep(steam.mesh.geometry)
+  own(steam.mesh.material as MeshBasicMaterial)
+  if (plan.vents.length > 0) group.add(steam.mesh)
   plan.vents.forEach((vent, at) => {
     const y = groundAt(vent.x, vent.z)
     const hill = new Mesh(mound, moundMaterial)
@@ -438,26 +443,16 @@ function buildRidge(
     hill.scale.setScalar(vent.size)
     group.add(shadowed(hill))
     for (let index = 0; index < 3; index++) {
-      const material = own(
-        new MeshBasicMaterial({
-          color: localScene.steam,
-          transparent: true,
-          opacity: 0.3,
-          depthWrite: false,
-        }),
-      )
-      const mesh = new Mesh(puff, material)
-      group.add(mesh)
-      puffs.push({ mesh, material, x: vent.x, y, z: vent.z, size: vent.size, phase: index / 3 + at * 0.17 })
+      puffs.push({ x: vent.x, y, z: vent.z, size: vent.size, phase: index / 3 + at * 0.17 })
     }
   })
   const drift = (seconds: number) => {
-    for (const one of puffs) {
+    for (let index = 0; index < puffs.length; index++) {
+      const one = puffs[index]!
       const t = (seconds * 0.16 + one.phase) % 1
-      one.mesh.position.set(one.x + t * 3, one.y + 1 + t * 13, one.z + t * 1.5)
-      one.mesh.scale.setScalar(one.size * (0.9 + t * 3.2))
-      one.material.opacity = 0.34 * (1 - t)
+      steam.set(index, one.x + t * 3, one.y + 1 + t * 13, one.z + t * 1.5, one.size * (0.9 + t * 3.2), 0.34 * (1 - t))
     }
+    steam.done()
   }
   drift(0)
   return { update: drift }
