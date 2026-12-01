@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { countdownMs } from '../shared/kart/opening.ts'
 import { joinRoom, newPerson } from './helpers.ts'
 
 // 2026-11-23 (#152): every screen in a room shows the same moment of the opening. Two people and two
@@ -9,6 +10,11 @@ import { joinRoom, newPerson } from './helpers.ts'
 // 2, 1 each shows, agree to well within 150 ms. (Until #174 it was each driver presented in turn;
 // now one group shot, then the count.) Both screens run on this machine, as does the room, so
 // Date.now() is the same clock for all three.
+//
+// 2026-12-01 (docs/KART-NETCODE.md §28): each screen makes its scene ready behind the loading screen
+// before it says "loaded" (docs/KART-PERF.md §18). Bob's processor is slowed three times while he
+// loads, so he is the last one ready: the room waits for him and only then sets GO, a whole opening
+// later, and both loading screens are gone before that opening begins.
 test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader'] } })
 test.setTimeout(240_000)
 
@@ -28,13 +34,32 @@ const clockError = (page: Page): Promise<number | null> =>
     return performance.now() + race.offset - Date.now()
   })
 
-/** Every change of the countdown's number on this page, with when (Date.now()) */
+interface StartMarks {
+  loadedSent: number | null
+  loadingGone: number | null
+}
+
+/**
+ * Every change of the countdown's number on this page, with when (Date.now()); and when this page
+ * last sent "loaded" and when its loading screen went
+ */
 const watchCards = (page: Page) =>
   page.addInitScript(() => {
     const seen: { at: number; text: string }[] = []
     ;(window as unknown as { __cards: typeof seen }).__cards = seen
+    const marks: StartMarks = { loadedSent: null, loadingGone: null }
+    ;(window as unknown as { __startMarks: StartMarks }).__startMarks = marks
+    const send = WebSocket.prototype.send
+    WebSocket.prototype.send = function (this: WebSocket, data) {
+      if (typeof data === 'string' && data.includes('"loaded"')) marks.loadedSent = Date.now()
+      send.call(this, data)
+    }
+    let covered = false
     let last = ''
     const look = () => {
+      const cover = document.querySelector('[data-testid="kart-loading"]')
+      if (cover) covered = true
+      else if (covered && marks.loadingGone === null) marks.loadingGone = Date.now()
       const card = document.querySelector('[data-testid="kart-countdown"]')
       const text = card?.textContent?.match(/^[123]$/)?.[0] ?? ''
       if (text !== last) {
@@ -47,6 +72,13 @@ const watchCards = (page: Page) =>
 
 const cards = (page: Page) =>
   page.evaluate(() => (window as unknown as { __cards: { at: number; text: string }[] }).__cards)
+
+const startMarks = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __startMarks: StartMarks }).__startMarks)
+
+/** The room's GO as this page last read it (the room's clock: Date.now() on this machine) */
+const roomGo = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __kartRace?: { goAt?: number | null } }).__kartRace?.goAt ?? null)
 
 test('two screens count 3, 2, 1 at the same moment, one of them slow', async ({ browser }) => {
   const viewport = { width: 480, height: 320 }
@@ -118,9 +150,14 @@ test('two screens count 3, 2, 1 at the same moment, one of them slow', async ({ 
   await ann.getByRole('button', { name: 'Close' }).click()
   await bob.getByTestId('kart-lobby-ready').click()
   await expect(ann.getByTestId('kart-lobby-waiting')).toHaveText('Everyone is ready')
+  // Bob a slow phone while he loads (and makes his scene ready): the last one on the grid
+  const bobCdp = await bob.context().newCDPSession(bob)
+  await bobCdp.send('Emulation.setCPUThrottlingRate', { rate: 3 })
   await ann.getByRole('button', { name: 'Start game' }).click()
 
   for (const page of [ann, bob]) await expect(page.getByTestId('kart-race')).toBeVisible()
+  await expect.poll(async () => (await startMarks(bob)).loadedSent, { timeout: 120_000 }).not.toBeNull()
+  await bobCdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
   // Each screen settles its clock (quick pings until the answers agree)
   for (const page of [ann, bob]) {
     await expect.poll(async () => (await reading(page))?.settled ?? false, { timeout: 60_000 }).toBe(true)
@@ -136,6 +173,23 @@ test('two screens count 3, 2, 1 at the same moment, one of them slow', async ({ 
     await expect(page.getByTestId('kart-countdown')).toBeHidden({ timeout: 30_000 })
   }
   const [annCards, bobCards] = await Promise.all([cards(ann), cards(bob)])
+  const [annMarks, bobMarks, goAt] = await Promise.all([startMarks(ann), startMarks(bob), roomGo(ann)])
+  expect(goAt).not.toBeNull()
+  expect(await roomGo(bob)).toBe(goAt)
+  const openingAt = goAt! - countdownMs()
+  console.log(
+    `opening began ${openingAt - bobMarks.loadedSent!} ms after Bob's "loaded";`,
+    `loading screens gone ${openingAt - annMarks.loadingGone!} (Ann) and ${openingAt - bobMarks.loadingGone!} (Bob) ms before it`,
+  )
+  // The room waited for the slow one, then started the whole opening at once (his "loaded" goes out
+  // 20 ms late and is answered by the room's clock: a few hundred ms here at most)
+  expect(openingAt).toBeGreaterThanOrEqual(bobMarks.loadedSent! - 50)
+  expect(openingAt - bobMarks.loadedSent!).toBeLessThan(1_500)
+  // Neither screen still behind its loading screen when the group shot begins
+  expect(annMarks.loadingGone).not.toBeNull()
+  expect(bobMarks.loadingGone).not.toBeNull()
+  expect(annMarks.loadingGone!).toBeLessThanOrEqual(openingAt)
+  expect(bobMarks.loadingGone!).toBeLessThanOrEqual(openingAt + 500)
   // When each screen first showed each number, ms apart (a screen draws a few frames a second here)
   const apart: number[] = []
   for (const shown of annCards) {
