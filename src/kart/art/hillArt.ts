@@ -3,6 +3,7 @@
 // fading back to the plain far off), and each jump's ramp, a red and white wedge with dark sides.
 // The road, kerbs and barriers themselves follow the road points' heights in trackArt.ts. Original,
 // built in code like the rest.
+import { drain, type Steps } from './steps.ts'
 import {
   BufferGeometry,
   DoubleSide,
@@ -99,6 +100,17 @@ export function hillGround(
 
 /** The ground as a height field round the road, grass like the plain one */
 export function buildHillGround(kit: ArtKit, height: (x: number, z: number) => number): Mesh {
+  return drain(hillGroundSteps(kit, height))
+}
+
+/** Vertices of the height field worked out between two yields (each a few road lookups) */
+const HILL_VERTICES_A_STEP = 1500
+
+/** `buildHillGround` a piece at a time (2026-11-30, docs/KART-PERF.md §19) */
+export function* hillGroundSteps(
+  kit: ArtKit,
+  height: (x: number, z: number) => number,
+): Steps<Mesh> {
   const { track, keep, own, textures } = kit
   const box = trackBounds(track)
   const west = box.minX - MARGIN
@@ -114,6 +126,7 @@ export function buildHillGround(kit: ArtKit, height: (x: number, z: number) => n
   const position = geometry.getAttribute('position')
   for (let index = 0; index < position.count; index++) {
     position.setY(index, height(position.getX(index), position.getZ(index)))
+    if (index % HILL_VERTICES_A_STEP === HILL_VERTICES_A_STEP - 1) yield
   }
   geometry.computeVertexNormals()
   const material = own(

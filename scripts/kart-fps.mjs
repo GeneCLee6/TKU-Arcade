@@ -41,6 +41,14 @@
 //            takes a CPU profile (CDP Profiler) of that many race seconds from 20 s after GO and
 //            says where the drawing's time goes (three.js by function, inclusive, and the busiest
 //            functions by self time); build with `vite build --minify false` for the names
+//
+// 2026-11-30 (docs/KART-NETCODE.md §27, ROADMAP Q4): `--scene jank` also presses a driving key every
+// so often from GO and says how long each took to reach a step and the picture (the autopilot still
+// drives: only the reading is timed); with `--room`, how the other karts came in (spacing, jitter)
+// and were drawn (between two frames, carried on, standing; how far behind; jumps off their path);
+// `--net 100,30` puts a phone's network between the page and the room (round trip 100 ms, each
+// message up to 30 ms later still, in order, like TCP: the page's WebSocket is wrapped); `--profile`
+// also sums the time by what started each task (the frame, a socket message, React, a timer)
 // Those other counts take frames from the page's own requestAnimationFrame, draw calls from the
 // wrapped WebGL, and JS time from the DevTools protocol (`Performance.getMetrics`, ScriptDuration)
 import { writeFileSync } from 'node:fs'
@@ -79,8 +87,15 @@ const cpuRate = Number(option('cpu', '1'))
 const inRoom = args.includes('--room')
 const verbose = args.includes('--verbose')
 const profileSeconds = Number(option('profile', '0'))
+// A network between the page and the room: round trip and jitter, ms
+const [netRtt, netJitter] = option('net', '0,0').split(',').map(Number)
 // With `--profile`: who calls these functions (comma separated), by their self time
 const callersOf = option('callers', '').split(',').filter(Boolean)
+// 2026-11-30 (docs/KART-PERF.md §19): `--heap 15` a sampling heap profile (CDP HeapProfiler) of that
+// many race seconds from 20 s after GO: what the race allocates a second, by function; `--moments`
+// a CPU profile from the start button to 2 s after GO, cut to the load's longest frame and GO's frame
+const heapSeconds = Number(option('heap', '0'))
+const moments = args.includes('--moments')
 // A stutter is a frame the screen waited for: counted with the frame rate locked to the screen
 const uncapped = sceneName !== 'jank' || args.includes('--uncapped')
 const rows = []
@@ -243,6 +258,45 @@ const browser = await chromium.launch({
   ],
 })
 
+/**
+ * Runs in the page: every WebSocket's messages each way half the round trip late, plus up to `jitter`
+ * more, never overtaking one another (a TCP stream holds the later ones back behind a slow one)
+ */
+function slowSocket([rtt, jitter]) {
+  const Native = window.WebSocket
+  const later = () => {
+    let last = 0
+    return (run) => {
+      const at = Math.max(last, performance.now() + rtt / 2 + Math.random() * jitter)
+      last = at
+      setTimeout(run, at - performance.now())
+    }
+  }
+  class Slow extends Native {
+    constructor(...args) {
+      super(...args)
+      const out = later()
+      const into = later()
+      const send = this.send.bind(this)
+      this.send = (data) => {
+        if (this.readyState !== 1) return send(data)
+        out(() => {
+          if (this.readyState === 1) send(data)
+        })
+      }
+      let handler = null
+      super.onmessage = (event) => into(() => handler?.call(this, event))
+      Object.defineProperty(this, 'onmessage', {
+        get: () => handler,
+        set: (value) => {
+          handler = value
+        },
+      })
+    }
+  }
+  window.WebSocket = Slow
+}
+
 async function newPage(screenName, quality) {
   const screen = SCREENS[screenName]
   if (!screen) throw new Error(`No screen ${screenName}`)
@@ -253,6 +307,7 @@ async function newPage(screenName, quality) {
     locale: 'en-US',
   })
   await context.addInitScript(countWebGL)
+  if (netRtt > 0 || netJitter > 0) await context.addInitScript(slowSocket, [netRtt, netJitter])
   await context.addInitScript(([level, jank]) => {
     localStorage.setItem('tku-arcade.kart.quality', level)
     localStorage.setItem('tku-arcade.language', 'en')
@@ -292,10 +347,12 @@ async function countFor(page, cdp, ms) {
 }
 
 /** /kart's menu to a race against the computer, counting down or running */
-async function startBotRace(page, { track, laps, wait = true }) {
+async function startBotRace(page, { track, laps, wait = true, beforeStart = async () => {}, beforeLoad = async () => {}, afterLoad = async () => {} }) {
+  await beforeLoad()
   await page.goto(`${base}/kart?autopilot`)
   // The top row is there once the page has loaded: only then is it known whether it is a menu
   await page.getByTestId('kart-hud').waitFor({ timeout: 60_000 })
+  await afterLoad()
   if (await page.getByTestId('kart-menu').isVisible()) await page.getByTestId('kart-menu').click()
   await page.getByTestId('kart-bots-open').click()
   const setup = page.getByTestId('kart-bots-setup')
@@ -304,6 +361,7 @@ async function startBotRace(page, { track, laps, wait = true }) {
   await setup.getByTestId('kart-bots-difficulty').selectOption('hard')
   await setup.getByTestId('kart-bots-mode').selectOption('items')
   await setup.getByTestId('kart-bots-laps').selectOption(String(laps))
+  await beforeStart()
   await setup.getByTestId('kart-bots-start').click()
   await page.getByTestId('kart-race').waitFor({ timeout: 60_000 })
   if (wait) await page.waitForFunction(() => (window.__kartSpike?.tick ?? 0) > 60, undefined, { timeout: 60_000 })
@@ -414,6 +472,18 @@ async function profileRace(page, cdp) {
     }
   }
   const perSecond = (ms) => Math.round(ms / seconds)
+  // 2026-11-30 (§27): by what started the task: the first frame under the profile's root
+  const entries = new Map()
+  for (const [id, ms] of self) {
+    let at = id
+    let entry = nodes.get(at)
+    while (parent.has(at) && nodes.get(parent.get(at)).callFrame.functionName !== '(root)') {
+      at = parent.get(at)
+      entry = nodes.get(at)
+    }
+    const name = label(entry.callFrame)
+    entries.set(name, (entries.get(name) ?? 0) + ms)
+  }
   const callers = new Map()
   for (const [id, ms] of self) {
     const node = nodes.get(id)
@@ -426,6 +496,7 @@ async function profileRace(page, cdp) {
   return {
     callers: [...callers].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([name, ms]) => [name, perSecond(ms)]),
     seconds,
+    entries: [...entries].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([name, ms]) => [name, perSecond(ms)]),
     inclusive: [
       ...PROFILED.filter((name) => inclusive.has(name)).map((name) => [name, perSecond(inclusive.get(name))]),
       ['(program)', perSecond(inclusive.get('(program)') ?? 0)],
@@ -434,6 +505,113 @@ async function profileRace(page, cdp) {
     ],
     self: [...bySelf].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([name, ms]) => [name, perSecond(ms)]),
   }
+}
+
+/** A sampling heap profile of `heapSeconds` race seconds from 20 s after GO: kB a second by function */
+async function heapRace(page, cdp) {
+  await page.waitForTimeout(20_000)
+  await cdp.send('HeapProfiler.enable')
+  // Every 4 kB allocated on average: fine enough for the race's small objects
+  // Counting what was collected too (Chromium 108+): the race's garbage is what is wanted here
+  await cdp.send('HeapProfiler.startSampling', {
+    samplingInterval: 4096,
+    includeObjectsCollectedByMajorGC: true,
+    includeObjectsCollectedByMinorGC: true,
+  })
+  const started = Date.now()
+  await page.waitForTimeout(heapSeconds * 1000)
+  const { profile } = await cdp.send('HeapProfiler.stopSampling')
+  const seconds = (Date.now() - started) / 1000
+  const self = new Map()
+  const stacks = new Map()
+  const label = (frame) => {
+    const file = frame.url.split('/').pop()?.replace(/-[\w-]{8}\.js$/, '.js') ?? ''
+    return `${frame.functionName || '(anonymous)'} ${file}:${frame.lineNumber + 1}`.trim()
+  }
+  let total = 0
+  const walk = (node, path) => {
+    const here = [...path, label(node.callFrame)]
+    if (node.selfSize > 0) {
+      total += node.selfSize
+      const name = here.at(-1)
+      self.set(name, (self.get(name) ?? 0) + node.selfSize)
+      const key = here.slice(-4).join(' <- ')
+      stacks.set(key, (stacks.get(key) ?? 0) + node.selfSize)
+    }
+    for (const child of node.children ?? []) walk(child, here)
+  }
+  walk(profile.head, [])
+  const kB = (bytes) => Math.round(bytes / 1024 / seconds)
+  return {
+    seconds,
+    kBPerSecond: kB(total),
+    self: [...self].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([name, bytes]) => [name, kB(bytes)]),
+    stacks: [...stacks].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([name, bytes]) => [name, kB(bytes)]),
+  }
+}
+
+/**
+ * A CPU profile cut to a window of the page's time (performance.now() ms): self ms by function and
+ * inclusive ms by function, busiest first. `pageAtStart` is the page's clock when the profile started
+ */
+function profileWindow(profile, pageAtStart, from, to) {
+  const nodes = new Map(profile.nodes.map((node) => [node.id, node]))
+  const parent = new Map()
+  for (const node of profile.nodes) for (const child of node.children ?? []) parent.set(child, node.id)
+  const label = (frame) => {
+    const file = frame.url.split('/').pop()?.replace(/-[\w-]{8}\.js$/, '.js') ?? ''
+    return `${frame.functionName || '(anonymous)'} ${file}${frame.url ? `:${frame.lineNumber + 1}` : ''}`.trim()
+  }
+  const self = new Map()
+  const inclusive = new Map()
+  let at = profile.startTime
+  for (let i = 0; i < profile.samples.length; i++) {
+    at += profile.timeDeltas[i]
+    const page = pageAtStart + (at - profile.startTime) / 1000
+    if (page < from || page > to) continue
+    const ms = (profile.timeDeltas[i + 1] ?? 0) / 1000
+    const id = profile.samples[i]
+    const name = label(nodes.get(id).callFrame)
+    self.set(name, (self.get(name) ?? 0) + ms)
+    const seen = new Set()
+    for (let up = id; up !== undefined; up = parent.get(up)) {
+      const one = label(nodes.get(up).callFrame)
+      if (seen.has(one)) continue
+      seen.add(one)
+      inclusive.set(one, (inclusive.get(one) ?? 0) + ms)
+    }
+  }
+  const top = (map, n) => [...map].sort((a, b) => b[1] - a[1]).slice(0, n).map(([name, ms]) => [name, Math.round(ms)])
+  return { self: top(self, 25), inclusive: top(inclusive, 45) }
+}
+
+/**
+ * §19: a profile's longest busy stretches (no idle sample in them), each with its busiest functions
+ * by self and inclusive ms: the load's long frames, without knowing the page's clock
+ */
+function busyStretches(profile, count) {
+  const nodes = new Map(profile.nodes.map((node) => [node.id, node]))
+  const stretches = []
+  let start = null
+  let at = profile.startTime
+  for (let i = 0; i <= profile.samples.length; i++) {
+    if (i < profile.samples.length) at += profile.timeDeltas[i]
+    const idle = i === profile.samples.length || nodes.get(profile.samples[i]).callFrame.functionName === '(idle)'
+    if (!idle && start === null) start = { i, at }
+    if (idle && start !== null) {
+      stretches.push({ from: start.i, to: i, ms: (at - start.at) / 1000, startAt: start.at })
+      start = null
+    }
+  }
+  stretches.sort((a, b) => b.ms - a.ms)
+  return stretches.slice(0, count).map((one) => {
+    let t = profile.startTime
+    for (let i = 0; i < one.from; i++) t += profile.timeDeltas[i]
+    const page = 0
+    const from = page + (t - profile.startTime) / 1000
+    const cut = profileWindow(profile, 0, from - 0.001, from + one.ms)
+    return { ms: Math.round(one.ms), at: Math.round(from), ...cut }
+  })
 }
 
 /** Until the race (jank.ts's log) is at this phase; `--verbose` says where it is meanwhile */
@@ -460,8 +638,30 @@ async function waitPhase(page, phase, timeout, every) {
 async function measureJank(screenName, track, quality) {
   const { context, page, cdp, screen } = await newPage(screenName, quality)
   const started = Date.now()
+  let pageAtStart = 0
+  if (moments) {
+    await cdp.send('Profiler.enable')
+    await cdp.send('Profiler.setSamplingInterval', { interval: 200 })
+  }
+  // §19: the profile starts just before the start button's click (and the page's clock with it)
+  const beforeStart = async () => {
+    if (!moments) return
+    await cdp.send('Profiler.start')
+    pageAtStart = await page.evaluate(() => performance.now())
+  }
+  // The page's own load (/kart, its menu and the free run behind it): a profile of its own, cut to
+  // its busiest stretches (the page's clock starts over with the navigation)
+  let loadProfile = null
+  const beforeLoad = async () => {
+    if (moments) await cdp.send('Profiler.start')
+  }
+  const afterLoad = async () => {
+    if (!moments) return
+    await page.waitForTimeout(3000)
+    loadProfile = (await cdp.send('Profiler.stop')).profile
+  }
   if (inRoom) await startRoomRace(page, { track, laps: lapsOption })
-  else await startBotRace(page, { track, laps: lapsOption, wait: false })
+  else await startBotRace(page, { track, laps: lapsOption, wait: false, beforeStart, beforeLoad, afterLoad })
   await page.waitForFunction(() => window.__kartSpike?.jank, undefined, { timeout: 60_000 })
   // From GO to the finish: the page's JS time all told (DevTools), and the frames' own share of it
   const script = async () => {
@@ -479,8 +679,27 @@ async function measureJank(screenName, track, quality) {
   }
   await waitPhase(page, 'racing', 300_000, 100)
   const go = await atGo()
+  let momentProfile = null
+  if (moments) {
+    await page.waitForTimeout(2000)
+    momentProfile = (await cdp.send('Profiler.stop')).profile
+  }
+  // A driving key now and then (the autopilot drives on; only the key's way to a step is timed)
+  let pressing = true
+  const presser = (async () => {
+    while (pressing) {
+      await page.waitForTimeout(400 + Math.random() * 400)
+      if (!pressing) break
+      await page.keyboard.down('ArrowLeft').catch(() => {})
+      await page.waitForTimeout(80)
+      await page.keyboard.up('ArrowLeft').catch(() => {})
+    }
+  })()
   const profile = profileSeconds > 0 ? await profileRace(page, cdp) : null
+  const heap = heapSeconds > 0 ? await heapRace(page, cdp) : null
   await waitPhase(page, 'finished', 900_000, 1000)
+  pressing = false
+  await presser
   const end = await atGo()
   const raceSeconds = (end.wall - go.wall) / 1000
   const outsideFrames = {
@@ -505,6 +724,8 @@ async function measureJank(screenName, track, quality) {
       samples: log.samples,
       started: log.started,
       pageGaps: window.__pageGaps,
+      keys: log.keys,
+      net: log.net,
       // 2026-11-30 (docs/KART-PERF.md §18): the warming, GO, the first times, the GPU's counts
       warmed: log.warmed ?? null,
       warmMs: window.__kartSpike.warmMs ?? null,
@@ -513,6 +734,8 @@ async function measureJank(screenName, track, quality) {
       atGo: log.atGo ?? null,
       now: log.now ?? null,
       firsts: log.firsts ?? [],
+      gcs: log.gcs ?? null,
+      gcsLong: log.gcsLong ?? null,
     }
   })
   const PHASES = ['free', 'intro', 'countdown', 'racing', 'finished']
@@ -572,8 +795,39 @@ async function measureJank(screenName, track, quality) {
     }
     causes.set(key, entry)
   }
+  const sortedOf = (list) => [...list].sort((a, b) => a - b)
+  const q = (list) => {
+    const sorted = sortedOf(list)
+    const r = (n) => Number(n.toFixed(1))
+    return { n: list.length, p50: r(quantile(sorted, 0.5)), p95: r(quantile(sorted, 0.95)), p99: r(quantile(sorted, 0.99)), max: r(sorted.at(-1) ?? 0) }
+  }
+  const keys = {
+    toStep: q(got.keys.map((one) => one.toStep)),
+    toDrawn: q(got.keys.map((one) => one.toDrawn)),
+    waited: got.keys.filter((one) => one.frames > 0).length,
+  }
+  const drawnKarts = got.net.between + got.net.ahead + got.net.stale
+  const net = inRoom
+    ? {
+        arrivals: got.net.arrivals,
+        spacing: q(got.net.spacing),
+        late: q(got.net.late),
+        between: got.net.between,
+        aheadShare: Number(((got.net.ahead / Math.max(1, drawnKarts)) * 100).toFixed(2)),
+        staleShare: Number(((got.net.stale / Math.max(1, drawnKarts)) * 100).toFixed(2)),
+        lag: q(got.net.lag),
+        buffer: q(got.net.buffer),
+        jumps: q(got.net.jumps),
+        // Jumps a kart a minute
+        jumpsPerKartMinute: Number(
+          (got.net.jumps.length / ((Number(bots) * raceSeconds) / 60)).toFixed(2),
+        ),
+      }
+    : null
   const row = {
-    scene: 'jank', screen: screen.label, track, quality, cpu: cpuRate, room: inRoom, laps: lapsOption,
+    scene: 'jank',
+    keys,
+    net, screen: screen.label, track, quality, cpu: cpuRate, room: inRoom, laps: lapsOption,
     wallSeconds: Math.round((Date.now() - started) / 1000),
     load: { longest: Math.round(Math.max(0, ...load)), over50: load.filter((gap) => gap > 50).length },
     // §18: from the start button to GO (wall clock), the warming, GO's neighbourhood, the first times
@@ -596,6 +850,13 @@ async function measureJank(screenName, track, quality) {
       wall: firstBy(/^wall-hit/),
     },
     afterGo,
+    // §19: the collections in the race (all, and those in a long frame); GO's own frame
+    gcs: got.gcs,
+    gcsLong: got.gcsLong,
+    goFrame: (() => {
+      const one = got.firsts.find((first) => first.marks.includes('go'))
+      return one ? { gap: Math.round(one.gap), work: Math.round(one.work ?? 0), marks: one.marks } : null
+    })(),
     opening: spread(opening),
     racing: spread(racing),
     segments: segments.map(spread),
@@ -617,10 +878,60 @@ async function measureJank(screenName, track, quality) {
     for (const [name, ms] of profile.inclusive) console.log(`    ${String(ms).padStart(6)}  ${name}`)
     console.log('  busiest by self time (ms a second):')
     for (const [name, ms] of profile.self) console.log(`    ${String(ms).padStart(6)}  ${name}`)
+    console.log('  by what started the task (ms a second):')
+    for (const [name, ms] of profile.entries) console.log(`    ${String(ms).padStart(6)}  ${name}`)
     if (profile.callers.length > 0) console.log('  callers (ms a second of the callee self time):')
     for (const [name, ms] of profile.callers) console.log(`    ${String(ms).padStart(6)}  ${name}`)
   }
+  const qs = (one, unit = 'ms') => `n ${one.n} p50 ${one.p50} p95 ${one.p95} p99 ${one.p99} max ${one.max} ${unit}`
+  console.log(`  key to step: ${qs(keys.toStep)}; to drawn: ${qs(keys.toDrawn)}; waited a frame or more: ${keys.waited}`)
+  if (net) {
+    console.log(`  others: ${net.arrivals} frames in; spacing ${qs(net.spacing)}; late ${qs(net.late)}`)
+    console.log(`  others drawn: carried on ${net.aheadShare} %, standing ${net.staleShare} %; behind ${qs(net.lag)}; buffer ${qs(net.buffer)}`)
+    console.log(`  others' jumps > 0.25 m: ${net.jumpsPerKartMinute} a kart a minute; ${qs(net.jumps, 'm')}`)
+  }
   console.log(`  load to GO ${row.loadToGo} s (warming ${row.warmMs ?? '-'} ms); GO ±2 s: longest ${row.nearGo.max} ms, ${row.nearGo.over33} over 33; after GO the GPU took on ${row.afterGo ? `${row.afterGo.programs} programs, ${row.afterGo.geometries} geometries, ${row.afterGo.textures} textures` : '-'}`)
+  console.log(`  collections in the race: ${row.gcs ?? '-'} (${row.gcsLong ?? '-'} in a long frame); GO's frame: ${row.goFrame ? `${row.goFrame.gap} ms (its JS ${row.goFrame.work} ms; ${row.goFrame.marks.join(', ')})` : '-'}`)
+  if (heap) {
+    row.heap = heap
+    console.log(`  allocated ${heap.kBPerSecond} kB a second over ${heap.seconds.toFixed(1)} s; by function (kB/s):`)
+    for (const [name, kB] of heap.self) console.log(`    ${String(kB).padStart(6)}  ${name}`)
+    console.log('  by stack (kB/s):')
+    for (const [name, kB] of heap.stacks) console.log(`    ${String(kB).padStart(6)}  ${name}`)
+  }
+  if (momentProfile) {
+    const started = got.started
+    const go = got.firsts.find((first) => first.marks.includes('go'))
+    const windows = [
+      go && ['GO and the half second after it', started + go.from, started + go.from + 500],
+    ].filter(Boolean)
+    // The longest frames of GO's half second, each on its own
+    if (go) {
+      const near = got.long
+        .filter((frame) => frame.from >= go.from && frame.from < go.from + 500)
+        .sort((a, b) => b.gap - a.gap)
+        .slice(0, 2)
+      for (const frame of near) {
+        windows.push([`a long frame ${Math.round(frame.from - go.from)} ms after GO (${(frame.marks.join(',') || '-')})`, started + frame.from, started + frame.from + frame.gap])
+      }
+    }
+    console.log(`  profile from ${Math.round(pageAtStart - started)} ms (the loop's clock); load gaps over 100 ms: ${JSON.stringify(row.loadGaps)}`)
+    if (go) {
+      const after = got.long.filter((frame) => frame.from >= go.from && frame.from < go.from + 500)
+      console.log(`  GO's half second: the GO frame ${Math.round(go.gap)} ms, long frames after it ${after.map((frame) => `${Math.round(frame.gap)} ms (JS ${Math.round(frame.work)}; ${frame.marks.join(',') || '-'})`).join(', ') || 'none'}`)
+    }
+    const cuts = windows.map(([name, from, to]) => [name, Math.round(to - from), profileWindow(momentProfile, pageAtStart, from, to)])
+    if (loadProfile) {
+      for (const one of busyStretches(loadProfile, 2)) cuts.push([`the page's load, busy from ${one.at} ms`, one.ms, one])
+    }
+    for (const one of busyStretches(momentProfile, 3)) cuts.push([`the race's setup, busy from ${one.at} ms of the profile`, one.ms, one])
+    for (const [name, length, cut] of cuts) {
+      console.log(`  ${name} (${length} ms), self ms:`)
+      for (const [fn, ms] of cut.self) console.log(`    ${String(ms).padStart(6)}  ${fn}`)
+      console.log('  inclusive ms:')
+      for (const [fn, ms] of cut.inclusive) console.log(`    ${String(ms).padStart(6)}  ${fn}`)
+    }
+  }
   console.log(`  first times (frames, longest ms, programs): ${Object.entries(row.firsts).map(([name, one]) => `${name} ${one.count}/${one.max}/${one.programs}`).join('  ')}`)
   console.log(line('opening', row.opening))
   console.log(line('racing', row.racing))

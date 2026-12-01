@@ -79,6 +79,14 @@ export interface JankLog {
   phase: JankPhase
   race: number
   /**
+   * 2026-11-30 (docs/KART-NETCODE.md §27, ROADMAP Q4): a key's way to the picture. For each driving
+   * key pressed: ms from the key's event to the start of the frame whose first step read it, to the
+   * end of that frame's drawing, and the frames it waited (0: the very next frame stepped with it)
+   */
+  readonly keys: { readonly toStep: number; readonly toDrawn: number; readonly frames: number }[]
+  /** The other karts' frames and how they were drawn (race/remotes.ts); a race in a room only */
+  readonly net: JankNet
+  /**
    * 2026-11-30 (docs/KART-PERF.md §18): ms since the loop started when the scene was made ready
    * (KartScene.prewarm; null until then), and when GO came
    */
@@ -92,7 +100,67 @@ export interface JankLog {
    * burst, a shield, a mirror, a wall), long or not: its marks, the gap that ended it, and the
    * programs it added
    */
-  readonly firsts: { readonly marks: readonly string[]; readonly gap: number; readonly programs: number; readonly race: number }[]
+  readonly firsts: {
+    readonly marks: readonly string[]
+    /** §19: ms since the loop started at the frame's start, and its JS time */
+    readonly from: number
+    readonly gap: number
+    readonly work: number
+    readonly programs: number
+    readonly race: number
+  }[]
+  /**
+   * 2026-11-30 (docs/KART-PERF.md §19): collections seen in the race (the JS heap shrank by more than
+   * GC_MB from one frame to the next, from GO on), and of them the ones whose frame was long
+   */
+  gcs: number
+  gcsLong: number
+}
+
+/** A heap that shrank by more than this (MB) from one frame to the next was a collection */
+const GC_MB = 1
+
+/** Values kept per list in JankNet, at most */
+const NET_KEEP = 40_000
+
+/**
+ * 2026-11-30 (docs/KART-NETCODE.md §27): the other karts as this browser got them and drew them
+ */
+export interface JankNet {
+  /** Frames taken in from the others */
+  arrivals: number
+  /** ms between two frames of the same kart coming in (this browser's clock) */
+  readonly spacing: number[]
+  /** ms a frame came after its kart's quickest (the jitter the drawing has to hide) */
+  readonly late: number[]
+  /** Karts drawn a frame, kart by kart: between two frames, carried on past the newest, standing */
+  between: number
+  ahead: number
+  stale: number
+  /** ms a kart is drawn behind where it is (the room's clock), each kart every frame */
+  readonly lag: number[]
+  /** ms the drawing is held behind the newest frame (the interpolation's buffer), every frame */
+  readonly buffer: number[]
+  /** m a drawn kart jumped off its own path from one frame to the next (over JUMP_M only) */
+  readonly jumps: number[]
+}
+
+/** A drawn kart that moved this far (m) off where its speed would take it jumped */
+export const JUMP_M = 0.25
+
+/** Keeps a value while measuring, up to NET_KEEP of each */
+export function jankKeep(list: number[], value: number): void {
+  if (list.length < NET_KEEP) list.push(value)
+}
+
+/** From this many race seconds on the others are measured: the start's catching up left out */
+const NET_FROM_SECONDS = 3
+
+/** The other karts' measures, while a race is measured and on; null otherwise */
+export function jankNet(): JankNet | null {
+  return measured && measured.phase === 'racing' && measured.race >= NET_FROM_SECONDS
+    ? measured.net
+    : null
 }
 
 /** The marks of a first time (jankFirst, and GO) */
@@ -182,11 +250,25 @@ export function startJank(): JankRecorder | null {
     renders: 0,
     phase: 'free',
     race: 0,
+    keys: [],
+    net: {
+      arrivals: 0,
+      spacing: [],
+      late: [],
+      between: 0,
+      ahead: 0,
+      stale: 0,
+      lag: [],
+      buffer: [],
+      jumps: [],
+    },
     warmed: null,
     go: null,
     atGo: null,
     now: null,
     firsts: [],
+    gcs: 0,
+    gcsLong: 0,
   }
   measured = log
   const observers: PerformanceObserver[] = []
@@ -250,7 +332,12 @@ export function startJank(): JankRecorder | null {
         log.count++
         const firsts = [...before.marks, ...between].filter((mark) => FIRSTS.test(mark))
         if (firsts.length > 0) {
-          log.firsts.push({ marks: firsts, gap, programs: before.programs, race: before.race })
+          log.firsts.push({ marks: firsts, from: lastNow - log.started, gap, work: before.work, programs: before.programs, race: before.race })
+        }
+        const drop = Math.max(0, (lastHeap - heap) / 1e6)
+        if (before.phase === 'racing' && drop > GC_MB) {
+          log.gcs++
+          if (gap > LONG_MS) log.gcsLong++
         }
         if (gap > LONG_MS) {
           log.long.push({
@@ -258,7 +345,7 @@ export function startJank(): JankRecorder | null {
             from: lastNow - log.started,
             gap,
             marks: [...before.marks, ...between],
-            heapDrop: Math.max(0, (lastHeap - heap) / 1e6),
+            heapDrop: drop,
           })
         }
       }

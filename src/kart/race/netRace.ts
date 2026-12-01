@@ -72,6 +72,7 @@ import type { SpikeNet } from '../spikeLoop.ts'
 import { createRemotes, type RemotePose } from './remotes.ts'
 import { gestureAt } from '../driverGestures.ts'
 import { raceEpochNow, raceNow } from './raceClock.ts'
+import { jankKeep, jankNet } from '../jank.ts'
 
 /**
  * Clock pings: quick ones until the clock is settled (2026-11-23, shared/kart/net.ts's
@@ -672,6 +673,16 @@ export function createRaceNet(options: RaceNetOptions): RaceNet {
       poses = onGrid(remotes.poses(raceNow() / 1000), view)
       debug.others = poses.filter((pose) => !pose.stale).length
       const at = roughNow()
+      // 2026-11-30 (docs/KART-NETCODE.md §27): while measuring, how far behind its now each is drawn
+      const measure = jankNet()
+      const goAtNow = options.goAt()
+      const server = serverNow()
+      if (measure && goAtNow !== null && server !== null && server > goAtNow) {
+        const race = (server - goAtNow) / 1000
+        for (const pose of poses) {
+          if (pose.time !== undefined && !pose.stale && !pose.frame.finished) jankKeep(measure.lag, (race - pose.time) * 1000)
+        }
+      }
       // A team race: whose team boost burns now, by the room's word (their flames are blue)
       const burning = view.teams
         ? new Set(

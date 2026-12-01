@@ -69,6 +69,14 @@ export function raceProgress(
 ): number {
   const count = track.gates.length
   const passed = gatesPassed(crossings, nextGate, count)
+  const lines = trackLines(track)
+  if (!lines) {
+    // 2026-11-30 (docs/KART-PERF.md §19): asked for every kart every frame; the same sums as below
+    // (`share` of the two gates' middles) with nothing made on the way
+    const a = track.gates[(nextGate - 1 + count) % count]!
+    const b = track.gates[nextGate % count]!
+    return passed + shareBetween((a.ax + a.bx) / 2, (a.az + a.bz) / 2, (b.ax + b.bx) / 2, (b.az + b.bz) / 2, x, z)
+  }
   const mid = (gate: Track['gates'][number]) => ({
     x: (gate.ax + gate.bx) / 2,
     z: (gate.az + gate.bz) / 2,
@@ -81,13 +89,16 @@ export function raceProgress(
   // On a track with branches (2026-11-20): the furthest the kart has come from any line of the
   // gate behind towards any line of the next (it is on the road it has come furthest along), so
   // that the share does not jump back where the roads part and meet
-  const lines = trackLines(track)
-  if (lines) {
-    const behind = lines[(nextGate - 1 + count) % count]!.map((line) => mid(line.gate))
-    const ahead = lines[nextGate % count]!.map((line) => mid(line.gate))
-    return passed + Math.max(...behind.flatMap((a) => ahead.map((b) => share(a, b))))
-  }
-  return passed + share(mid(track.gates[(nextGate - 1 + count) % count]!), mid(track.gates[nextGate % count]!))
+  const behind = lines[(nextGate - 1 + count) % count]!.map((line) => mid(line.gate))
+  const ahead = lines[nextGate % count]!.map((line) => mid(line.gate))
+  return passed + Math.max(...behind.flatMap((a) => ahead.map((b) => share(a, b))))
+}
+
+/** `raceProgress`'s share of the way from a gate's middle (ax, az) to the next's (bx, bz) */
+function shareBetween(ax: number, az: number, bx: number, bz: number, x: number, z: number): number {
+  const span = Math.max(1, Math.hypot(bx - ax, bz - az))
+  const left = Math.hypot(bx - x, bz - z)
+  return Math.max(0, Math.min(0.999, 1 - left / span))
 }
 
 // ── Judging frames on the server ─────────────────────────────────────────────────────────────
@@ -98,6 +109,16 @@ export function raceProgress(
  * (karts.ts), so that a faster kart or a faster tuning moves it too (e10-t05a)
  */
 export function speedCapFor(kart: KartId): number {
+  // 2026-11-30 (docs/KART-PERF.md §19): the same every time for a kart, and asked of every frame a
+  // room takes in: worked out once (two whole tunings each time it was worked out)
+  let cap = speedCaps.get(kart)
+  if (cap === undefined) speedCaps.set(kart, (cap = workSpeedCap(kart)))
+  return cap
+}
+
+const speedCaps = new Map<KartId, number>()
+
+function workSpeedCap(kart: KartId): number {
   // Either feel (2026-11-17): the classic is the default, and the arcade (old) preset can still be
   // chosen on the tuning panel, which a race room drives with
   return Math.max(
