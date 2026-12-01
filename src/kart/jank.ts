@@ -96,6 +96,13 @@ export interface JankLog {
   atGo: JankCounts | null
   now: JankCounts | null
   /**
+   * 2026-12-01 (docs/KART-PERF.md §20): ms since the loop started when its first frame on screen
+   * began (null until then), and what the GPU held just before that frame was drawn: what it took on
+   * after is what the player waited for on screen
+   */
+  shown: number | null
+  atShown: JankCounts | null
+  /**
    * Each frame that saw something for the first time (FIRSTS: GO, a boost's kind, a shot, a hit's
    * burst, a shield, a mirror, a wall), long or not: its marks, the gap that ended it, and the
    * programs it added
@@ -266,6 +273,8 @@ export function startJank(): JankRecorder | null {
     go: null,
     atGo: null,
     now: null,
+    shown: null,
+    atShown: null,
     firsts: [],
     gcs: 0,
     gcsLong: 0,

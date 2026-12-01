@@ -35,7 +35,7 @@ import type { BoardRunDone, SpikeHud, SpikeStats, SpikeTrial } from './spikeLoop
 import type { BoardChase } from './board/chase.ts'
 import { formatTime } from '../../shared/kart/timeTrial.ts'
 import { SPIKE_COURSES, spikeTrack, type SpikeCourse } from './courses.ts'
-import { RACE_ENGINE } from './load/kartLoad.ts'
+import { RACE_ENGINE, withWarm } from './load/kartLoad.ts'
 import { KartLoading } from './load/KartLoading.tsx'
 import { useKartLoad } from './load/useKartLoad.ts'
 import { KART_COMPACT } from './layout.ts'
@@ -249,12 +249,15 @@ export function SpikePage({
     `${course}|${track?.id}|${body}`,
   )
   const engine = load.engine
+  // 2026-12-01 (docs/KART-PERF.md §20): the scene made ready (every shader compiled) before its
+  // first frame, the loading screen up and its bar moving meanwhile
+  const [warm, setWarm] = useState(0)
 
   useEffect(() => {
     if (!stage.current || !engine) return
     if (asked && !drivers) return
     try {
-      return engine.startSpikeLoop(stage.current, {
+      const stop = engine.startSpikeLoop(stage.current, {
         controls: () => controls.current,
         onStats: setStats,
         onHud: setHud,
@@ -290,7 +293,13 @@ export function SpikePage({
           ? { onBoardRun: setBoardRun }
           : {}),
         ...(chaseGhost ? { ghost: chaseGhost } : {}),
+        onWarm: setWarm,
       })
+      // The next scene (another track, quality, kart) is made ready from nothing again
+      return () => {
+        stop()
+        setWarm(0)
+      }
     } catch {
       // The probe passed but three.js still could not start
       queueMicrotask(() => setFailure('noWebgl'))
@@ -459,11 +468,11 @@ export function SpikePage({
       <Stage ref={stage} role="img" aria-label={t('kart.spike.canvas')} />
       {/* 2026-11-23 (audio/unlock.ts): on the grid, a tap for the sound if the browser holds it back */}
       {trial?.phase === 'countdown' && <SoundTap label={t('kart.race.soundTap')} />}
-      {!engine && (
+      {(!engine || warm < 1) && (
         <KartLoading
           t={t}
           track={course === 'custom' ? customName : t(`kart.course.${course}`)}
-          progress={load.progress}
+          progress={withWarm(load.progress, !!engine, warm)}
           failed={load.failed}
           onRetry={load.retry}
           bindings={bindings}

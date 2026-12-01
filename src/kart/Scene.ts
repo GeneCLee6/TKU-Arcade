@@ -37,7 +37,7 @@ import { DRIVER_DETAIL } from './art/driverModel.ts'
 import { releaseSharedTextures } from './art/sharedTextures.ts'
 import { nextResolution, SHED_SECONDS, startResolution } from './resolution.ts'
 import { createKartEffects, type KartEffects } from './art/effects.ts'
-import { buildKartEnvironment } from './art/kartParts.ts'
+import { kartEnvironmentSteps } from './art/kartParts.ts'
 import { createPost, type PostFrame } from './post.ts'
 import { createSpeedLines } from './art/speedLines.ts'
 import {
@@ -387,10 +387,11 @@ export function* kartSceneSteps(
   }
 
   // What every kart's paint reflects (2026-11-18): the track's own sky, with bright panels in it
-  // (not where the processor draws: making the map alone takes it seconds, and the paint is plain)
+  // (not where the processor draws: making the map alone takes it seconds, and the paint is plain).
+  // 2026-12-01 (docs/KART-PERF.md §20): its shaders compiled in the background first, waited for
   const environment = software
     ? null
-    : buildKartEnvironment(renderer, theme.skyTop, theme.skyHorizon)
+    : yield* kartEnvironmentSteps(renderer, theme.skyTop, theme.skyHorizon)
   yield
   // 2026-11-22 (#99): the bodies' fine detail by the quality (art/bodyDetail.ts): none on low
   // 2026-11-23 (§4.86): and the drivers' (art/driverModel.ts): plain and still on low

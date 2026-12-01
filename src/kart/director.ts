@@ -319,7 +319,7 @@ export function* groupAngleSteps(
   y = 0,
   halfAngle = GROUP_HALF_ANGLE,
   reducedMotion = false,
-): Generator<void, GroupAngle> {
+): Steps<GroupAngle> {
   if (!blocked || spots.length === 0) return 'front'
   let best: { angle: GroupAngle; hidden: number } | null = null
   for (const angle of GROUP_ANGLES) {
