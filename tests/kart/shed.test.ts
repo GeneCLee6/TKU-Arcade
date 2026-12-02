@@ -7,15 +7,26 @@ import {
   SHED_AFTER,
   SHED_LEVELS,
   SHEDDING,
+  STEADY_LEVEL,
+  STEADY_RESTORE_AFTER,
+  steadyThirty,
+  type FrameRate,
   type Shed,
 } from '../../src/kart/shed.ts'
 
 /** `seconds` of frames `gapMs` apart, each with `workMs` of JS; the levels it changed to */
-function run(shed: Shed, seconds: number, gapMs: number, workMs: number, allowed = true): number[] {
+function run(
+  shed: Shed,
+  seconds: number,
+  gapMs: number,
+  workMs: number,
+  allowed = true,
+  rate: FrameRate = 'auto',
+): number[] {
   const changes: number[] = []
   const frames = Math.round((seconds * 1000) / gapMs)
   for (let i = 0; i < frames; i++) {
-    const level = shed.frame(gapMs, workMs, allowed)
+    const level = shed.frame(gapMs, workMs, allowed, rate)
     if (level !== null) changes.push(level)
   }
   return changes
@@ -53,7 +64,7 @@ describe('shedding the picture when the processor cannot keep up', () => {
 
   it('goes no lower than the last level, however long it is slow', () => {
     const shed = createShed()
-    slow(shed, 600)
+    run(shed, 600, 33.3, 25, true, '60')
     expect(shed.level).toBe(SHED_LEVELS)
   })
 
@@ -117,5 +128,88 @@ describe('shedding the picture when the processor cannot keep up', () => {
       expect(Number(now.bloom)).toBeLessThanOrEqual(Number(before.bloom))
       expect(now).not.toEqual(before)
     }
+  })
+})
+
+describe('a steady 30 past the last level (§24)', () => {
+  /** Paced at 30: frames 33 ms apart, the JS of each as given */
+  const paced = (shed: Shed, seconds: number, workMs: number, rate: FrameRate = 'auto') =>
+    run(shed, seconds, 33.3, workMs, true, rate)
+
+  it('still too slow at the last level, the frames go to a steady 30, and no further', () => {
+    const shed = createShed()
+    expect(slow(shed, 600)).toEqual([1, 2, 3, 4, 5, STEADY_LEVEL])
+    expect(shed.level).toBe(STEADY_LEVEL)
+    expect(steadyThirty(shed.level, 'auto')).toBe(true)
+    expect(steadyThirty(SHED_LEVELS, 'auto')).toBe(false)
+  })
+
+  it('a machine that keeps up never paces', () => {
+    const shed = createShed()
+    fine(shed, 600)
+    expect(steadyThirty(shed.level, 'auto')).toBe(false)
+  })
+
+  it('stays at 30 while a frame takes most of 33 ms, however long', () => {
+    const shed = createShed()
+    slow(shed, 600)
+    expect(paced(shed, 600, 20)).toEqual([])
+    expect(shed.level).toBe(STEADY_LEVEL)
+  })
+
+  it('back to 60 only after a long run whose frames would fit a 60 Hz frame with room to spare', () => {
+    const shed = createShed()
+    slow(shed, 600)
+    // The cooling after the last change has long passed; light frames from now on
+    expect(paced(shed, STEADY_RESTORE_AFTER - 2, 6)).toEqual([])
+    expect(paced(shed, 5, 6)).toEqual([SHED_LEVELS])
+    expect(steadyThirty(shed.level, 'auto')).toBe(false)
+  })
+
+  it('back to 60 not before the steady 30 has been kept a good while (the block)', () => {
+    const shed = createShed()
+    while (shed.level < STEADY_LEVEL) slow(shed, 1)
+    // Just after: light frames at once do not bring 60 back before the block runs out
+    expect(paced(shed, BLOCK_SECONDS - 5, 6)).toEqual([])
+    expect(shed.level).toBe(STEADY_LEVEL)
+  })
+
+  it('back at 60 and slow again at once: 30 again, and 60 out of reach twice as long', () => {
+    const shed = createShed()
+    slow(shed, 600)
+    paced(shed, STEADY_RESTORE_AFTER + 5, 6)
+    expect(shed.level).toBe(SHED_LEVELS)
+    expect(slow(shed, COOL_SECONDS + SHED_AFTER + 0.5)).toEqual([STEADY_LEVEL])
+    expect(paced(shed, BLOCK_SECONDS + 5, 6)).toEqual([])
+    expect(shed.level).toBe(STEADY_LEVEL)
+    expect(paced(shed, BLOCK_SECONDS + STEADY_RESTORE_AFTER, 6)).toEqual([SHED_LEVELS])
+  })
+
+  it("the setting's 60 never paces, and leaves a steady 30 at once", () => {
+    const shed = createShed()
+    run(shed, 600, 33.3, 25, true, '60')
+    expect(shed.level).toBe(SHED_LEVELS)
+    expect(steadyThirty(shed.level, '60')).toBe(false)
+    const other = createShed()
+    slow(other, 600)
+    expect(other.frame(33.3, 25, true, '60')).toBe(SHED_LEVELS)
+  })
+
+  it("the setting's 30 paces whatever the level, and judges a second by 30's measure", () => {
+    const shed = createShed()
+    expect(steadyThirty(0, '30')).toBe(true)
+    // On time at 30 (33 ms apart, light JS): nothing shed
+    expect(paced(shed, 120, 8, '30')).toEqual([])
+    // Falling behind 30 with the JS most of it sheds the picture, but never past its last level
+    run(shed, 600, 50, 40, true, '30')
+    expect(shed.level).toBe(SHED_LEVELS)
+  })
+
+  it('with the automatic picture off, no steady 30 either (unless the setting asks for it)', () => {
+    const shed = createShed()
+    slow(shed, 600)
+    expect(shed.frame(33.3, 25, false)).toBe(0)
+    expect(run(shed, 600, 33.3, 25, false)).toEqual([])
+    expect(steadyThirty(shed.level, 'auto')).toBe(false)
   })
 })
