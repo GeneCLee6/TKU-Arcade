@@ -144,6 +144,7 @@ export function PromotionBoard({
             />
           ))}
         </Svg>
+        <Marks layout={layout} selected={selected} />
         {/* 2026-11-30 (docs/BOARD-PERF.md §3.5): the pulsing ring of whose turn it is, over the board
             and out of its drawing. Inside it, every frame of the pulse laid out and drew all of the
             board again (three quarters of a slowed phone's time while the game waits on a roll);
@@ -332,10 +333,9 @@ const Cells = memo(function Cells({
   // back to the board lands on what the game is about right now
   const [focused, setFocused] = useState<string | null>(null)
   const tabStop = focused ?? selected ?? START_CELL
-  // 2026-11-30 (docs/BOARD-PERF.md §3.2): the same map while the selection stays, and each cell
-  // memoised, so that picking a cell draws again only the cells whose look changes (the old and the
-  // new selection, their destinations, the focus), not all 79
-  const leadsTo = useMemo(() => destinations(selected), [selected])
+  // 2026-11-30 (docs/BOARD-PERF.md §3.2): each cell memoised, so that picking a cell renders again
+  // only the old and the new selection (aria-pressed, the Tab stop), not all 79. 2026-12-02 (§8):
+  // what picking one changes in the drawing is in `Marks`, a layer of its own
 
   const onKeyDown = useCallback(
     (event: KeyboardEvent, id: string) => {
@@ -360,16 +360,9 @@ const Cells = memo(function Cells({
           key={box.id}
           box={box}
           selected={box.id === selected}
-          // Selected wins over whose turn it is: the outline says one thing at a time
-          outline={
-            box.id === selected
-              ? paint.select
-              : box.id === here && hereSeat !== null
-                ? seatColor(hereSeat)
-                : null
-          }
+          // The selection's own outline is drawn over this one, in `Marks`
+          outline={box.id === here && hereSeat !== null ? seatColor(hereSeat) : null}
           tabStop={box.id === tabStop}
-          faces={leadsTo.get(box.id)}
           onSelect={onSelect}
           onKeyDown={onKeyDown}
           onFocusCell={setFocused}
@@ -387,7 +380,6 @@ const Cell = memo(function Cell({
   selected,
   outline,
   tabStop,
-  faces,
   onSelect,
   onKeyDown,
   onFocusCell,
@@ -399,7 +391,6 @@ const Cell = memo(function Cell({
   selected: boolean
   outline: string | null
   tabStop: boolean
-  faces: Face[] | undefined
   onSelect(cell: string): void
   onKeyDown(event: KeyboardEvent, id: string): void
   onFocusCell(cell: string | null): void
@@ -462,7 +453,6 @@ const Cell = memo(function Cell({
           strokeWidth={4}
         />
       )}
-      <Badges box={box} faces={faces} t={t} />
     </CellGroup>
   )
 })
@@ -606,6 +596,39 @@ function EndCell({ box, t, full }: { box: CellBox; t: Translate; full: string })
 
 const BADGE = 20
 
+/**
+ * 2026-12-02 (docs/BOARD-PERF.md §8): what picking a cell changes in the drawing (its outline, and
+ * the stamps on where each result leads) on a layer of its own over the board, at the board's
+ * coordinates, so that a pick or a close paints this layer and not the whole board. It says nothing
+ * to a screen reader: the cells' aria-pressed does, as before
+ */
+const Marks = memo(function Marks({ layout, selected }: { layout: BoardLayout; selected: string | null }) {
+  const t = useT()
+  const leadsTo = useMemo(() => destinations(selected), [selected])
+  const box = selected ? layout.byId.get(selected) : undefined
+  return (
+    <MarksLayer viewBox={`0 0 ${layout.width} ${layout.height}`} aria-hidden="true" data-board-marks="">
+      {box && (
+        <rect
+          x={box.x + 1.5}
+          y={box.y + 1.5}
+          width={box.width - 3}
+          height={box.height - 3}
+          rx={3}
+          fill="none"
+          stroke={paint.select}
+          strokeWidth={4}
+          data-selected-outline={box.id}
+        />
+      )}
+      {[...leadsTo].map(([id, faces]) => {
+        const to = layout.byId.get(id)
+        return to ? <Badges key={id} box={to} faces={faces} t={t} /> : null
+      })}
+    </MarksLayer>
+  )
+})
+
 /** Where the selected cell leads: a small coloured stamp of each result that goes here */
 function Badges({ box, faces, t }: { box: CellBox; faces: Face[] | undefined; t: Translate }) {
   if (!faces) return null
@@ -617,7 +640,7 @@ function Badges({ box, faces, t }: { box: CellBox; faces: Face[] | undefined; t:
       {faces.map((face, at) => {
         const x = left + at * (BADGE + 3)
         return (
-          <g key={face} data-badge={face}>
+          <g key={face} data-badge={face} data-badge-cell={box.id}>
             <rect
               x={x}
               y={top}
@@ -741,6 +764,16 @@ function Ring({
 const BoardFrame = styled.div`
   position: relative;
   max-width: none;
+`
+
+/** Over the board and under the turn's ring; its own compositing layer, so the board is not painted again */
+const MarksLayer = styled.svg`
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  will-change: transform;
 `
 
 const RingLayer = styled.div`

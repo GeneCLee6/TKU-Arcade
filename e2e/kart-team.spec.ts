@@ -45,11 +45,8 @@ test('two people on opposite sides and a computer kart race a team race', async 
   await expect(bobTeams.getByRole('button', { name: 'Put Ann on Sunset' })).toHaveCount(0)
   // The host adds a computer kart, which fills the smaller side, and then moves it to blue
   await ann.getByRole('button', { name: 'Close' }).click()
-  // (2026-12-01: through the Room panel, as kart-race.spec.ts: at 480 x 320 the open place's own
-  // button is under the row of places, docs/NEXT.md)
-  await ann.getByTestId('kart-lobby-settings').click()
-  await ann.getByTestId('kart-room-bots-add').click()
-  await ann.getByRole('button', { name: 'Close' }).click()
+  // (2026-12-02: the open place's own button, reachable at 480 x 320 again: a sign for its words)
+  await ann.getByTestId('kart-lobby-add-bot').click()
   await expect(ann.getByTestId('bot-member')).toHaveText(/\(CPU\)$/)
   await ann.getByTestId('kart-lobby-teams').click()
   await expect(annTeams.locator('li')).toHaveCount(3)
