@@ -1016,3 +1016,85 @@ CPU profile（大屯 中、單機，GO 後 20 秒起 15 秒，各一次）：
 1. **實機**：中階手機設定切「60」與「穩定 30」各跑一場，看哪個順；`__kartSpike.render` 看自動模式有沒有進 30（`shed` 6）。
 2. 4× 量到的幀外 long task（React、瀏覽器，§24.4 那場多出 40 秒）：profile 看是哪個 React 更新或瀏覽器工作，拆掉或移到畫的那一幀。
 3. §23.4 第 3 點（車身漆依材質排序、近版燈與貼花合併）。
+
+## 25. 比賽中「幀外」的主執行緒時間：按來源拆開，拆掉便宜的那幾項（2026-12-02，ROADMAP Q3 第七輪，`feat/smooth-race-long-tasks`）
+
+§24 的結論：CPU 3×–4× 連穩定 30 都撐不住，`--scene jank` 的長幀原因第一名是「幀外的 long task（React、瀏覽器）」。這一輪先把那段時間錄下來按來源分類，再照投報率拆。物理不動（`flatGolden`、`branchGolden` 與整個 `tests/kart` 照舊過），外觀與行為不變。
+
+### 25.1 量法：`kart-fps.mjs --scene jank --trace 10`（`scripts/kart-trace.mjs`）
+
+- GO 後 10 秒起，先數 10 秒的 **React commit 與各元件 render 次數**（頁面最先載入一個假的 React DevTools hook：每次 commit 走一遍 fiber 樹，找「這次新換上、而且有 PerformedWork」的元件）與 **DOM 變動**（MutationObserver，依最近的 `data-testid`、屬性名、元素）。走樹本身有成本，所以和下面的 trace 分開兩段。
+- 接著錄 10 秒 **CDP Tracing**（`devtools.timeline`、`toplevel`、`invalidationTracking`、V8 取樣 profiler）。主執行緒切成一個個 task：有 `FireAnimationFrame` 的是「畫面那一幀」，rAF 回呼本身算幀內，同一個 task 裡回呼之後的 style／layout／paint／layerize／commit 另算一列「幀的 rendering」；其他 task 都是**幀外**，依起頭分類（timer 與它的函式、event、function call——再用取樣的堆疊命名成 `socket.onmessage`、`worker.onmessage`、React 的 `performWorkUntilDeadline`……、瀏覽器自己的）。另外印 style／layout／paint 的 invalidation 依元素、layout 次數與 dirty 物件數、React 依元件的取樣時間。trace 的取樣 profiler 啟動成本（`CpuProfiler::StartProfiling`，有時一秒上百 ms）扣掉不算。名字要 `vite build --minify false`。
+- 腳本另外印「GO 後的 long task 數」（PerformanceObserver，> 50 ms）。
+- 情境：手機 844×390@3、河濱、中畫質、CPU 4×、困難 7 台、道具賽、2 圈；單機與多人房（房主＋7 台房間電腦車）。前＝`origin/main` `f9f79c6`，後＝這個分支；一次一個 `vite preview`，換 dist 就重開。
+
+### 25.2 前：幀外與幀後是什麼（CPU 4×，ms／秒，兩次）
+
+| 來源 | 單機 | 多人房 |
+| --- | --- | --- |
+| rAF 回呼（幀內，參考） | 533–593 | 399–462 |
+| **幀的 rendering**（回呼之後的 style、layout、paint、layerize、commit） | **138–151**（style 23–30、layout 28–31、paint＋layerize＋prepaint 42–44、commit 9、hit test 7、未標記 29–31） | **158–178**（style 35–38、layout 28–30、paint 系 40–49） |
+| React（`performWorkUntilDeadline`，8–9 次/秒） | 26–33 | 36 |
+| 房間電腦車 worker 的訊息（`worker.onmessage`，**142 次/秒**） | — | **48–50** |
+| 房間 socket 的訊息（`socket.onmessage`，142 次/秒，其中一半是反序列化、mojo） | — | 71–72 |
+| 音樂排程（`musicPlayer` 的 50 ms 計時器，限速下 9–13 次/秒） | 9–10 | 8–10 |
+| 瀏覽器自己的空 task（190–230 次/秒） | 8–13 | 8 |
+| 其他計時器（名次 300 ms、手把 300 ms、聲音解鎖 400 ms）、按鍵 | 3–6 | 3–5 |
+| GC（獨立 task） | 0–3 | < 1 |
+| **幀外合計** | **53–68** | **179–183** |
+
+（幀外沒有任何一個 task 超過 50 ms：「> 50 ms 的 long task」其實全是**畫面那一幀自己**——rAF 回呼加上回呼之後的 rendering。§15 的 `causeOf` 把「間隔裡有 long task」記成「幀外」，是因為 PerformanceObserver 的 long task 也包括那一幀本身。）
+
+每秒的 DOM 變動與 React（前）：
+
+- **名牌**（`placeTags`）：每幀每個名牌寫 `display` 與 `transform`，84–157 次/秒 style 變動，每次一個 style recalc。
+- **計時賽的時間**（`RaceClock`）：每幀兩個 `textContent =`，60 次/秒把文字節點拿掉再放新的；**插入節點會讓瀏覽器重看 `GlobalStyle` 的 `:root:has([data-game=…])`**（主題色），invalidation 記錄裡「HTML (Affected by :has())」56 次/秒——等於每幀整頁重算 style。
+- **小地圖**：每幀改 SVG `<g transform>` 與下一個關門的 4 個屬性（值沒變也寫），每次 SVG layout＋重畫整張圖（道路、虛線）。
+- **HUD**：速度每 100 ms 變一次就整個 `Hud` 重畫，帶著 20 格集氣、儲存的噴射等 22 個 `styled.i`（139–176 render/秒）。
+- 多人房：房間電腦車在 worker 裡跑，**每台車的每一格 frame 各 postMessage 一次**給頁面轉送（142 次/秒），每次一個 task。房間頁的「直播中」點（`StatusTag::after`，`steps(2)` 動畫）在比賽畫面底下每幀一次 style recalc。
+
+### 25.3 做了什麼
+
+1. **計時賽的時間寫進原本的文字節點**（`src/kart/ui/domText.ts` 的 `writeText`，`RaceClock` 用）：改 `nodeValue`，不換節點，`:has()` 的整頁 style 重算消失（56 → 0–1 次/秒）。挑戰、編輯器試跑、計時賽共用同一個 `RaceClock`。
+2. **名牌只寫變了的 style**（`placeTags`，記住每個元素上次寫的 `display`／`transform`；也不再每幀 `querySelector`）。試過讓名牌各自 `will-change: transform` 成一層：layerize 變貴、paint 沒省，拿掉了。
+3. **小地圖拆層**（`Minimap.tsx`）：道路那張 SVG 之後不再變；下一個關門與別人的點放到上面一張自己一層的 SVG（關門只在過門時寫）；**自己的車**改成一個 HTML 層，用 CSS `transform`（box 的百分比，照 `xMidYMid meet` 的換算）移動、旋轉，箭頭在自己的小 SVG 裡以同樣比例畫——合成器移動，沒有 SVG layout 也沒有重畫。截圖前後對照一致。
+4. **HUD 的速度不經 React**（`Hud.tsx` 的 `LiveSpeed`）：從 HUD store 訂閱，直接寫數字與 `aria-label`；`LiveHud` 用 `sameButSpeed` 比較，只差速度就不重畫。集氣格與儲存的噴射拆成 `memo` 元件（`Gauge`、`ChargeRow`），HUD 其他欄位變時也只有變的那塊重畫。`hudStore` 還是 rAF 交出，速度一樣每 100 ms 才變。
+5. **房間電腦車的 worker 一個 task 說的話合成一則**（`roomBotsWorker.ts` 的 `say`／`flush`：同一個 task 裡的 frame、action 依序放進一個 `batch`，task 結束時 postMessage 一次；`roomBots.ts` 依序處理）。送出房間的順序與內容不變，只是頁面收到的 task 從 142 → 21–28 次/秒。
+
+沒做的：音樂排程（50 ms 計時器、200 ms 預排，聲音要能在畫面卡住時照樣排，改 rAF 會斷音）；房間 socket 訊息（每台車一則，要合併得改協定）；房間頁「直播中」點的動畫（在房間頁，不是卡丁車的；每幀一次小 style recalc）；其餘 0.3–0.4 秒一次的計時器（各 < 2 ms/秒）。
+
+### 25.4 後（CPU 4×，ms／秒；括號是每個「幀的 task」平均 ms）
+
+| 來源 | 單機 前 → 後 | 多人房 前 → 後 |
+| --- | --- | --- |
+| 幀的 rendering | 138–151（5.6–6.9）→ 166（5.5） | 158–178（6.4–8.0）→ 201–205（5.8–6.6） |
+| 　其中 style recalc | 23–30 → 12 | 35–38 → 13–14 |
+| 　其中 layout＋paint 系 | 70–75 → 94（每幀 2.6–3.5 → 3.1） | 68–79 → 101–105（每幀 2.9–3.5 → 3.0–3.3） |
+| React | 26–33（8–9 次/秒）→ 10–20（3–5 次/秒） | 36（7–9 次/秒）→ 13–22（2.5–4 次/秒） |
+| 房間電腦車 worker 訊息 | — | **48–50（142 次/秒）→ 24–26（27 次/秒）** |
+| 房間 socket 訊息 | — | 71–72（142 次/秒）→ 90–95（187 次/秒，見下） |
+| 音樂、瀏覽器空 task、其他計時器 | 21–30 → 25–30 | 20–23 → 28–32 |
+| **幀外合計** | 53–68 → 35–56 | 179–183 → 168–179 |
+| React render/秒（數的那 10 秒） | styled.i 139–176、Hud 6–8 → 0、0 | 同 → 0、0 |
+| DOM 變動/秒 | 名牌 87–157、時間 60（換節點）、小地圖 150 → 名牌 110–118、時間 35–41（改文字）、小地圖 17–21 | 同 |
+
+讀法：
+
+- **確定的**（不受機器忙不忙影響的計數）：`:has()` 整頁 style 重算 56 → 0 次/秒、style recalc 的 ms 少一半以上；React commit 8–9 → 2–5 次/秒、HUD 的 22 個 `styled.i` 不再跟著速度重畫；房間電腦車的訊息 task 142 → 27 次/秒、那一列的 ms 少一半；小地圖每幀的 SVG layout＋整張重畫沒了。
+- **幀外合計**單機少 15–30 ms/秒、多人房少約 10 ms/秒——多人房「後」那兩次 trace 剛好錄到比賽最後幾秒（socket 訊息 187 次/秒，前是 142），socket 一列比前多 20 ms，把 worker 省下的 25 ms 吃掉一大半；同樣的訊息率下應少 35–45 ms/秒。
+- **幀的 rendering 每幀幾乎不變**（約 5.5–6.6 ms，CPU 4×）：style 省下的被 layerize 與「未標記」的部分（`ThreadControllerImpl::RunTask` 自己的時間，看起來是畫布與合成器的交接）抵掉，剩下的 layout 主要是每幀兩個時間的文字（`#text (Text changed)` 70–80 次/秒，layout root 一律是 `#document`）。
+
+### 25.5 幀間隔（CPU 4×，河濱中畫質 2 圈，`--rate auto`，含 trace 的那兩次）
+
+| 情境 | p50 前 → 後 | p95 | > 50 ms 幀 | GO 後 long task |
+| --- | --- | --- | --- | --- |
+| 單機 | 66.6／33.5 → 33.4／50 | 116.7／100 → 83.4／116.7 | 638／403 → 315／626 | — → 650 |
+| 多人房 | 50／66.7 → 49.9／50 | 116.7／133.3 → 99.9／100 | 610／690 → 523／585 | 472 → 339 |
+
+這幾場同一台忙碌的量測機（可用記憶體 3–5 GB、背景有 Defender），單機兩次之間 p50 差一倍，前後差別在雜訊裡；多人房兩次「後」的 p95 與 > 50 ms 都比兩次「前」好一點。原本排好的「`--rate 60` 與 `--rate 30` 各兩輪輪流、不錄 trace」那 16 場，跑完 trace 之後**機器記憶體不足，整批被系統中止**，沒有量到；穩定 30 的前後比較留給下一次（25.6 第 1 點）。
+
+### 25.6 下一步
+
+1. 機器空的時候補 25.5 的 60／30 輪流（`--rate 60`、`--rate 30`，單機與多人房各兩輪，不加 `--trace`）。
+2. 幀的 rendering 剩下的：兩個時間的文字每幀觸發整頁 layout（可以把時間的格子做成固定寬的 layout 邊界，但要確認外觀一樣）；layerize／合成器交接每幀約 1.5–2 ms（CPU 4×），要看 three.js 畫布那一層。
+3. 多人房的 socket 訊息（每台車每格一則，142–187 次/秒、70–95 ms/秒）：合併要改協定（房間一次送多台車的 frame）。

@@ -15,7 +15,7 @@ import { loadBody, loadDriver, loadOutfit } from '../bodies.ts'
 import type { Callout } from '../callouts.ts'
 import { loadBindings, loadRules, loadTuning } from '../devices.ts'
 import { BoostVeil, CalloutText, Hud } from '../Hud.tsx'
-import { createHudStore, useHud, type HudStore } from '../hudStore.ts'
+import { createHudStore, sameButSpeed, useHud, type HudStore } from '../hudStore.ts'
 import { KartLoading } from '../load/KartLoading.tsx'
 import { RACE_ENGINE, withWarm } from '../load/kartLoad.ts'
 import { useKartLoad } from '../load/useKartLoad.ts'
@@ -221,8 +221,9 @@ const LiveHud = memo(function LiveHud({
   store,
   ...rest
 }: Omit<ComponentProps<typeof Hud>, 'hud'> & { readonly store: HudStore }) {
-  const hud = useHud(store, (one) => one) ?? store.get()
-  return <Hud {...rest} hud={hud} />
+  // The speed is read by the HUD's speed alone (§25): the rest draws again only for the rest
+  const hud = useHud(store, (one) => one, sameButSpeed) ?? store.get()
+  return <Hud {...rest} hud={hud} speedStore={store} />
 })
 
 /** The boost's veil while it burns */
