@@ -95,6 +95,9 @@ const jsonOut = option('json', '')
 const lapsOption = Number(option('laps', '3'))
 const segmentSeconds = Number(option('segment', '10'))
 const cpuRate = Number(option('cpu', '1'))
+// 2026-12-01 (docs/KART-PERF.md §24): the frame-rate setting for the race (settings.ts `frameRate`):
+// auto (the default), 60 (never paced) or 30 (always a steady 30)
+const frameRate = option('rate', 'auto')
 const inRoom = args.includes('--room')
 const verbose = args.includes('--verbose')
 const profileSeconds = Number(option('profile', '0'))
@@ -320,11 +323,12 @@ async function newPage(screenName, quality) {
   })
   await context.addInitScript(countWebGL)
   if (netRtt > 0 || netJitter > 0) await context.addInitScript(slowSocket, [netRtt, netJitter])
-  await context.addInitScript(([level, jank]) => {
+  await context.addInitScript(([level, jank, rate]) => {
     localStorage.setItem('tku-arcade.kart.quality', level)
     localStorage.setItem('tku-arcade.language', 'en')
+    if (rate !== 'auto') localStorage.setItem('tku-arcade.kart.settings', JSON.stringify({ frameRate: rate }))
     if (jank) window.__kartJank = true
-  }, [quality, sceneName === 'jank' || sceneName === 'entry' || sceneName === 'small'])
+  }, [quality, sceneName === 'jank' || sceneName === 'entry' || sceneName === 'small', frameRate])
   const page = await context.newPage()
   // A page that fails mid-run says so (a race that stops early is otherwise a short, odd row)
   page.on('pageerror', (error) => console.log(`  page error: ${error.message}`))
@@ -422,6 +426,12 @@ function spread(gaps) {
     max: round(sorted.at(-1) ?? 0),
     over33: gaps.filter((gap) => gap > 33).length,
     over50: gaps.filter((gap) => gap > 50).length,
+    // 2026-12-01 (§24): how even the gaps are: the standard deviation, and the share (%) one, two,
+    // three and more vsyncs of a 60 Hz screen long
+    sd: round(Math.sqrt(gaps.reduce((sum, gap) => sum + gap * gap, 0) / Math.max(1, gaps.length) - (gaps.reduce((sum, gap) => sum + gap, 0) / Math.max(1, gaps.length)) ** 2)),
+    vsyncs: [[0, 25], [25, 41.7], [41.7, 58.3], [58.3, Infinity]].map(([from, to]) =>
+      round((100 * gaps.filter((gap) => gap > from && gap <= to).length) / Math.max(1, gaps.length)),
+    ),
   }
 }
 
@@ -892,6 +902,9 @@ async function measureJank(screenName, track, quality) {
   pressing = false
   await presser
   const end = await atGo()
+  // §24: the pacing as the race left it
+  const render = await page.evaluate(() => window.__kartSpike?.render ?? null).catch(() => null)
+  if (render) console.log(`  render at the end: shed ${render.shed}, steady30 ${render.steady30}, rate ${render.frameRate}, vsyncs ${render.vsyncs} of ${render.vsyncMs} ms`)
   const raceSeconds = (end.wall - go.wall) / 1000
   const outsideFrames = {
     hudPerSecond: Math.round((end.hud - go.hud) / raceSeconds),
@@ -959,6 +972,14 @@ async function measureJank(screenName, track, quality) {
     }
   }
   if (segment.length > 0) segments.push(segment)
+  // §24: the race's gaps from the last change of the shed level on (where it settled)
+  const settledFrom = (got.sheds.at(-1)?.race ?? 0) * 1000
+  const settled = []
+  let since = 0
+  for (const gap of racing) {
+    since += gap
+    if (since >= settledFrom) settled.push(gap)
+  }
   // The page's gaps before the race's loop started: the load and the building of the race (and,
   // 2026-11-30, §18, the making of the scene ready, until the loop's first frame)
   const loadEnd = got.started + (got.warmed ?? 0)
@@ -1061,6 +1082,8 @@ async function measureJank(screenName, track, quality) {
     shedAtEnd: got.sheds.at(-1)?.level ?? 0,
     opening: spread(opening),
     racing: spread(racing),
+    settled: spread(settled),
+    frameRate,
     segments: segments.map(spread),
     samples: got.samples,
     outsideFrames,
@@ -1072,6 +1095,7 @@ async function measureJank(screenName, track, quality) {
   rows.push(row)
   const line = (name, one) =>
     `  ${name.padEnd(10)} n ${String(one.frames).padStart(5)}  p50 ${one.p50}  p95 ${one.p95}  p99 ${one.p99}  max ${one.max}  >33 ${one.over33}  >50 ${one.over50}`
+  const even = (one) => `sd ${one.sd} ms; 1/2/3/4+ vsyncs ${one.vsyncs.join(' / ')} %`
   console.log(`${label}  (${row.wallSeconds}s)  load: longest ${row.load.longest} ms, ${row.load.over50} over 50`)
   console.log(`  from GO: ${outsideFrames.hudPerSecond} HUD changes/s, ${outsideFrames.rendersPerSecond} race-screen renders/s, JS ${outsideFrames.scriptMsPerSecond} ms/s all told, ${outsideFrames.frameJsMsPerSecond} ms/s in the frames, ${outsideFrames.callsPerFrame} draw calls a frame`)
   if (profile) {
@@ -1138,6 +1162,7 @@ async function measureJank(screenName, track, quality) {
   console.log(`  shed (shed.ts): ends at level ${row.shedAtEnd}; changes ${row.sheds.map((one) => `${one.level}@${one.race}s (${one.frameMs} ms)`).join(' ') || 'none'}`)
   console.log(line('opening', row.opening))
   console.log(line('racing', row.racing))
+  console.log(`  racing ${even(row.racing)}; settled (from ${(settledFrom / 1000).toFixed(0)} s, rate ${frameRate}) n ${row.settled.frames} p50 ${row.settled.p50} p95 ${row.settled.p95} max ${row.settled.max} >50 ${row.settled.over50}, ${even(row.settled)}`)
   row.segments.forEach((one, i) => console.log(line(`${i * segmentSeconds}-${(i + 1) * segmentSeconds}s`, one)))
   for (const one of got.samples) {
     console.log(
