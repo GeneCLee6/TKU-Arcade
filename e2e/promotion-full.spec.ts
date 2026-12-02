@@ -132,19 +132,27 @@ async function rematch(host: Page) {
 }
 
 /**
- * How many of the board's cells lie wholly on the screen, with the page where it opens, and above the
- * dock stuck to the foot of it. Where it opens is the top, but on a phone on its side, where the page
- * brings the board up to the top of the screen itself (useBoardFit.ts, 2026-11-23)
+ * How many of the board's cells lie wholly on the screen, with the page where it opens, and clear of
+ * the dock. Where it opens is the top, but on a phone on its side, where the page brings the board up
+ * to the top of the screen itself (useBoardFit.ts, 2026-11-23). The dock is stuck to the foot of the
+ * screen, or (a phone on its side outside focus mode, since #180) a column to the right of the board:
+ * a cell counts unless the dock's box covers part of it, not merely when it sits below the dock's top
  */
 async function cellsOnScreen(page: Page): Promise<number> {
   return page.evaluate(() => {
     let dock = document.querySelector('[data-roll-line]')
     while (dock && getComputedStyle(dock).position !== 'sticky') dock = dock.parentElement
     const [width, height] = [window.innerWidth, window.innerHeight]
-    const bottom = dock ? dock.getBoundingClientRect().top : height
+    const over = dock?.getBoundingClientRect()
     return [...document.querySelectorAll('[data-cell]')].filter((cell) => {
       const box = cell.getBoundingClientRect()
-      return box.left >= 0 && box.top >= 0 && box.right <= width + 0.5 && box.bottom <= bottom + 0.5
+      const covered =
+        !!over &&
+        box.left < over.right - 0.5 &&
+        over.left < box.right - 0.5 &&
+        box.top < over.bottom - 0.5 &&
+        over.top < box.bottom - 0.5
+      return box.left >= 0 && box.top >= 0 && box.right <= width + 0.5 && box.bottom <= height + 0.5 && !covered
     }).length
   })
 }

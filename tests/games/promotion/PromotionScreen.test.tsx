@@ -180,9 +180,9 @@ describe('the board', () => {
     // Its details open only when asked for: the whole board stays in sight
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(container.querySelector('[data-cell="juren"]')).toHaveAttribute('aria-pressed', 'true')
-    // Where each result leads from there, marked on the board
+    // Where each result leads from there, marked over the board (2026-12-02: a layer of its own)
     const badges = (cell: string) =>
-      [...container.querySelectorAll(`[data-cell="${cell}"] [data-badge]`)].map((badge) =>
+      [...container.querySelectorAll(`[data-board-marks] [data-badge-cell="${cell}"]`)].map((badge) =>
         badge.getAttribute('data-badge'),
       )
     expect(badges('jiaoyu')).toEqual(['de'])
@@ -190,13 +190,14 @@ describe('the board', () => {
     expect(badges('gongshi')).toEqual(['gong'])
     expect(badges('shengyuan')).toEqual(['zang'])
     expect(container.querySelectorAll('[data-badge]')).toHaveLength(4)
+    expect(container.querySelector('[data-selected-outline]')).toHaveAttribute('data-selected-outline', 'juren')
   })
 
   it('puts the badges of results that lead to one cell side by side', () => {
     const view = state()
     view.players[0] = { ...view.players[0], cell: 'taishi' }
     const { container } = render(screenOf(parts(), projection(view)))
-    const end = [...container.querySelectorAll('[data-cell="ronggui"] [data-badge]')]
+    const end = [...container.querySelectorAll('[data-board-marks] [data-badge-cell="ronggui"]')]
     expect(end.map((badge) => badge.getAttribute('data-badge'))).toEqual(['de', 'cai', 'gong'])
   })
 
