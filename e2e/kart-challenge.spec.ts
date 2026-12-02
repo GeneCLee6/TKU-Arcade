@@ -1,10 +1,14 @@
 import { expect, test, type Page } from '@playwright/test'
+import { pacedClock } from './kartClock.ts'
 
 // 2026-11-21 (docs/ARCHITECTURE.md §4.60): the challenge mode. /kart's menu opens it; the missions
 // are listed by chapter, the later chapters shut; the medal wall shows every track's targets with
 // the hidden one; and a mission, driven by the master's hands (`?autopilot`), is passed and its
 // stars kept. Headless Chromium draws with a software renderer (the flag lets it).
 test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader'] } })
+
+// 2026-12-01: the race keeps up with the wall clock however slowly the page draws (kartClock.ts)
+test.beforeEach(({ context }) => pacedClock(context))
 test.setTimeout(300_000)
 
 const prepare = async (page: Page) => {

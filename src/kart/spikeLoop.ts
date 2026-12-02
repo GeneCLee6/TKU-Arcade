@@ -57,7 +57,7 @@ import {
   type TrialPhase,
 } from '../../shared/kart/timeTrial.ts'
 import { advanceClock } from '../../shared/kart/clock.ts'
-import { testClock } from './testClock.ts'
+import { PACED_FRAME_SECONDS, testClock, testPaced } from './testClock.ts'
 import { createPacer } from './pacer.ts'
 import { obstaclesOf } from '../../shared/kart/obstacles.ts'
 import { obstacleCues } from './obstacleCues.ts'
@@ -826,15 +826,19 @@ function runSpikeLoop(
   // 2026-11-23 (QA follow-up): a browser test's clock in place of the wall's (testClock.ts); null
   // whenever no test asked for it
   const manual = testClock()
+  // 2026-12-01: or a race that keeps up with the wall clock however slowly the page draws
+  const paced = !manual && testPaced()
   // 2026-12-01 (docs/KART-PERF.md §24, pacer.ts): a steady 30 when the scene asks for it. The frames
   // between are left at once: no step, no input read, no drawing; the next frame drawn steps by all
   // the time that has passed (the same fixed steps) and reads the keys then, at most one vsync later
-  // than unpaced. Never under a test's clock (the scene never asks for it where the processor draws)
+  // than unpaced. Never under a test's clock of either kind (nor where the processor draws: the
+  // scene never asks for it there)
   const pacer = createPacer()
+  const testing = manual !== null || paced
   const frame = (now: number) => {
     handle = requestAnimationFrame(frame)
     if (warming) return
-    if (!pacer.frame(now, manual === null && shown && scene.steady())) return
+    if (!pacer.frame(now, !testing && shown && scene.steady())) return
     const workFrom = performance.now()
     if (shown) jank?.begin()
     // §20: the first frame on screen, and what the GPU held before drawing it
@@ -877,7 +881,7 @@ function runSpikeLoop(
     }
     const clock = manual
       ? { steps: paused ? 0 : manual.take(), accumulator: 0, alpha: 1 }
-      : advanceClock(accumulator, frameMs / 1000)
+      : advanceClock(accumulator, frameMs / 1000, paced ? PACED_FRAME_SECONDS : undefined)
     accumulator = clock.accumulator
     let callout: Callout | undefined
     let ran = 0

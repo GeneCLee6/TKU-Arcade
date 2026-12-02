@@ -1,8 +1,13 @@
 import { render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { KART_MESSAGES } from '../../shared/kart/i18n.ts'
 import { App } from '../../src/App.tsx'
 import { setLanguage, translate } from '../../src/i18n/t.ts'
+
+// 2026-12-01: the spike's chunk (the race's engine) loaded once here, where loading may take as
+// long as a busy machine needs: the route's test then waits on the page, not on the module (its 4 s
+// ran out in full runs, and it took 0.8 s alone)
+beforeAll(() => import('../../src/kart/SpikePage.tsx'), 60_000)
 
 beforeEach(() => {
   localStorage.clear()

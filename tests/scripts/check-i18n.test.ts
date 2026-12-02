@@ -3,7 +3,11 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+// 2026-12-01: each case starts a node or three (the script, on fixture files): a second or two
+// each beside the rest of a full run, past the 5 s of a test
+vi.setConfig({ testTimeout: 30_000 })
 
 const SCRIPT = resolve('scripts/check-i18n.mjs')
 const NODE_FLAGS = ['--experimental-strip-types', '--disable-warning=ExperimentalWarning']

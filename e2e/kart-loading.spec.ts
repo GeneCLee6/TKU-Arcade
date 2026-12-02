@@ -1,11 +1,15 @@
 import { expect, test, type Page } from '@playwright/test'
 import { joinRoom, newPerson } from './helpers.ts'
+import { pacedClock } from './kartClock.ts'
 
 // 2026-11-21 (docs/ARCHITECTURE.md §4.52): a race's engine, its track's own scenery, the karts and
 // the song are lazy chunks, fetched behind a loading screen. On a slow network the screen shows the
 // track and a bar until the scene is built; a race in a room counts down only once everyone's scene
 // is up; a chunk that fails to come can be asked for again.
 test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader'] } })
+
+// 2026-12-01: the race keeps up with the wall clock however slowly the page draws (kartClock.ts)
+test.beforeEach(({ context }) => pacedClock(context))
 test.setTimeout(240_000)
 
 /** The engine's chunk (or, in `vite dev`, its module), held back `ms` before it goes */
@@ -64,7 +68,9 @@ test.describe('the loading screen', () => {
 test('a room counts down only once everyone has built the scene', async ({ browser }) => {
   const viewport = { width: 480, height: 320 }
   const ann = await newPerson(browser, { viewport })
+  await pacedClock(ann)
   const bob = await newPerson(browser, { viewport })
+  await pacedClock(bob)
   for (const page of [ann, bob]) {
     await page.addInitScript(() => localStorage.setItem('tku-arcade.kart.quality', 'low'))
   }
@@ -76,8 +82,11 @@ test('a room counts down only once everyone has built the scene', async ({ brows
   await slowEngine(bob, 15_000)
   await joinRoom(ann, `/r/${id}?autopilot`, 'Ann')
   await joinRoom(bob, `/r/${id}?autopilot`, 'Bob')
-  // 2026-11-22: one tap on the first open place adds a computer kart
-  await ann.getByTestId('kart-lobby-add-bot').click()
+  // 2026-11-22: one tap on the first open place adds a computer kart (2026-12-01: through the Room
+  // panel, as kart-race.spec.ts: at 480 x 320 the open place's own button is under the row of places)
+  await ann.getByTestId('kart-lobby-settings').click()
+  await ann.getByTestId('kart-room-bots-add').click()
+  await ann.getByRole('button', { name: 'Close' }).click()
   await expect(ann.getByTestId('bot-member')).toHaveText(/\(CPU\)$/)
   // 2026-11-21: the race waits for everyone to be ready (shared/protocol.ts 8.)
   await bob.getByTestId('kart-lobby-ready').click()

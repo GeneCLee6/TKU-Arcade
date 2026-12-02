@@ -9,10 +9,14 @@ import {
 } from '../../src/lib/sound.ts'
 
 let oscillators: number
+let contexts: number
 let resumed: number
 let state: AudioContextState
 
 class FakeAudioContext {
+  constructor() {
+    contexts++
+  }
   currentTime = 0
   destination = {}
   get state() {
@@ -42,6 +46,7 @@ class FakeAudioContext {
 
 beforeEach(() => {
   oscillators = 0
+  contexts = 0
   resumed = 0
   state = 'running'
   localStorage.clear()
@@ -53,10 +58,13 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** A gesture, then the frame after it: the context is made once that frame is painted (lib/audio.ts) */
+/**
+ * A gesture, then the frame after it: the context is made once that frame is painted (lib/audio.ts).
+ * (2026-12-01: until it is made, not a fixed 50 ms, which a busy machine's frame outlasted)
+ */
 async function unlocked(): Promise<void> {
   unlockSound()
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  await vi.waitFor(() => expect(contexts).toBeGreaterThan(0))
 }
 
 describe('sound', () => {

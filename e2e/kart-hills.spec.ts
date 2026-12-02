@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { pacedClock } from './kartClock.ts'
 
 // Slopes and jumps (2026-11-17, docs/ARCHITECTURE.md §4.26): Guanyin Hill Road, the first track with
 // them, raced against a computer kart for one lap from /kart's menu. The player drives with the test
@@ -6,6 +7,9 @@ import { expect, test, type Page } from '@playwright/test'
 // take-offs and landings, the bot's kart is drawn from its frames (in the air when they say so), and
 // the results come up. Headless Chromium draws with a software renderer (the flag lets it).
 test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader'] } })
+
+// 2026-12-01: the race keeps up with the wall clock however slowly the page draws (kartClock.ts)
+test.beforeEach(({ context }) => pacedClock(context))
 test.setTimeout(240_000)
 
 interface SpikeReading {

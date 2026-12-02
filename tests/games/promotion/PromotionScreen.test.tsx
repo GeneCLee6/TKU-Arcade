@@ -113,6 +113,10 @@ function stubCompact() {
 vi.setConfig({ testTimeout: 30_000 })
 
 beforeAll(() => stubDialog())
+// 2026-12-01: the career routes are a lazy chunk of the screen's: loaded once here, where loading
+// may take as long as a busy machine needs, so that the test that shows them waits on the screen,
+// not on the module (it ran out of its 10 s in full runs, and passed in under one alone)
+beforeAll(() => import('../../../src/games/promotion/SimpleRoutes.tsx'), 60_000)
 
 beforeEach(() => {
   setLanguage('en')

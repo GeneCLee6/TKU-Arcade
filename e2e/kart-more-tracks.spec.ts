@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { pacedClock } from './kartClock.ts'
 
 // 2026-11-18 (docs/ARCHITECTURE.md §4.37): the four technical tracks. Each opens from /kart's course
 // picker as a time trial with its own minimap and scenery and draws without a complaint; the race
@@ -6,6 +7,9 @@ import { expect, test, type Page } from '@playwright/test'
 // the expert's, is raced for a lap against a computer kart from the menu, over both of its jumps.
 // Headless Chromium draws with a software renderer (the flag lets it).
 test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader'] } })
+
+// 2026-12-01: the race keeps up with the wall clock however slowly the page draws (kartClock.ts)
+test.beforeEach(({ context }) => pacedClock(context))
 test.setTimeout(240_000)
 
 interface SpikeReading {

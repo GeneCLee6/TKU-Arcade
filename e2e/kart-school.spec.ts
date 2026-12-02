@@ -1,10 +1,14 @@
 import { expect, test, type Page } from '@playwright/test'
+import { pacedClock } from './kartClock.ts'
 
 // 2026-11-20 (docs/ARCHITECTURE.md §4.50): the driving school. /kart suggests it the first time and
 // its menu opens it; a lesson shows its goal and the player's own keys; and, driven by the master's
 // hands (`?autopilot`), the first two lessons are passed one after the other, their stars kept.
 // Headless Chromium draws with a software renderer (the flag lets it).
 test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader'] } })
+
+// 2026-12-01: the race keeps up with the wall clock however slowly the page draws (kartClock.ts)
+test.beforeEach(({ context }) => pacedClock(context))
 test.setTimeout(240_000)
 
 const prepare = async (page: Page) => {

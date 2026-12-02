@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { pacedClock } from './kartClock.ts'
 
 // 2026-11-19 (docs/ARCHITECTURE.md §4.38, docs/KART-FEEL.md §11): the two tracks to learn by heart.
 // Each opens from /kart's course picker as a time trial with its minimap (its walls on it) and draws
@@ -7,6 +8,9 @@ import { expect, test, type Page } from '@playwright/test'
 // page explains the techniques.
 // Headless Chromium draws with a software renderer (the flag lets it).
 test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader'] } })
+
+// 2026-12-01: the race keeps up with the wall clock however slowly the page draws (kartClock.ts)
+test.beforeEach(({ context }) => pacedClock(context))
 test.setTimeout(240_000)
 
 interface SpikeReading {
