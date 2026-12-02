@@ -1057,7 +1057,7 @@ CPU profile（大屯 中、單機，GO 後 20 秒起 15 秒，各一次）：
 
 1. **計時賽的時間寫進原本的文字節點**（`src/kart/ui/domText.ts` 的 `writeText`，`RaceClock` 用）：改 `nodeValue`，不換節點，`:has()` 的整頁 style 重算消失（56 → 0–1 次/秒）。挑戰、編輯器試跑、計時賽共用同一個 `RaceClock`。
 2. **名牌只寫變了的 style**（`placeTags`，記住每個元素上次寫的 `display`／`transform`；也不再每幀 `querySelector`）。試過讓名牌各自 `will-change: transform` 成一層：layerize 變貴、paint 沒省，拿掉了。
-3. **小地圖拆層**（`Minimap.tsx`）：道路那張 SVG 之後不再變；下一個關門與別人的點放到上面一張自己一層的 SVG（關門只在過門時寫）；**自己的車**改成一個 HTML 層，用 CSS `transform`（box 的百分比，照 `xMidYMid meet` 的換算）移動、旋轉，箭頭在自己的小 SVG 裡以同樣比例畫——合成器移動，沒有 SVG layout 也沒有重畫。截圖前後對照一致。
+3. **小地圖拆層**（`Minimap.tsx`，車的層 `kart-minimap-car`，e2e 改讀它的 `style.transform`）：道路那張 SVG 之後不再變；下一個關門與別人的點放到上面一張自己一層的 SVG（關門只在過門時寫）；**自己的車**改成一個 HTML 層，用 CSS `transform`（box 的百分比，照 `xMidYMid meet` 的換算）移動、旋轉，箭頭在自己的小 SVG 裡以同樣比例畫——合成器移動，沒有 SVG layout 也沒有重畫。截圖前後對照一致。
 4. **HUD 的速度不經 React**（`Hud.tsx` 的 `LiveSpeed`）：從 HUD store 訂閱，直接寫數字與 `aria-label`；`LiveHud` 用 `sameButSpeed` 比較，只差速度就不重畫。集氣格與儲存的噴射拆成 `memo` 元件（`Gauge`、`ChargeRow`），HUD 其他欄位變時也只有變的那塊重畫。`hudStore` 還是 rAF 交出，速度一樣每 100 ms 才變。
 5. **房間電腦車的 worker 一個 task 說的話合成一則**（`roomBotsWorker.ts` 的 `say`／`flush`：同一個 task 裡的 frame、action 依序放進一個 `batch`，task 結束時 postMessage 一次；`roomBots.ts` 依序處理）。送出房間的順序與內容不變，只是頁面收到的 task 從 142 → 21–28 次/秒。
 

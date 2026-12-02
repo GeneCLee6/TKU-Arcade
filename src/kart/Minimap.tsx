@@ -288,7 +288,7 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
         viewBox is the arrow's, drawn at the map's scale
       */}
       <CarClip aria-hidden="true">
-        <CarLayer ref={car}>
+        <CarLayer ref={car} data-testid="kart-minimap-car">
           <svg
             viewBox="-8 -8 16 16"
             style={{
