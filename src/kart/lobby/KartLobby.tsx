@@ -21,6 +21,7 @@
 //     Start, which waits on everyone and says for whom).
 //   - A phone held upright gets a list instead, and is asked to turn sideways. 2026-11-23 (§4.91): with
 //     a big 3D picture of your own racer (or the first in the line) over it.
+import { NameButton } from '../../components/social/NameButton.tsx'
 import {
   lazy,
   Suspense,
@@ -573,11 +574,10 @@ function HeroPicture({ stage, member }: { stage: LobbyStage | null; member: Room
   const name = memberName(member, 'kart')
   return (
     <Hero $swatch={kartBodies[pick.kart].accent} data-testid="kart-lobby-hero">
-      {stage === null && (
-        <HeroFlat data-flat="">
-          <KartArt kart={pick.kart} driver={pick.driver} />
-        </HeroFlat>
-      )}
+      {/* §22 (docs/KART-PERF.md): until the 3D picture's first frame, and without WebGL */}
+      <HeroFlat data-flat="">
+        <KartArt kart={pick.kart} driver={pick.driver} />
+      </HeroFlat>
       <canvas
         ref={canvas}
         role="img"
@@ -654,7 +654,7 @@ function PlaceCard({ seat, member, isYou, viewerIsHost, team, stage, span, onMan
     >
       <Picture $swatch={swatch}>
         {pick && (
-          <Flat $shown={stage === null} data-flat="">
+          <Flat data-flat="">
             <KartArt kart={pick.kart} driver={pick.driver} />
           </Flat>
         )}
@@ -705,7 +705,8 @@ function PlaceCard({ seat, member, isYou, viewerIsHost, team, stage, span, onMan
           data-name=""
           title={name}
         >
-          {name}
+          {/* 2026-11-23: a person's name opens their card (src/components/social/) */}
+          {member.bot ? name : <NameButton member={member.id} name={name} />}
         </Who>
         <Kart>
           <span>{kartName}</span>
@@ -748,7 +749,7 @@ function OpenPlace({ seat, stage, canSit, onSit, onAddBot, span }: OpenPlaceProp
             {String(seat + 1).padStart(2, '0')}
           </SeatNumber>
         </Badges>
-        <Empty>
+        <Empty data-crowded={canSit && onAddBot ? '' : undefined}>
           <svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true" focusable="false">
             <path d="M20 8v24M8 20h24" stroke="currentColor" strokeWidth="3" />
           </svg>
@@ -774,13 +775,20 @@ function OpenPlace({ seat, stage, canSit, onSit, onAddBot, span }: OpenPlaceProp
             onClick={onAddBot}
             data-testid="kart-lobby-add-bot"
           >
-            {t('games.kart.lobby.addBot')}
+            {/* 2026-12-02: in a place too narrow for the words (a phone on its side), a sign instead */}
+            <AddBotSign viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
+              <path d={BOT_SIGN} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
+            </AddBotSign>
+            <AddBotWords>{t('games.kart.lobby.addBot')}</AddBotWords>
           </Button>
         )}
       </OpenActions>
     </Place>
   )
 }
+
+/** A computer's head with a plus beside it: the open place's "Add a computer kart" where its words do not fit */
+const BOT_SIGN = 'M3 7h9a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 12 16H3a1.5 1.5 0 0 1-1.5-1.5v-6A1.5 1.5 0 0 1 3 7zM7.5 7V4M5.5 11.5v.5M9.5 11.5v.5M16.5 6v6M13.5 9h6'
 
 function ToolIcon({ d }: { d: string }) {
   return (
@@ -1140,6 +1148,8 @@ const Place = styled.li<{ $state: PlaceState; $swatch: string }>`
     $state === 'open' &&
     css`
       background: color-mix(in srgb, ${color.bg} 45%, transparent);
+      /* Its buttons give up their words when it is narrow (AddBotWords) */
+      container-type: inline-size;
     `}
 
   @media ${UPRIGHT} {
@@ -1174,6 +1184,13 @@ const Picture = styled.div<{ $swatch: string }>`
       display: none;
     }
   }
+
+  /* 2026-12-01 (docs/KART-PERF.md §22): the flat drawing until the 3D picture's first frame */
+  @media not ${UPRIGHT} {
+    &:has(> canvas[data-drawn]) > [data-flat] {
+      display: none;
+    }
+  }
 `
 
 /** 2026-11-23 (§4.91): the big picture over the list, upright only */
@@ -1198,6 +1215,11 @@ const Hero = styled.div<{ $swatch: string }>`
       display: block;
       width: 100%;
       height: 100%;
+    }
+
+    /* 2026-12-01 (docs/KART-PERF.md §22): the flat drawing until the 3D picture's first frame */
+    &:has(> canvas[data-drawn]) > [data-flat] {
+      display: none;
     }
   }
 `
@@ -1234,10 +1256,10 @@ const HeroName = styled.p`
   }
 `
 
-const Flat = styled.div<{ $shown: boolean }>`
+const Flat = styled.div`
   position: absolute;
   inset: 14% 6% 0;
-  display: ${({ $shown }) => ($shown ? 'block' : 'none')};
+  display: block;
 
   svg {
     display: block;
@@ -1471,6 +1493,15 @@ const Empty = styled.span`
       width: 24px;
       height: 24px;
     }
+
+    /* Two buttons under it leave room only for the plus */
+    &[data-crowded] span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
   }
 
   /* Upright, the place is a row: its words are the Sit button's own */
@@ -1485,7 +1516,12 @@ const Empty = styled.span`
   }
 `
 
+// 2026-12-02: over the "Open place" words (positioned, so they would be painted over the buttons and
+// take their taps when a short screen squeezes the picture), and the buttons' words given up for a
+// sign when the place is too narrow for them, so that every button stays inside the place
 const OpenActions = styled.div`
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -1493,9 +1529,33 @@ const OpenActions = styled.div`
   min-height: 40px;
   padding: ${space.xs}px;
 
+  @container (max-width: 100px) {
+    & > button {
+      padding: 0 ${space.sm}px;
+    }
+  }
+
   @media ${UPRIGHT} {
     align-content: center;
     justify-content: flex-start;
+  }
+`
+
+const AddBotSign = styled.svg`
+  display: none;
+
+  @container (max-width: 100px) {
+    display: block;
+  }
+`
+
+const AddBotWords = styled.span`
+  @container (max-width: 100px) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 `
 

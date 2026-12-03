@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from 'react'
 import styled, { keyframes } from 'styled-components'
 import type { FullArt } from '../../../../shared/games/promotion/boardFull.ts'
 import type {
@@ -20,6 +20,7 @@ import { useReducedMotion } from '../../../lib/useMediaQuery.ts'
 import { promotionBoard } from '../../../styles/promotionTokens.ts'
 import { color, fontSize, radius, seatColor, space } from '../../../styles/tokens.ts'
 import type { GameScreenProps } from '../../screens.ts'
+import { Selected, useCellSelection } from '../cellSelection.ts'
 import { useBoardFit } from '../useBoardFit.ts'
 import { MAX_ZOOM, MIN_ZOOM, useBoardZoom } from '../useBoardZoom.ts'
 import { useImmersive } from '../useImmersive.ts'
@@ -96,11 +97,9 @@ export default function FullScreen({ room, game }: GameScreenProps) {
   const boardWidth = box && fit ? `${fit.layout.width * fit.scale * zoomLevel}px` : `${zoomLevel * 100}%`
   const dense = box !== null && fit !== null && layouts !== null && layouts.CELL_W * fit.scale * zoomLevel < DENSE_CELL
 
-  const [selected, setSelected] = useState<string | null>(null)
-  const toggleCell = useCallback(
-    (cell: string) => setSelected((current) => (current === cell ? null : cell)),
-    [setSelected],
-  )
+  // Out of this screen's state: asking about a cell renders only what shows it (cellSelection.ts)
+  const selection = useCellSelection()
+  const toggleCell = selection.toggle
   const [ledgerOpen, setLedgerOpen] = useState(false)
   const [asked, setAsked] = useState(false)
   useSoundUnlock()
@@ -216,7 +215,7 @@ export default function FullScreen({ room, game }: GameScreenProps) {
   }
 
   const ownCell = playerOf(state.you)?.cell
-  const markedCell = selected ?? ownCell ?? playerOf(activeSeat)?.cell ?? null
+  const shownCell = ownCell ?? playerOf(activeSeat)?.cell ?? null
 
   // What names a cell waits for the board's data
   const seatDetail = (member: RoomMember) => {
@@ -328,18 +327,22 @@ export default function FullScreen({ room, game }: GameScreenProps) {
 
   const seatStrip = (
     <SeatStrip aria-label={t('games.promotion.full.ui.seats')}>
-      {players.map((player) => (
-        <SeatChip
-          key={player.seat}
-          art={board?.has(player.cell) ? board.get(player.cell).art : null}
-          player={player}
-          name={nameOf(player.seat)}
-          money={moneyOf(player)}
-          turn={player.seat === activeSeat}
-          pressed={selected === player.cell}
-          onClick={() => showSeat(player.cell)}
-        />
-      ))}
+      <Selected selection={selection}>
+        {(selected) =>
+          players.map((player) => (
+            <SeatChip
+              key={player.seat}
+              art={board?.has(player.cell) ? board.get(player.cell).art : null}
+              player={player}
+              name={nameOf(player.seat)}
+              money={moneyOf(player)}
+              turn={player.seat === activeSeat}
+              pressed={selected === player.cell}
+              onClick={() => showSeat(player.cell)}
+            />
+          ))
+        }
+      </Selected>
       <Pot data-pot={bank}>
         <PotLabel>{t('games.promotion.full.bank')}</PotLabel>
         <PotAmount>{t('games.promotion.full.silver', { amount: bank })}</PotAmount>
@@ -348,9 +351,8 @@ export default function FullScreen({ room, game }: GameScreenProps) {
     </SeatStrip>
   )
 
-  const here = selected
-    ? players.filter((player) => player.cell === selected).map((player) => nameOf(player.seat))
-    : []
+  const hereOf = (cell: string | null) =>
+    cell ? players.filter((player) => player.cell === cell).map((player) => nameOf(player.seat)) : []
 
   // The ladder of grades (品級考, C8): who stands where in the comparison the end makes
   const grades = new Map<number, number[]>()
@@ -408,21 +410,25 @@ export default function FullScreen({ room, game }: GameScreenProps) {
           <BoardArea ref={boxRef}>
             <Viewport ref={attach} $zoomed={zoom.zoom > MIN_ZOOM}>
               {board && layout && data ? (
-              <data.view.FullBoard
-                board={board}
-                layout={layout}
-                pieces={pieces}
-                activeSeat={activeSeat}
-                selected={markedCell}
-                onSelect={toggleCell}
-                flight={flight}
-                reducedMotion={reducedMotion}
-                width={boardWidth}
-                dense={dense}
-                pending={deciding ? { cell: pending.cell, seat: pending.seat } : null}
-                grades={grades}
-                bank={bank}
-              />
+              <Selected selection={selection}>
+                {(selected) => (
+                  <data.view.FullBoard
+                    board={board}
+                    layout={layout}
+                    pieces={pieces}
+                    activeSeat={activeSeat}
+                    selected={selected ?? shownCell}
+                    onSelect={toggleCell}
+                    flight={flight}
+                    reducedMotion={reducedMotion}
+                    width={boardWidth}
+                    dense={dense}
+                    pending={deciding ? { cell: pending.cell, seat: pending.seat } : null}
+                    grades={grades}
+                    bank={bank}
+                  />
+                )}
+              </Selected>
               ) : (
                 <Loading role="status">{t('games.promotion.full.loading')}</Loading>
               )}
@@ -466,7 +472,11 @@ export default function FullScreen({ room, game }: GameScreenProps) {
             )}
             {board && (
               <Suspense fallback={null}>
-                <FullCellDetail board={board} id={selected} here={here} onClose={() => setSelected(null)} />
+                <Selected selection={selection}>
+                  {(selected) => (
+                    <FullCellDetail board={board} id={selected} here={hereOf(selected)} onClose={selection.clear} />
+                  )}
+                </Selected>
               </Suspense>
             )}
           </BoardArea>
@@ -576,6 +586,7 @@ function SeatChip({
       aria-pressed={pressed}
       onClick={onClick}
       data-seat-chip={player.seat}
+      data-social-seat={player.seat}
       data-status={player.status}
       title={`${name} · ${degreeText(t, player)}`}
     >
@@ -801,7 +812,8 @@ const Viewport = styled.div<{ $zoomed: boolean }>`
   background: ${color.bg};
   border-radius: ${radius.component}px;
 
-  & > svg {
+  & > svg,
+  & > [data-board-frame] {
     margin: auto;
     flex: none;
   }

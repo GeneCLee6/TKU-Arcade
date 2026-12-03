@@ -145,3 +145,17 @@ export function prefetchKart<E>(plan: KartLoadPlan<E>): void {
     setTimeout(start, 200)
   }
 }
+
+/** 2026-11-30 (docs/KART-PERF.md §18): how much making the scene ready counts against the fetching */
+const WARM_WEIGHT = 3
+
+/**
+ * The loading screen's progress with the scene's warming (KartScene.prewarm) after the fetching:
+ * `warm` the share of it done, 0 to 1 (nothing of it before the engine is here)
+ */
+export function withWarm(fetched: LoadProgress, ready: boolean, warm: number): LoadProgress {
+  const total = fetched.total + WARM_WEIGHT
+  return ready
+    ? { done: fetched.total + WARM_WEIGHT * Math.min(1, Math.max(0, warm)), total }
+    : { done: fetched.done, total }
+}

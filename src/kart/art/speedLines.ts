@@ -72,6 +72,9 @@ export function createSpeedLines(camera: Object3D): SpeedLines {
     depthWrite: false,
     fog: false,
     side: DoubleSide,
+    // 2026-11-30 (docs/KART-PERF.md §17): added light, no depth: one pass, not three.js's
+    // back-then-front two for a see-through two-sided material (and its shader looked up twice a frame)
+    forceSinglePass: true,
   })
   const mesh = new Mesh(geometry, material)
   mesh.frustumCulled = false
@@ -87,7 +90,9 @@ export function createSpeedLines(camera: Object3D): SpeedLines {
       if (!mesh.visible) return
       const rush = Math.max(speed, BOOST_RUSH * Math.min(1, boost))
       const half = (WIDTH + WIDTH_MORE * strength) / 2
-      lines.forEach((line, index) => {
+      // 2026-11-30 (docs/KART-PERF.md §19): written in place, no arrays or callback a frame
+      for (let index = 0; index < lines.length; index++) {
+        const line = lines[index]!
         // Rushing past a little faster than the kart, so they read as speed
         line.z -= rush * 1.4 * seconds
         if (line.z < NEAR) {
@@ -107,13 +112,30 @@ export function createSpeedLines(camera: Object3D): SpeedLines {
         const near = -line.z
         const far = -(line.z + line.length)
         const at = index * 12
-        positions.set([x - wx, y - wy, near, x + wx, y + wy, near, x, y, far, x, y, far], at)
+        positions[at] = x - wx
+        positions[at + 1] = y - wy
+        positions[at + 2] = near
+        positions[at + 3] = x + wx
+        positions[at + 4] = y + wy
+        positions[at + 5] = near
+        positions[at + 6] = x
+        positions[at + 7] = y
+        positions[at + 8] = far
+        positions[at + 9] = x
+        positions[at + 10] = y
+        positions[at + 11] = far
         const glow = strength * 0.5 * (1 - line.z / FAR)
         const r = tint.r * glow
         const g = tint.g * glow
         const b = tint.b * glow
-        colours.set([r, g, b, r, g, b, 0, 0, 0, 0, 0, 0], at)
-      })
+        colours[at] = r
+        colours[at + 1] = g
+        colours[at + 2] = b
+        colours[at + 3] = r
+        colours[at + 4] = g
+        colours[at + 5] = b
+        colours.fill(0, at + 6, at + 12)
+      }
       positionAttribute.needsUpdate = true
       colourAttribute.needsUpdate = true
     },

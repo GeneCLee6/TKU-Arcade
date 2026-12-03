@@ -15,6 +15,7 @@ import { VolumeSliders } from '../audio/VolumeSliders.tsx'
 import { loadQuality, QUALITIES, saveQuality, type Quality } from '../quality.ts'
 import {
   EFFECTS_LEVELS,
+  FRAME_RATES,
   loadSettings,
   OPENING_SHOWS,
   saveSettings,
@@ -90,6 +91,29 @@ export function SettingsPanel({ t, onControls, onQuality }: SettingsPanelProps) 
           />
           {t('kart.flow.settings.shake')}
         </Check>
+        <Check>
+          <input
+            type="checkbox"
+            checked={settings.autoQuality}
+            onChange={(event) => change({ autoQuality: event.target.checked })}
+            data-testid="kart-settings-auto-quality"
+          />
+          {t('kart.flow.settings.autoQuality')}
+        </Check>
+        <Row>
+          <span>{t('kart.flow.settings.frameRate')}</span>
+          <select
+            value={settings.frameRate}
+            onChange={(event) => change({ frameRate: event.target.value as RaceSettings['frameRate'] })}
+            data-testid="kart-settings-frame-rate"
+          >
+            {FRAME_RATES.map((one) => (
+              <option key={one} value={one}>
+                {t(`kart.flow.settings.frameRate.${one}`)}
+              </option>
+            ))}
+          </select>
+        </Row>
         <Small>{t('kart.flow.settings.qualityNote')}</Small>
       </Group>
       <Group>

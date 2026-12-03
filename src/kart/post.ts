@@ -57,8 +57,15 @@ export interface Post {
    * multisampling), for a phone that cannot keep up even with fewer pixels
    */
   shed(): void
+  /**
+   * 2026-12-01 (shed.ts): the glow's passes drawn or not (off, the last pass adds none); a switch
+   * and a number, no shader made
+   */
+  glowing(on: boolean): void
   /** Whether the scene's edges are still smoothed */
   readonly smoothed: boolean
+  /** 2026-11-30 (art/warm.ts): the buffer the scene itself is drawn into, before its development */
+  target(): WebGLRenderTarget
   dispose(): void
 }
 
@@ -299,6 +306,7 @@ export function createPost(renderer: WebGLRenderer, level: PostLevel, samples: n
   }
   const texelOf = (of: WebGLRenderTarget, into: { value: unknown }) =>
     (into.value as Vector2).set(1 / of.width, 1 / of.height)
+  let glowOn = true
 
   return {
     glow: hdr ? 2.4 : 1,
@@ -307,24 +315,26 @@ export function createPost(renderer: WebGLRenderer, level: PostLevel, samples: n
       renderer.render(scene, camera)
 
       // Down: the bright parts at half size, then halved again and again
-      bright.uniforms.map!.value = sceneTarget.texture
-      ;(bright.uniforms.texel!.value as Vector2).set(0.5 / size.x, 0.5 / size.y)
-      draw(bright, downs[0]!)
-      for (let index = 1; index < levels; index++) {
-        down.uniforms.map!.value = downs[index - 1]!.texture
-        texelOf(downs[index - 1]!, down.uniforms.texel!)
-        draw(down, downs[index]!)
-      }
-      // Up: each level spread and added to the one above
       let smaller: Texture = downs[levels - 1]!.texture
-      let smallerTarget = downs[levels - 1]!
-      for (let index = levels - 2; index >= 0; index--) {
-        up.uniforms.map!.value = smaller
-        up.uniforms.above!.value = downs[index]!.texture
-        texelOf(smallerTarget, up.uniforms.texel!)
-        draw(up, ups[index]!)
-        smaller = ups[index]!.texture
-        smallerTarget = ups[index]!
+      if (glowOn) {
+        bright.uniforms.map!.value = sceneTarget.texture
+        ;(bright.uniforms.texel!.value as Vector2).set(0.5 / size.x, 0.5 / size.y)
+        draw(bright, downs[0]!)
+        for (let index = 1; index < levels; index++) {
+          down.uniforms.map!.value = downs[index - 1]!.texture
+          texelOf(downs[index - 1]!, down.uniforms.texel!)
+          draw(down, downs[index]!)
+        }
+        // Up: each level spread and added to the one above
+        let smallerTarget = downs[levels - 1]!
+        for (let index = levels - 2; index >= 0; index--) {
+          up.uniforms.map!.value = smaller
+          up.uniforms.above!.value = downs[index]!.texture
+          texelOf(smallerTarget, up.uniforms.texel!)
+          draw(up, ups[index]!)
+          smaller = ups[index]!.texture
+          smallerTarget = ups[index]!
+        }
       }
 
       final.uniforms.bloom!.value = smaller
@@ -336,6 +346,10 @@ export function createPost(renderer: WebGLRenderer, level: PostLevel, samples: n
       draw(final, null)
     },
     resize,
+    glowing(on) {
+      glowOn = on
+      final.uniforms.strength!.value = on ? STRENGTH : 0
+    },
     shed() {
       if (sceneTarget.samples === 0) return
       sceneTarget.samples = 0
@@ -345,6 +359,7 @@ export function createPost(renderer: WebGLRenderer, level: PostLevel, samples: n
     get smoothed() {
       return sceneTarget.samples > 0
     },
+    target: () => sceneTarget,
     dispose() {
       sceneTarget.dispose()
       for (const one of [...downs, ...ups]) one.dispose()

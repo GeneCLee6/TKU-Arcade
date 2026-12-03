@@ -16,9 +16,13 @@ export interface ClockAdvance {
   readonly alpha: number
 }
 
-/** Turns one rendered frame's duration into fixed steps. Rendering speed never touches the physics. */
-export function advanceClock(accumulator: number, frameSeconds: number): ClockAdvance {
-  const frame = Math.min(Math.max(0, frameSeconds), MAX_FRAME_SECONDS)
+/**
+ * Turns one rendered frame's duration into fixed steps. Rendering speed never touches the physics.
+ * `most` is the longest frame taken whole (a browser test's paced clock takes longer ones:
+ * src/kart/testClock.ts)
+ */
+export function advanceClock(accumulator: number, frameSeconds: number, most = MAX_FRAME_SECONDS): ClockAdvance {
+  const frame = Math.min(Math.max(0, frameSeconds), most)
   let left = accumulator + frame
   let steps = 0
   while (left + ROUNDING >= STEP_SECONDS) {

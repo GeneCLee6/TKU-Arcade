@@ -1,3 +1,4 @@
+import { jankFirst, jankMark, startJank, type JankLog } from './jank.ts'
 import { TEST_ARENA } from '../../shared/kart/arena.ts'
 import type { OutfitId } from '../../shared/kart/outfits.ts'
 import { loadOutfit } from './bodies.ts'
@@ -56,7 +57,8 @@ import {
   type TrialPhase,
 } from '../../shared/kart/timeTrial.ts'
 import { advanceClock } from '../../shared/kart/clock.ts'
-import { testClock } from './testClock.ts'
+import { PACED_FRAME_SECONDS, testClock, testPaced } from './testClock.ts'
+import { createPacer } from './pacer.ts'
 import { obstaclesOf } from '../../shared/kart/obstacles.ts'
 import { obstacleCues } from './obstacleCues.ts'
 import { startRun, stepRun, type Run, type Spot } from '../../shared/kart/course.ts'
@@ -68,6 +70,7 @@ import {
   inIntro,
   openingShot,
   pickGroupAngle,
+  groupAngleSteps,
   type CameraShot,
   type GroupAngle,
 } from './director.ts'
@@ -107,7 +110,7 @@ import { BURST_POWER, burstBetween, skidStrength } from './feelFx.ts'
 import { BOOST_FX, boostFx, boostKindOf, type BoostKind } from './boostFx.ts'
 import { readGamepad } from './devices.ts'
 import {
-  createKartScene,
+  kartSceneSteps,
   type HitFrame,
   type ItemProps,
   type KartScene,
@@ -115,6 +118,8 @@ import {
   type Pose,
   type RenderStats,
 } from './Scene.ts'
+import { nextFrame } from './art/warm.ts'
+import { BUILD_SLICE_MS, drain, runSteps } from './art/steps.ts'
 import type { KartLook } from './art/kartModel.ts'
 import type { HitBurst, ItemCue } from './hitFx.ts'
 import type { ShotItem } from '../../shared/kart/shots.ts'
@@ -306,6 +311,15 @@ export interface SpikeDebug {
   jsMs?: number
   /** The same, summed over every frame drawn so far: calls, triangles and JS milliseconds */
   totals?: { frames: number; calls: number; triangles: number; jsMs: number }
+  /**
+   * 2026-11-30 (docs/KART-PERF.md §15, jank.ts): every frame's gap and JS time, and the long frames
+   * with what happened in them; only when the page set `window.__kartJank` before the race
+   */
+  jank?: JankLog
+  /** 2026-11-30 (docs/KART-PERF.md §18): how long making the scene ready took, ms, once done */
+  warmMs?: number
+  /** While measuring (jank.ts): each piece of the warming done, its share and ms since it began */
+  warmSteps?: [number, number][]
   /** 2026-11-20 (§4.46): the song and its part asked for this frame, `song:section` */
   music?: string
   /**
@@ -398,6 +412,8 @@ export interface SpikeNet {
   readonly adjust?: (run: Run, input: KartInput) => Run
   /** Each frame, before drawing: the item boxes and the shields to draw, this kart's at `own` */
   readonly props?: (own: Pose) => ItemProps
+  /** 2026-11-30 (docs/KART-PERF.md §18): whether this is an item race (its things made ready first) */
+  readonly itemRace?: () => boolean
   /** 2026-11-17: each frame, before drawing: a hit's spins, bursts and shake, and the item sounds */
   readonly fx?: (own: Pose) => (HitFrame & { readonly cues: readonly ItemCue[] }) | null
 }
@@ -446,6 +462,15 @@ export interface SpikeOptions {
   readonly onTrial?: (trial: SpikeTrial) => void
   /** On a track, every frame: the race time and the lap's, seconds, written straight into the page */
   readonly onClock?: (total: number, lap: number) => void
+  /**
+   * 2026-11-30 (docs/KART-PERF.md §18, ROADMAP Q2): given, the race waits (no frame drawn, no time
+   * passing) while the scene is made ready (KartScene.prewarm: the other karts, the item race's
+   * things, every shader), hearing how far along it is, 1 when done; the page keeps its loading
+   * screen up until then (and a room hears "loaded" only after). 2026-12-01 (docs/KART-PERF.md
+   * §20): left out, the race waits all the same (its first frame would compile every shader on
+   * screen), only nobody hears how far along it is
+   */
+  readonly onWarm?: (share: number) => void
   /** Called once, with a way to start the race over from the grid */
   readonly onReady?: (handle: { restart: () => void }) => void
   /** A race against others in a room (e9); see `SpikeNet` */
@@ -509,9 +534,17 @@ export interface SpikeStep {
   readonly hitBefore: number
 }
 
-const sameHud = (a: SpikeHud | undefined, b: SpikeHud): boolean =>
+/**
+ * 2026-11-30 (docs/KART-PERF.md §15): a HUD whose speed alone changed goes to the page at most this
+ * often (ms). Each HUD handed on is a React render of the whole race screen, and the speed changes
+ * nearly every frame: 20-35 renders a second, run between two frames, where a slow phone feels them
+ * as an uneven frame rate. Anything else that changes (the gauge, a boost, an item) goes at once
+ */
+const SPEED_EVERY_MS = 100
+
+/** Everything on the HUD but the speed is the same */
+const sameHudButSpeed = (a: SpikeHud | undefined, b: SpikeHud): boolean =>
   !!a &&
-  a.speed === b.speed &&
   a.gauge === b.gauge &&
   a.hits === b.hits &&
   a.storedBoosts === b.storedBoosts &&
@@ -526,6 +559,9 @@ const sameHud = (a: SpikeHud | undefined, b: SpikeHud): boolean =>
   (a.combo ?? 0) === (b.combo ?? 0) &&
   (a.perfectReady ?? false) === (b.perfectReady ?? false) &&
   (a.gains ?? 0) === (b.gains ?? 0)
+
+const sameHud = (a: SpikeHud | undefined, b: SpikeHud): boolean =>
+  sameHudButSpeed(a, b) && a!.speed === b.speed
 
 /**
  * The game loop, outside React (docs/ARCHITECTURE.md §4): rendering follows the display, the physics
@@ -559,6 +595,52 @@ function report(fps: number, loadMs: number, quality: Quality): void {
 
 export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): () => void {
   const loadStarted = performance.now()
+  const track = options.track ?? spikeTrack(options.course ?? 'arena')
+  // 2026-11-30 (docs/KART-PERF.md §19): the scene built a slice a frame (kartSceneSteps), the
+  // renderer in this call (a page without WebGL still hears of it here, as before), the rest behind
+  // the loading screen, which keeps drawing; then the race as it always started
+  const steps = kartSceneSteps(
+    container,
+    (track ? courseOf(track) : TEST_ARENA).walls,
+    track ?? undefined,
+    options.quality,
+    options.body,
+    options.driver,
+    // 2026-11-23 (shared/kart/outfits.ts): what the driver wears, as picked in the garage
+    options.outfit ?? loadOutfit(options.driver ?? DEFAULT_DRIVER),
+  )
+  const first = steps.next()
+  if (first.done) return runSpikeLoop(options, first.value, loadStarted)
+  let stopped = false
+  let stop: (() => void) | null = null
+  void runSteps(steps, BUILD_SLICE_MS, nextFrame, () => stopped).then(
+    (built) => {
+      if (built && !stopped) stop = runSpikeLoop(options, built.value, loadStarted)
+    },
+    (error: unknown) => console.error('kart: could not build the scene', error),
+  )
+  return () => {
+    if (stopped) return
+    stopped = true
+    if (stop) {
+      stop()
+      return
+    }
+    // Left while it was being built: built to the end and let go of (its renderer, its canvas)
+    try {
+      drain(steps).dispose()
+    } catch {
+      // It never could be built: nothing held
+    }
+  }
+}
+
+
+function runSpikeLoop(
+  options: SpikeOptions,
+  scene: KartScene,
+  loadStarted: number,
+): () => void {
   const track = options.track ?? spikeTrack(options.course ?? 'arena')
   const net = options.net
   const plainCourse = track ? courseOf(track) : TEST_ARENA
@@ -629,16 +711,6 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
   }
   let board: BoardRecorder | null = null
   let boardTuning: KartTuning | null = null
-  const scene = createKartScene(
-    container,
-    course.walls,
-    track ?? undefined,
-    options.quality,
-    options.body,
-    options.driver,
-    // 2026-11-23 (shared/kart/outfits.ts): what the driver wears, as picked in the garage
-    options.outfit ?? loadOutfit(options.driver ?? DEFAULT_DRIVER),
-  )
   // 2026-11-22: a bike's own engine, and as much sound as the quality has (audio/tiers.ts)
   const audio = createKartAudio({ quality: options.quality, kind: kartKind(kartId) })
   // 2026-11-23 (audio/unlock.ts): the sound from the moment the race is built (the intro, the world
@@ -685,6 +757,8 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
     crossings: 0,
     nextGate: 0,
   }
+  const jank = startJank()
+  if (jank) debug.jank = jank.log
   window.__kartSpike = debug
   scene.snapCamera(run.kart.heading, run.kart.y)
 
@@ -693,7 +767,13 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
   let accumulator = 0
   let lastFrame: number | undefined
   let handle = 0
+  // 2026-11-30 (docs/KART-NETCODE.md §27): while measuring, the last driving key pressed and not yet
+  // read by a step (its event's time stamp), and the frames it has waited
+  let keyAt: number | null = null
+  let keyFrames = 0
   let lastHud: SpikeHud | undefined
+  // When the HUD last went to the page (SPEED_EVERY_MS)
+  let hudAt = -Infinity
   let bursts = 0
   /** How hard the last boost kicked (feelFx.ts) */
   let burstPower = 0
@@ -728,12 +808,45 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
 
   let firstFrameAt: number | null = null
   let loadMs = 0
+  // 2026-11-30 (docs/KART-PERF.md §18): while the scene is made ready, no frame (see `onWarm`); then,
+  // in a room (held on the grid until this kart is "loaded"), a few frames drawn still behind the
+  // loading screen, so that the race screen's first render (the clock, the intro's card: tens of
+  // components the first trial brings) is not the opening's first frame
+  // 2026-12-01 (§20): in every mode, the time trial behind /kart's menu, the school, the challenges
+  // and the editor's test run as well: their first frame used to compile every shader on screen
+  let warming = true
+  let shown = false
+  let behind = options.onWarm !== undefined && options.net ? WARM_FRAMES : 0
+  const reveal = () => {
+    if (shown || stopped) return
+    shown = true
+    if (jank) jank.log.warmed = performance.now() - jank.log.started
+    options.onWarm?.(1)
+  }
   // 2026-11-23 (QA follow-up): a browser test's clock in place of the wall's (testClock.ts); null
   // whenever no test asked for it
   const manual = testClock()
+  // 2026-12-01: or a race that keeps up with the wall clock however slowly the page draws
+  const paced = !manual && testPaced()
+  // 2026-12-01 (docs/KART-PERF.md §24, pacer.ts): a steady 30 when the scene asks for it. The frames
+  // between are left at once: no step, no input read, no drawing; the next frame drawn steps by all
+  // the time that has passed (the same fixed steps) and reads the keys then, at most one vsync later
+  // than unpaced. Never under a test's clock of either kind (nor where the processor draws: the
+  // scene never asks for it there)
+  const pacer = createPacer()
+  const testing = manual !== null || paced
   const frame = (now: number) => {
     handle = requestAnimationFrame(frame)
+    if (warming) return
+    if (!pacer.frame(now, !testing && shown && scene.steady())) return
     const workFrom = performance.now()
+    if (shown) jank?.begin()
+    // §20: the first frame on screen, and what the GPU held before drawing it
+    if (shown && jank && jank.log.shown === null) {
+      jank.log.shown = now - jank.log.started
+      const held = scene.stats()
+      jank.log.atShown = { programs: held.programs, geometries: held.geometries, textures: held.textures }
+    }
     if (firstFrameAt === null) {
       firstFrameAt = now
       // (2026-11-23, QA sweep: a first frame in the very frame the loop started is stamped with that
@@ -768,7 +881,7 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
     }
     const clock = manual
       ? { steps: paused ? 0 : manual.take(), accumulator: 0, alpha: 1 }
-      : advanceClock(accumulator, frameMs / 1000)
+      : advanceClock(accumulator, frameMs / 1000, paced ? PACED_FRAME_SECONDS : undefined)
     accumulator = clock.accumulator
     let callout: Callout | undefined
     let ran = 0
@@ -839,6 +952,7 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
         }
         if (was === 'countdown' && trial.phase === 'racing') {
           callout = louder(callout, calloutAtStart(trial.start))
+          if (jank) jankMark('go')
           if (keyOfRecords) {
             recorder = startRecording(keyOfRecords)
             recordStep(recorder, 0, run.kart)
@@ -936,6 +1050,7 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
       // One hit per crash, not one per step of pushing against the wall after it
       if (run.hitSpeed >= HIT_SPEED && before.hitSpeed < HIT_SPEED) {
         hits++
+        if (jank) jankFirst('wall-hit')
         audio.hit(run.impact)
       }
       debug.input = input
@@ -953,6 +1068,8 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
       ran++
       if (manual?.stepped(run.kart, input)) break
     }
+    const keyRead = keyAt !== null && ran > 0
+    if (keyAt !== null && !keyRead) keyFrames++
     const current = run.kart
     debug.tick += ran
     debug.frames++
@@ -976,6 +1093,7 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
       }
     }
     const boostKind = forced ?? boostKindOf(current, launchKind)
+    if (jank && boostKind) jankFirst(`boost:${boostKind}`)
     const boosting = boostKind !== null || kartBoosting(current)
     const open = boostKind !== null && BOOST_FX[boostKind].transforms
     if (open !== shapeOpen) {
@@ -1063,7 +1181,7 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
       const aspect = window.innerWidth / Math.max(1, window.innerHeight)
       const grounded = current.y ?? 0
       const opens = !skipped && opening.group && (left === null || inIntro(left))
-      const key = `${spots.length}:${aspect.toFixed(2)}:${grounded.toFixed(1)}:${reduced}`
+      const key = groupKey(spots.length, aspect, grounded, reduced)
       if (opens && groupAngle?.key !== key) {
         groupAngle = {
           key,
@@ -1106,12 +1224,25 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
         debug.items = { ...wanted, bursts: [] }
       } else scene.hits({ spins: new Map(), bursts: [] }, frameMs / 1000)
     }
+    const drawFrom = jank ? performance.now() : 0
     scene.draw(
       pose,
       { heading: current.heading, vx: current.vx, vz: current.vz, boosting, skidding },
       frameMs / 1000,
       look,
     )
+    const drawMs = jank ? performance.now() - drawFrom : 0
+    if (jank && keyRead && keyAt !== null) {
+      if (jank.log.keys.length < 10_000) {
+        jank.log.keys.push({
+          toStep: workFrom - keyAt,
+          toDrawn: performance.now() - keyAt,
+          frames: keyFrames,
+        })
+      }
+      keyAt = null
+      keyFrames = 0
+    }
     net?.drawn(scene)
     audio.update({
       speed: look.speed,
@@ -1208,20 +1339,33 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
       const ghost = chased()
       scene.ghost(ghost ? ghostPose(ghost, trial.steps) : null)
     }
-    if (!sameHud(lastHud, hud)) {
+    if (
+      !sameHud(lastHud, hud) &&
+      (!sameHudButSpeed(lastHud, hud) || now - hudAt >= SPEED_EVERY_MS)
+    ) {
       lastHud = hud
+      hudAt = now
       options.onHud(hud)
+      if (jank) jank.log.hud++
     }
 
     // The JS a frame took, smoothed, and what it drew (docs/KART-PERF.md)
     const workMs = performance.now() - workFrom
     debug.jsMs = (debug.jsMs ?? 0) * 0.95 + workMs * 0.05
+    // 2026-12-01 (docs/KART-PERF.md §23, shed.ts): a processor that cannot keep up draws less
+    scene.pace(frameMs, workMs)
     const drawn = scene.drawn()
     const totals = (debug.totals ??= { frames: 0, calls: 0, triangles: 0, jsMs: 0 })
     totals.frames++
     totals.calls += drawn.calls
     totals.triangles += drawn.triangles
     totals.jsMs += workMs
+    if (jank && shown) {
+      const phase = !trial ? 'free' : introNow ? 'intro' : trial.phase
+      const race = trial && trial.phase !== 'countdown' ? seconds(trial.steps) : 0
+      jank.frame(now, workMs, drawMs, phase, race, scene.stats(), scene.objects)
+    }
+    if (!shown && --behind <= 0) reveal()
     statsFrom ??= now
     statsFrames++
     slowest = Math.max(slowest, frameMs)
@@ -1237,7 +1381,7 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
         rendererName: scene.rendererName,
         gamepad: pad?.id,
       })
-      debug.render = scene.stats()
+      debug.render = { ...scene.stats(), vsyncs: pacer.every, vsyncMs: Math.round(pacer.vsyncMs * 10) / 10 }
       statsFrom = now
       statsFrames = 1
       slowest = 0
@@ -1291,6 +1435,7 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
     options.touch?.otherDevice()
     held.add(event.code)
     if (event.repeat) return
+    if (jank && keyAt === null) keyAt = event.timeStamp
     if (actionKeys(bindings, 'boost').includes(event.code)) boostTapped = true
     if (actionKeys(bindings, 'reset').includes(event.code)) resetTapped = true
     if (actionKeys(bindings, 'item').includes(event.code)) itemTapped = true
@@ -1320,6 +1465,7 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
     stopped = true
     debug.running = false
     cancelAnimationFrame(handle)
+    jank?.stop()
     holdAchievements(false)
     window.removeEventListener('keydown', onKeyDown)
     window.removeEventListener('pointerdown', skip)
@@ -1360,8 +1506,63 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
   window.addEventListener('beforeunload', onBeforeUnload)
   window.addEventListener('blur', onBlur)
   scene.canvas.addEventListener('webglcontextlost', onContextLost)
+  // 2026-11-30 (docs/KART-PERF.md §18): the scene made ready before the race is shown: the other
+  // karts where they stand on the grid (a room's are there from the start), an item race's things,
+  // the ghost if there may be one
+  const warmFrom = performance.now()
+  if (jank) debug.warmSteps = []
+  /** And where the group shot will stand (many rays through the track's art), an angle a frame */
+  const warmGroup = async () => {
+    if (!net?.gridSpots || loadSettings().opening !== 'group') return
+    const spots = net.gridSpots()
+    const reduced = reducedMotion?.matches ?? false
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight)
+    const grounded = run.kart.y ?? 0
+    const steps = groupAngleSteps(spots, scene.sightBlocked, grounded, groupHalfAngle(aspect), reduced)
+    // §19: a kart's sight lines at a time, a slice of them a frame
+    const picked = await runSteps(steps, BUILD_SLICE_MS, nextFrame, () => stopped)
+    if (!picked) return
+    groupAngle = { key: groupKey(spots.length, aspect, grounded, reduced), angle: picked.value }
+    debug.groupAngle = picked.value
+  }
+  const warmed = () => {
+    if (stopped) return
+    warming = false
+    debug.warmMs = performance.now() - warmFrom
+    if (behind <= 0) reveal()
+  }
+  scene
+    .prewarm(
+      {
+        karts: net ? net.others() : [],
+        items: net?.itemRace?.() ?? false,
+        ghost:
+          fixedGhost !== undefined
+            ? fixedGhost !== null
+            : pick === 'kart'
+              ? kartBestRun !== null
+              : pick === 'overall' && bestRun !== null,
+      },
+      (share) => {
+        debug.warmSteps?.push([Math.round(share * 100) / 100, Math.round(performance.now() - warmFrom)])
+        if (warming && !stopped) options.onWarm?.(share)
+      },
+    )
+    .then(warmGroup)
+    .then(warmed, (error: unknown) => {
+      console.warn('kart: could not make the scene ready', error)
+      warmed()
+    })
   handle = requestAnimationFrame(frame)
   return stop
+}
+
+/** Frames a room's race draws behind the loading screen once the scene is ready (`onWarm`) */
+const WARM_FRAMES = 3
+
+/** What the group shot's angle was worked out for (`pickGroupAngle`): the same again, it stands */
+function groupKey(karts: number, aspect: number, grounded: number, reduced: boolean): string {
+  return `${karts}:${aspect.toFixed(2)}:${grounded.toFixed(1)}:${reduced}`
 }
 
 /** Form fields that use the keys a car drives with */

@@ -5,9 +5,13 @@ import { Card } from '../../src/components/Card.tsx'
 import { color } from '../../src/styles/tokens.ts'
 
 // jsdom cannot compute var() in shorthands, so read the rules styled-components wrote for the
-// element, its ::before and ::after included: the esports shapes paint their fill there
+// element, its ::before and ::after included: the esports shapes paint their fill there. (Through
+// the CSSOM: in tests styled-components writes its rules with insertRule, vite.config.ts)
 function ownCss(element: Element): string {
-  const css = [...document.querySelectorAll('style')].map((style) => style.textContent).join('')
+  const css = [...document.styleSheets]
+    .flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText))
+    .join('')
+    .replace(/:\s+/g, ':')
   return [...element.classList]
     .flatMap((name) => css.match(new RegExp(`\\.${name}(?![\\w-])[^{]*\\{[^}]*\\}`, 'g')) ?? [])
     .join('')

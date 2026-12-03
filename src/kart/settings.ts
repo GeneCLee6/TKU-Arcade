@@ -5,6 +5,7 @@
 // keeps them for the page); read by the scene when it is built and by the race loop every frame.
 import { readStored, writeStored } from '../lib/storage.ts'
 import type { PostLevel } from './post.ts'
+import type { FrameRate } from './shed.ts'
 
 export type EffectsLevel = 'low' | 'medium' | 'high'
 export const EFFECTS_LEVELS: readonly EffectsLevel[] = ['low', 'medium', 'high']
@@ -19,7 +20,20 @@ export interface RaceSettings {
    * behind all the way). It was each driver presented in turn, or a fly round the grid
    */
   readonly opening: OpeningShow
+  /**
+   * 2026-12-01 (docs/KART-PERF.md §23, shed.ts): a processor that cannot keep up sheds the
+   * picture's dearer parts during the race (never past the quality picked); off, never
+   */
+  readonly autoQuality: boolean
+  /**
+   * 2026-12-01 (docs/KART-PERF.md §24, pacer.ts): 'auto' paces the frames at a steady 30 when the
+   * processor cannot keep up even with the picture shed (and `autoQuality` on); '60' never; '30'
+   * always. Read every frame: a change applies at once
+   */
+  readonly frameRate: FrameRate
 }
+
+export const FRAME_RATES: readonly FrameRate[] = ['auto', '60', '30']
 
 export type OpeningShow = 'group' | 'off'
 export const OPENING_SHOWS: readonly OpeningShow[] = ['group', 'off']
@@ -28,6 +42,8 @@ export const DEFAULT_SETTINGS: RaceSettings = {
   effects: 'high',
   shake: true,
   opening: 'group',
+  autoQuality: true,
+  frameRate: 'auto',
 }
 
 /** The share of the particles each level lays */
@@ -64,6 +80,10 @@ export function parseSettings(stored: string | null): RaceSettings {
       opening: OPENING_SHOWS.includes(json.opening as OpeningShow)
         ? (json.opening as OpeningShow)
         : DEFAULT_SETTINGS.opening,
+      autoQuality: flag(json.autoQuality, DEFAULT_SETTINGS.autoQuality),
+      frameRate: FRAME_RATES.includes(json.frameRate as FrameRate)
+        ? (json.frameRate as FrameRate)
+        : DEFAULT_SETTINGS.frameRate,
     }
   } catch {
     return DEFAULT_SETTINGS

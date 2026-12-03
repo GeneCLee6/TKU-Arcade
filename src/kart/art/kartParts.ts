@@ -24,10 +24,14 @@ import {
   SkinnedMesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  NoToneMapping,
+  OrthographicCamera,
+  PerspectiveCamera,
   PMREMGenerator,
   RepeatWrapping,
   Scene,
   Shape,
+  ShaderChunk,
   SphereGeometry,
   SRGBColorSpace,
   Vector2,
@@ -35,10 +39,45 @@ import {
   type Object3D,
   type Texture,
   type WebGLRenderer,
+  type WebGLRenderTarget,
 } from 'three'
 import { DETAIL_BUMP } from './bodyDetail.ts'
 import { bakeSkinned } from './driverSkin.ts'
 import { kartParts } from '../../styles/kartTokens.ts'
+import { drain, type Steps } from './steps.ts'
+import { takeUniforms } from './warm.ts'
+
+/**
+ * 2026-12-01 (docs/KART-PERF.md §22): resolves once the GPU has done everything asked of it so far
+ * (a WebGL 2 fence, asked after between tasks: Chrome answers without waiting), or after `maxMs`; at
+ * once where there is no fence (WebGL 1, a test's renderer) or the context is lost
+ */
+export function gpuCaughtUp(renderer: Pick<WebGLRenderer, 'getContext'>, maxMs: number): Promise<void> {
+  const gl = renderer.getContext() as WebGL2RenderingContext | WebGLRenderingContext
+  if (typeof (gl as WebGL2RenderingContext).fenceSync !== 'function' || gl.isContextLost()) {
+    return Promise.resolve()
+  }
+  const gl2 = gl as WebGL2RenderingContext
+  const fence = gl2.fenceSync(gl2.SYNC_GPU_COMMANDS_COMPLETE, 0)
+  if (!fence) return Promise.resolve()
+  gl2.flush()
+  const began = performance.now()
+  return new Promise((resolve) => {
+    const check = () => {
+      if (
+        gl2.isContextLost() ||
+        gl2.getSyncParameter(fence, gl2.SYNC_STATUS) === gl2.SIGNALED ||
+        performance.now() - began > maxMs
+      ) {
+        if (!gl2.isContextLost()) gl2.deleteSync(fence)
+        resolve()
+        return
+      }
+      setTimeout(check, 8)
+    }
+    setTimeout(check, 0)
+  })
+}
 
 // ── The environment the paint reflects ──────────────────────────────────────────────────────────
 
@@ -52,6 +91,28 @@ export function buildKartEnvironment(
   sky: string = kartParts.envSky,
   horizon: string = kartParts.envHorizon,
 ): Texture {
+  return drain(kartEnvironmentSteps(renderer, sky, horizon))
+}
+
+/** The map's size, and the blur and camera the room is taken with (PMREMGenerator.fromScene) */
+const ENV_SIZE = 64
+const ENV_SIGMA = 0.04
+const ENV_NEAR = 0.1
+const ENV_FAR = 100
+/** A program not ready after this long is left to the map's making (a lost context, a hung driver) */
+const ENV_COMPILE_WAIT_MS = 6000
+
+/**
+ * `buildKartEnvironment` in two pieces (2026-12-01, docs/KART-PERF.md §20): first every shader
+ * program the map's making draws with is handed to the driver to compile in the background
+ * (`compileAsync`, KHR_parallel_shader_compile) and the promise yielded, then the map made, its
+ * programs ready. Made in one go (`drain`), the very same map, its programs compiled as it draws
+ */
+export function* kartEnvironmentSteps(
+  renderer: WebGLRenderer,
+  sky: string = kartParts.envSky,
+  horizon: string = kartParts.envHorizon,
+): Steps<Texture> {
   const room = new Scene()
   const dome = new SphereGeometry(20, 24, 16)
   const top = new Color(sky)
@@ -84,14 +145,148 @@ export function buildKartEnvironment(
     room.add(mesh)
   }
   const generator = new PMREMGenerator(renderer)
+  const ahead = compileEnvironmentAhead(renderer, generator, room)
+  if (ahead) {
+    yield ahead.ready
+    // 2026-12-01 (§22): and each drawn once, a pixel, the GPU waited for (see `rehearse`)
+    yield ahead.rehearse()
+  }
   // Small: a kart is a few hundred pixels across, and the blur of its paint hides the rest
-  const target = generator.fromScene(room, 0.04, 0.1, 100, { size: 64 })
+  const target = generator.fromScene(room, ENV_SIGMA, ENV_NEAR, ENV_FAR, { size: ENV_SIZE })
+  ahead?.dispose()
   generator.dispose()
   dome.dispose()
   domeMaterial.dispose()
   panel.dispose()
   panelMaterial.dispose()
   return target.texture
+}
+
+/** What PMREMGenerator keeps to itself and `compileEnvironmentAhead` reads (three 0.186) */
+interface PmremInside {
+  _setSize?: (cubeSize: number) => void
+  _allocateTargets?: () => WebGLRenderTarget
+  _blurMaterial?: Material | null
+  _ggxMaterial?: Material | null
+  /** The flat meshes the blur and the roughness filter are drawn on, one a level of the map */
+  _lodMeshes?: Mesh[]
+}
+
+/**
+ * Hands the driver every program `generator.fromScene(room, …)` will draw with, as it will ask for
+ * them: the room's own materials and the solid background box through a cube face's camera, the
+ * blur and the roughness filter through a flat one, all into a target like the map's (half float,
+ * linear: no tone mapping, no sRGB step in the key). Null where it cannot (no `compileAsync`, a
+ * three.js whose insides differ): the map is then made the slow way, as before. `dispose` after the
+ * map is made: the background's own material held until then keeps its program alive for it
+ */
+function compileEnvironmentAhead(
+  renderer: WebGLRenderer,
+  generator: PMREMGenerator,
+  room: Scene,
+): { readonly ready: Promise<unknown>; rehearse(): Promise<unknown>; dispose(): void } | null {
+  const inside = generator as unknown as PmremInside
+  if (
+    typeof renderer.compileAsync !== 'function' ||
+    typeof inside._setSize !== 'function' ||
+    typeof inside._allocateTargets !== 'function'
+  ) {
+    return null
+  }
+  inside._setSize(ENV_SIZE)
+  const scratch = inside._allocateTargets()
+  // As fromScene's own target is (the room's faces are drawn with a depth buffer)
+  scratch.depthBuffer = true
+  const blur = inside._blurMaterial
+  const ggx = inside._ggxMaterial
+  // As fromScene's own: a box drawn from inside in the background's colour, never tested for depth
+  const backdrop = new Mesh(
+    new BoxGeometry(),
+    new MeshBasicMaterial({ side: BackSide, depthWrite: false, depthTest: false }),
+  )
+  const flat = new OrthographicCamera()
+  // 2026-12-01 (§22): on the generator's own flat meshes (the first two levels), as fromScene draws
+  // them: a program's key counts the mesh's attributes, and an empty mesh's built a second program
+  const levels = inside._lodMeshes ?? []
+  const flats = [blur, ggx].flatMap((material, index) => {
+    const level = levels[index]
+    return material && level ? [{ material, level }] : []
+  })
+  /** Draws (or compiles) each flat level with its filter's material, then puts its own back */
+  const onFlats = (work: (level: Mesh) => void) => {
+    for (const { material, level } of flats) {
+      const own = level.material
+      level.material = material
+      try {
+        work(level)
+      } finally {
+        level.material = own
+      }
+    }
+  }
+  const face = new PerspectiveCamera(90, 1, ENV_NEAR, ENV_FAR)
+  const was = renderer.getRenderTarget()
+  const toneMapping = renderer.toneMapping
+  const waits: Promise<unknown>[] = []
+  try {
+    renderer.setRenderTarget(scratch)
+    renderer.toneMapping = NoToneMapping
+    waits.push(renderer.compileAsync(room, face))
+    waits.push(renderer.compileAsync(backdrop, face))
+    onFlats((level) => waits.push(renderer.compileAsync(level, flat)))
+  } finally {
+    renderer.toneMapping = toneMapping
+    renderer.setRenderTarget(was)
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const ready = Promise.race([
+    Promise.all(waits),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, ENV_COMPILE_WAIT_MS)
+    }),
+  ]).finally(() => clearTimeout(timer))
+  return {
+    ready,
+    rehearse() {
+      // 2026-12-01 (docs/KART-PERF.md §22): a program linked is not yet a program ready to draw:
+      // ANGLE's Direct3D (Windows) builds the GPU's own shader for a target's format and a mesh's
+      // attributes at the first draw, in the GPU process, and the page's next call that waits for an
+      // answer (three's first look at a program's uniforms) waited 0.4 s for the roughness filter's.
+      // So each is drawn once here, one pixel, with the meshes fromScene draws, and the GPU's
+      // catching up waited for between frames
+      takeUniforms(renderer)
+      const was = renderer.getRenderTarget()
+      const toneMapping = renderer.toneMapping
+      const autoClear = renderer.autoClear
+      const viewport = scratch.viewport.clone()
+      const scissor = scratch.scissor.clone()
+      const scissored = scratch.scissorTest
+      try {
+        scratch.viewport.set(0, 0, 1, 1)
+        scratch.scissor.set(0, 0, 1, 1)
+        scratch.scissorTest = true
+        renderer.setRenderTarget(scratch)
+        renderer.toneMapping = NoToneMapping
+        renderer.autoClear = false
+        renderer.render(backdrop, face)
+        renderer.render(room, face)
+        onFlats((level) => renderer.render(level, flat))
+      } finally {
+        scratch.viewport.copy(viewport)
+        scratch.scissor.copy(scissor)
+        scratch.scissorTest = scissored
+        renderer.autoClear = autoClear
+        renderer.toneMapping = toneMapping
+        renderer.setRenderTarget(was)
+      }
+      return gpuCaughtUp(renderer, ENV_COMPILE_WAIT_MS)
+    },
+    dispose() {
+      scratch.dispose()
+      backdrop.geometry.dispose()
+      backdrop.material.dispose()
+    },
+  }
 }
 
 /**
@@ -499,9 +694,15 @@ export function createPaintMaterial(
         '#include <envmap_physical_pars_fragment>',
         '#define envMapIntensity vPaintEnv.x\n#include <envmap_physical_pars_fragment>',
       )
+      // 2026-12-01 (docs/KART-PERF.md §21): the weave's share is 0 or 1, as before; below 0 (-1 plain,
+      // -2 woven) a part merged into the far version from a paint of its own, which had no bump
       .replace(
         '#include <map_fragment>',
-        '#ifdef USE_MAP\n  diffuseColor *= mix(vec4(1.0), texture2D(map, vMapUv), vPaintEnv.y);\n#endif',
+        '#ifdef USE_MAP\n  diffuseColor *= mix(vec4(1.0), texture2D(map, vMapUv), vPaintEnv.y >= 0.0 ? vPaintEnv.y : -1.0 - vPaintEnv.y);\n#endif',
+      )
+      .replace(
+        '#include <bumpmap_pars_fragment>',
+        ShaderChunk.bumpmap_pars_fragment.replaceAll('bumpScale *', '(bumpScale * step(0.0, vPaintEnv.y)) *'),
       )
       .replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = vPaintEmissive;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vPaintRM.x;')
@@ -619,6 +820,11 @@ export function mergeTree(
   meshes: readonly Mesh[],
   keep: (geometry: BufferGeometry) => void,
   material?: Material,
+  /**
+   * 2026-12-01 (docs/KART-PERF.md §21): a mesh drawn in the far version with another material
+   * (`as`), its piece given what that material reads per vertex (`mark`)
+   */
+  regroup?: (mesh: Mesh) => { readonly as: Material; readonly mark: (piece: BufferGeometry) => void } | undefined,
 ): Mesh[] {
   root.updateMatrixWorld(true)
   const toRoot = new Matrix4().copy(root.matrixWorld).invert()
@@ -626,16 +832,20 @@ export function mergeTree(
   const byMaterial = new Map<Material, BufferGeometry[]>()
   for (const mesh of meshes) {
     if (Array.isArray(mesh.material)) continue
-    const own = material ?? (mesh.material as Material)
+    // 2026-11-30: a copy kept apart only for drawing (kartModel.ts's skin paint) merges with its original
+    const own = material ?? (((mesh.material as Material).userData.mergeAs as Material | undefined) ?? (mesh.material as Material))
     const source = mesh.geometry
     // 2026-11-23 (§4.91): a skinned limb as its bones hold it now (driverSkin.ts)
     const piece =
       mesh instanceof SkinnedMesh ? bakeSkinned(mesh) : source.index ? source.toNonIndexed() : source.clone()
     if (material) for (const name of Object.keys(piece.attributes)) if (name !== 'position') piece.deleteAttribute(name)
+    const moved = material ? undefined : regroup?.(mesh)
+    moved?.mark(piece)
     piece.applyMatrix4(relative.multiplyMatrices(toRoot, mesh.matrixWorld))
-    const list = byMaterial.get(own)
+    const as = moved?.as ?? own
+    const list = byMaterial.get(as)
     if (list) list.push(piece)
-    else byMaterial.set(own, [piece])
+    else byMaterial.set(as, [piece])
   }
   const merged: Mesh[] = []
   for (const [own, pieces] of byMaterial) {
@@ -660,6 +870,68 @@ export function mergeTree(
     merged.push(new Mesh(geometry, own))
   }
   return merged
+}
+
+/**
+ * 2026-12-01 (docs/KART-PERF.md §21): a part with a paint of its own (`look`), made ready to merge
+ * into the shared paint (createPaintMaterial): its colour, roughness, metalness, glow, reflection
+ * and weave on every vertex, marked as a part that had no bump (the shared paint's detail)
+ */
+export function markPaintPiece(piece: BufferGeometry, look: PaintLook): void {
+  const count = piece.getAttribute('position').count
+  if (!piece.getAttribute('normal')) piece.computeVertexNormals()
+  if (!piece.getAttribute('uv')) piece.setAttribute('uv', new BufferAttribute(new Float32Array(count * 2), 2))
+  const colours = new Float32Array(count * 3)
+  const rms = new Float32Array(count * 2)
+  const glows = new Float32Array(count * 3)
+  const envs = new Float32Array(count * 2)
+  for (let vertex = 0; vertex < count; vertex++) {
+    colours[vertex * 3] = look.color.r
+    colours[vertex * 3 + 1] = look.color.g
+    colours[vertex * 3 + 2] = look.color.b
+    rms[vertex * 2] = look.roughness
+    rms[vertex * 2 + 1] = look.metalness
+    glows[vertex * 3] = look.emissive.r
+    glows[vertex * 3 + 1] = look.emissive.g
+    glows[vertex * 3 + 2] = look.emissive.b
+    envs[vertex * 2] = look.env
+    envs[vertex * 2 + 1] = look.woven ? -2 : -1
+  }
+  piece.setAttribute('color', new BufferAttribute(colours, 3))
+  piece.setAttribute('paintRM', new BufferAttribute(rms, 2))
+  piece.setAttribute('paintEmissive', new BufferAttribute(glows, 3))
+  piece.setAttribute('paintEnv', new BufferAttribute(envs, 2))
+}
+
+/** The paint a material is marked with (markPaint), if any */
+export const paintLookOf = paintOf
+
+/**
+ * 2026-12-01 (docs/KART-PERF.md §21): one unlit material for a far kart's lamps, each vertex saying
+ * which of `colours` it shows (`litSlot`). The colours are the lamps' own materials' colours, read
+ * as they are at each draw: the far version glows, brakes and boosts as the near one does. The same
+ * shading as a MeshBasicMaterial of each (white, opaque, not tone mapped)
+ */
+export function createLitSetMaterial(colours: readonly Color[]): MeshBasicMaterial {
+  const material = new MeshBasicMaterial({ color: 0xffffff, toneMapped: false })
+  const count = colours.length
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.litColours = { value: colours }
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float litSlot;\nvarying float vLitSlot;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLitSlot = litSlot;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform vec3 litColours[${count}];\nvarying float vLitSlot;`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = litColours[int(vLitSlot + 0.5)];')
+  }
+  material.customProgramCacheKey = () => `kart-lit-${count}`
+  return material
+}
+
+/** A lamp's piece for createLitSetMaterial: every vertex shows colour number `slot` */
+export function markLitPiece(piece: BufferGeometry, slot: number): void {
+  const count = piece.getAttribute('position').count
+  piece.setAttribute('litSlot', new BufferAttribute(new Float32Array(count).fill(slot), 1))
 }
 
 // ── A change of shape ───────────────────────────────────────────────────────────────────────────

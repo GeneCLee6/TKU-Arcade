@@ -131,3 +131,43 @@ jobs:
             playwright-report/
             tmp/sweep/
           retention-days: 7
+
+  # The promotion board's layout in a real browser (docs/BOARD-PERF.md §9, 2026-12-03): all the cells
+  # on one screen at laptop and phone sizes, full screen and focus mode, the keyboard, axe, and the
+  # screen holding still (to the pixel) over many rolls. Until now these ran only locally. The
+  # full-edition tests that play whole games or wait for a decision (minutes each) stay local; the
+  # rest run here in two shards side by side, each with its own dev server.
+  promotion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Local database
+        run: npx wrangler d1 migrations apply DB --local --config wrangler.jsonc
+
+      - name: Promotion layout (shard ${{ matrix.shard }} of 2)
+        env:
+          E2E_PORT: '5199'
+        run: >-
+          npx playwright test promotion-fit.spec.ts promotion-steady.spec.ts promotion-full.spec.ts
+          --fully-parallel --workers=2 --shard=${{ matrix.shard }}/2
+          --grep-invert "play full games to the end|a decision waits without moving|a two-player game ends"
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: promotion-${{ matrix.shard }}
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 7

@@ -7,6 +7,7 @@
 // sitter's included, whose rivals are all behind it), and glides down behind this kart during the
 // "2", so that it is in its place for the "1" when the throttle counts. Before it, the group shot
 // from in front (2026-11-23, `groupShot`).
+import { drain, type Steps } from './art/steps.ts'
 import type { Spot } from '../../shared/kart/course.ts'
 import { COUNT_MS, countdownMs, openingStage } from '../../shared/kart/opening.ts'
 
@@ -253,12 +254,28 @@ export function groupShotHidden(
   halfAngle = GROUP_HALF_ANGLE,
   reducedMotion = false,
 ): number {
+  return drain(groupShotHiddenSteps(spots, angle, blocked, y, halfAngle, reducedMotion))
+}
+
+/**
+ * `groupShotHidden` a kart at a time (2026-11-30, docs/KART-PERF.md §19): each kart's sight lines
+ * are many rays through the track's art (an angle took 0.4–0.9 s on a mid phone)
+ */
+function* groupShotHiddenSteps(
+  spots: readonly Spot[],
+  angle: GroupAngle,
+  blocked: SightBlocked,
+  y: number,
+  halfAngle: number,
+  reducedMotion: boolean,
+): Steps<number> {
   const hidden = new Set<number>()
   for (const share of reducedMotion ? [0.5] : SIGHT_SHARES) {
     const shot = groupShot(spots, share, y, reducedMotion, halfAngle, angle)
     if (!shot) return 0
-    spots.forEach((spot, index) => {
-      if (hidden.has(index)) return
+    for (let index = 0; index < spots.length; index++) {
+      const spot = spots[index]!
+      if (hidden.has(index)) continue
       const side = { x: Math.cos(spot.heading), z: Math.sin(spot.heading) }
       const head = { x: spot.x, y: y + SIGHT_HEAD, z: spot.z }
       const body = [-1, 1].map((sign) => ({
@@ -267,7 +284,8 @@ export function groupShotHidden(
         z: spot.z + side.z * SIGHT_SIDE * sign,
       }))
       if (blocked(shot.eye, head) || body.every((point) => blocked(shot.eye, point))) hidden.add(index)
-    })
+      yield
+    }
   }
   return hidden.size
 }
@@ -283,10 +301,29 @@ export function pickGroupAngle(
   halfAngle = GROUP_HALF_ANGLE,
   reducedMotion = false,
 ): GroupAngle {
+  const steps = groupAngleSteps(spots, blocked, y, halfAngle, reducedMotion)
+  for (;;) {
+    const next = steps.next()
+    if (next.done) return next.value
+  }
+}
+
+/**
+ * 2026-11-30 (docs/KART-PERF.md §18): `pickGroupAngle` an angle at a time, for the loading screen
+ * to work it out over a few frames (each angle is many rays through the track's art): yields after
+ * each angle tried, returns the pick
+ */
+export function* groupAngleSteps(
+  spots: readonly Spot[],
+  blocked: SightBlocked | null,
+  y = 0,
+  halfAngle = GROUP_HALF_ANGLE,
+  reducedMotion = false,
+): Steps<GroupAngle> {
   if (!blocked || spots.length === 0) return 'front'
   let best: { angle: GroupAngle; hidden: number } | null = null
   for (const angle of GROUP_ANGLES) {
-    const hidden = groupShotHidden(spots, angle, blocked, y, halfAngle, reducedMotion)
+    const hidden = yield* groupShotHiddenSteps(spots, angle, blocked, y, halfAngle, reducedMotion)
     if (hidden === 0) return angle
     if (!best || hidden < best.hidden) best = { angle, hidden }
   }

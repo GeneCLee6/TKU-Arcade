@@ -1,11 +1,12 @@
-import { createElement, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { createElement, lazy, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import styled, { keyframes } from 'styled-components'
 import type { RoomStatus } from '../../shared/protocol.ts'
 import { isRoomId } from '../../shared/room-id.ts'
 import { AccountControl } from '../components/AccountControl.tsx'
+import { AppShell } from '../components/AppShell.tsx'
 import { LateChatPanel as ChatPanel, LateConnectionBanner as ConnectionBanner } from '../components/LateParts.tsx'
 import { Button } from '../components/Button.tsx'
-import { GameLayout, RoomChatPanel, type RoomParts } from '../components/GameLayout.tsx'
+import { GameLayout, RoomChatPanel, type GamePanel, type RoomParts } from '../components/GameLayout.tsx'
 import { HowToPlay } from '../components/HowToPlay.tsx'
 import { NicknameForm } from '../components/NicknameForm.tsx'
 import { TopBar } from '../components/TopBar.tsx'
@@ -22,19 +23,22 @@ import { fetchRoomSummary, type RoomLookup } from '../lib/rooms.ts'
 import { Link } from '../lib/router.tsx'
 import { useCompact } from '../lib/useMediaQuery.ts'
 import { useRoom } from '../lib/useRoom.ts'
-import { memberName, withBotNames } from '../lib/memberName.ts'
+import { withBotNames } from '../lib/memberName.ts'
 import { useParams } from '../lib/useRouter.ts'
 import { clippedFill, displayType, monoType, SLANT, slantClip } from '../styles/esports.ts'
 import { color, fontSize, space } from '../styles/tokens.ts'
 import { RoomWatch } from '../achievements/RoomWatch.tsx'
 
-// e7-t11: its own chunk, with its strings
-const Reactions = lazy(() => import('../components/Reactions.tsx'))
+// e7-t11's reactions, grown into emotes, phrases and player cards (2026-11-23): one chunk of its own,
+// with its strings, over every screen of the room
+const SocialLayer = lazy(() => import('../components/social/SocialLayer.tsx'))
 
 // Only a room that has not started shows it: a game's first screen does not wait for the seats and
 // the options form (every new game's lobby strings come out of the same 150 kB)
 const WaitingRoom = lazy(() =>
-  import('../components/WaitingRoom.tsx').then(({ WaitingRoom }) => ({ default: WaitingRoom })),
+  // Memoised (2026-11-30, docs/BOARD-PERF.md §6): an emote floating up re-renders the room's page,
+  // not the seats and the setup
+  import('../components/WaitingRoom.tsx').then(({ WaitingRoom }) => ({ default: memo(WaitingRoom) })),
 )
 
 // 2026-11-22: full screen (src/lib/fullscreen.ts), its button and words a small chunk of their own
@@ -62,6 +66,7 @@ export function RoomPage() {
   const { id = '' } = useParams()
   return (
     <>
+      <AppShell />
       <TopBar />
       <Main>{isRoomId(id) ? <RoomEntry key={id} id={id} /> : <NotFound />}</Main>
     </>
@@ -131,12 +136,94 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
   const { session, retry } = room
   // Here, not in the panel: what someone was writing outlives a connection problem and the retry
   const [chatDraft] = useState(() => new ChatDraft())
+  // The room bar's place for the emote button (the app shell's buttons; SocialLayer fills it)
+  const [emoteSlot, setEmoteSlot] = useState<HTMLElement | null>(null)
   const compact = useCompact()
   // The room waits for its game's room strings (results, errors, the options form) the first time;
   // a host's later pick of another game shows the room as it is while the new one's arrive
   const details = useGameDetails(session.phase === 'joined' ? session.view.room.gameId : null)
   const [detailsShown, setDetailsShown] = useState(false)
   if (details !== undefined && !detailsShown) setDetailsShown(true)
+
+  // 2026-11-30 (ROADMAP Q5, docs/BOARD-PERF.md §3.2): the room's parts and the game's screen are kept
+  // from one render to the next while what they show is the same, so that what the game does not
+  // show (an emote floating up, a profile, the social layer's state) re-renders only its own part,
+  // not the whole board. Before every early return: they are hooks
+  const joined = session.phase === 'joined' ? session : null
+  const joinedView = joined?.view ?? null
+  const joinedYou = joined?.you ?? ''
+  const chatLocked = joinedView?.game?.chatLocked ?? false
+  const {
+    timers,
+    sit,
+    cover,
+    kick,
+    transfer,
+    dissolve,
+    reopen,
+    rematch,
+    act,
+    realtime,
+    setLook,
+    actFor,
+    leave,
+    chat,
+    sendChat,
+  } = room
+  const parts = useMemo<RoomParts | null>(
+    () =>
+      joinedView === null
+        ? null
+        : {
+            // Computer members by the names people read (the screens show `member.name` as it is)
+            view: withBotNames(joinedView),
+            you: joinedYou,
+            timers,
+            onSit: sit,
+            onCover: cover,
+            onKick: kick,
+            onTransfer: transfer,
+            onDissolve: dissolve,
+            onReopen: reopen,
+            onRematch: rematch,
+            act,
+            realtime,
+            onSetLook: setLook,
+            actFor,
+            onLeave: leave,
+            chat: { messages: chat, locked: chatLocked, onSend: sendChat, draftStore: chatDraft },
+          },
+    [joinedView, joinedYou, timers, sit, cover, kick, transfer, dissolve, reopen, rematch, act, realtime,
+      setLook, actFor, leave, chat, chatLocked, sendChat, chatDraft],
+  )
+  const Screen = joinedView ? gameScreen(joinedView.room.gameId, joinedView.game?.view) : null
+  const joinedGame = joinedView?.game ?? null
+  const screen = useMemo(
+    () => (Screen && parts && joinedGame ? createElement(Screen, { room: parts, game: joinedGame }) : null),
+    [Screen, parts, joinedGame],
+  )
+  // The waiting room's chat, kept the same way. 2026-11-22: the race room's waiting room covers the
+  // screen, its chat behind a button of its own
+  const kartLobby = joinedView?.room.status === 'waiting' && joinedView.room.gameId === 'kart'
+  const waitingAside = useMemo(
+    () => (parts && !compact && !kartLobby ? <RoomChatPanel room={parts} /> : null),
+    [parts, compact, kartLobby],
+  )
+  const waitingChat = useMemo(
+    () =>
+      parts && kartLobby
+        ? { panel: <ChatPanel {...parts.chat} you={joinedYou} />, messages: parts.chat.messages, unreadCount }
+        : undefined,
+    [parts, kartLobby, joinedYou],
+  )
+  // On a phone the chat, the invitation and the setup are a sheet, its bar under the seats
+  const waitingDock = useMemo(
+    () =>
+      parts && compact && !kartLobby
+        ? (panels: readonly GamePanel[]) => <RoomChatPanel room={parts} panels={panels} />
+        : undefined,
+    [parts, compact, kartLobby],
+  )
 
   if (session.phase === 'ended') {
     switch (session.end) {
@@ -201,33 +288,7 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
 
   // From here on the room itself says: the summary was read before this person joined
   const { view, you } = session
-  const parts: RoomParts = {
-    // Computer members by the names people read (the screens show `member.name` as it is)
-    view: withBotNames(view),
-    you,
-    timers: room.timers,
-    onSit: room.sit,
-    onCover: room.cover,
-    onKick: room.kick,
-    onTransfer: room.transfer,
-    onDissolve: room.dissolve,
-    onReopen: room.reopen,
-    onRematch: room.rematch,
-    act: room.act,
-    realtime: room.realtime,
-    onSetLook: room.setLook,
-    actFor: room.actFor,
-    onLeave: room.leave,
-    chat: {
-      messages: room.chat,
-      locked: view.game?.chatLocked ?? false,
-      onSend: room.sendChat,
-      draftStore: chatDraft,
-    },
-  }
-  const Screen = gameScreen(view.room.gameId, view.game?.view)
-  // 2026-11-22: the race room's waiting room covers the screen, its chat behind a button of its own
-  const kartLobby = view.room.status === 'waiting' && view.room.gameId === 'kart'
+  if (parts === null) return null
   return (
     <>
       {/* Always in the page: screen readers only announce changes in a region they already know */}
@@ -235,24 +296,24 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
         <ConnectionBanner reconnecting={session.reconnecting} onTryNow={room.reconnectNow} />
       </ConnectionStatus>
       <RoomHeading
+        back={<LobbyLink onLeave={room.leave} compact />}
         title={gameTitle(t, view.room.gameId)}
         members={Object.keys(view.members).length}
         gameId={view.room.gameId}
         status={view.room.status}
         edition={view.room.options.edition === 'full' ? 'full' : 'simple'}
-        extra={
-          <Suspense>
-            <Reactions
-              reactions={room.reactions}
-              onReact={room.react}
-              nameOf={(member) => {
-                const one = view.members[member]
-                return one ? memberName(one, view.room.gameId) : ''
-              }}
-            />
-          </Suspense>
-        }
+        emoteSlot={setEmoteSlot}
       />
+      <Suspense>
+        <SocialLayer
+          view={view}
+          you={you}
+          reactions={room.reactions}
+          onReact={room.react}
+          onSendProfile={room.sendProfile}
+          slot={view.room.gameId === 'kart' ? null : emoteSlot}
+        />
+      </Suspense>
       {view.room.status === 'waiting' ? (
         <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
           <WaitingRoom
@@ -272,20 +333,11 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
             onSetLook={room.setLook}
             onAddBot={room.addBot}
             onSetTeam={room.setTeam}
-            aside={!compact && !kartLobby && <RoomChatPanel room={parts} />}
-            chat={
-              kartLobby
-                ? {
-                    panel: <ChatPanel {...parts.chat} you={you} />,
-                    messages: parts.chat.messages,
-                    unreadCount,
-                  }
-                : undefined
-            }
+            aside={waitingAside}
+            chat={waitingChat}
             onLeave={room.leave}
+            phoneDock={waitingDock}
           />
-          {/* On a phone the chat is a drawer, its bar stuck to the bottom of the whole page */}
-          {compact && !kartLobby && <RoomChatPanel room={parts} />}
         </Suspense>
       ) : view.game && Screen ? (
         // While its code loads the room is already all there, chat included
@@ -296,34 +348,35 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
             </GameLayout>
           }
         >
-          {createElement(Screen, { room: parts, game: view.game })}
+          {screen}
         </Suspense>
       ) : (
         <GameLayout room={parts} />
       )}
       {/* e11-t06: a game's end, to the achievements */}
       <RoomWatch view={view} you={you} />
-      {/* A result carries its own, where it can be seen without passing the board */}
-      {!(view.room.status === 'ended' && view.game?.result) && <LobbyLink onLeave={room.leave} />}
     </>
   )
 }
 
 function RoomHeading({
+  back,
   title,
   members,
   gameId,
   edition,
-  extra,
   status,
+  emoteSlot,
 }: {
+  /** 2026-11-23 (app shell): the place in the bar the emote button goes to (SocialLayer) */
+  emoteSlot?(element: HTMLElement | null): void
+  /** 2026-11-23 (app shell): the way out, at the start of the bar as a game's exit button */
+  back?: ReactNode
   title: string
   members: number
   gameId?: string
   /** Which rules "how to play" opens, for a game with two editions */
   edition?: RulesEdition
-  /** Beside "how to play": the reactions (e7-t11), so that they take no row of their own */
-  extra?: ReactNode
   /** Once in the room: waiting, live or final, on a ticker beside the title (2026-11-23) */
   status?: RoomStatus
 }) {
@@ -331,6 +384,7 @@ function RoomHeading({
   return (
     // The game's hue spreads to the whole page from here (GlobalStyle)
     <HeadingRow data-game={gameId}>
+      {back}
       <Title>{title}</Title>
       {status !== undefined && (
         <StatusTag $live={status === 'playing'} data-status={status}>
@@ -340,7 +394,7 @@ function RoomHeading({
       <MemberCount>{t('room.memberCount', { count: members })}</MemberCount>
       {gameId !== undefined && (
         <HeadingAction>
-          {extra}
+          {emoteSlot && <EmoteSlot ref={emoteSlot} data-emote-slot="" />}
           {/* 2026-11-23 (QA sweep): not while Promotion is played, whose board has its own full
               screen (the board and the roll, #29): two buttons called "Full screen" that do
               different things */}
@@ -383,15 +437,22 @@ function RetryButton({ onClick }: { onClick: () => void }) {
 }
 
 /** `onLeave`: from inside a room, which is left on purpose on the way (shared/protocol.ts 17.) */
-function LobbyLink({ onLeave }: { onLeave?: () => void }) {
+function LobbyLink({ onLeave, compact }: { onLeave?: () => void; compact?: boolean }) {
   const t = useT()
   return (
-    <BackLink to="/" onClick={onLeave}>
+    <BackLink to="/" onClick={onLeave} $compact={compact}>
       {t('room.backToLobby')}
     </BackLink>
   )
 }
 
+
+// The app shell (AppShell.tsx): the rest of the screen under the top bar, a column. The room's body
+// (a game's layout, the waiting room) takes what the bars above it leave and shares it out to its own
+// scrolling panels. Anything else (a nickname to give, a problem) scrolls here, never the page
+// The waiting room's two columns; a wide screen gives the seats its width (2026-11-23)
+// A game needs the width its board can use, and on a phone every pixel of it
+// A board that fits itself to the screen (the promotion board, e3-t10) can use all of a big one
 const Main = styled.main`
   display: grid;
   gap: ${space.lg}px;
@@ -403,7 +464,6 @@ const Main = styled.main`
     margin: 0;
   }
 
-  /* The waiting room's two columns; a wide screen gives the seats its width (2026-11-23) */
   &:has([data-room-columns]) {
     width: min(1120px, 100%);
 
@@ -412,12 +472,10 @@ const Main = styled.main`
     }
   }
 
-  /* A game needs the width its board can use, and on a phone every pixel of it */
   &:has([data-wide-room]) {
     width: min(1280px, 100%);
   }
 
-  /* A board that fits itself to the screen (the promotion board, e3-t10) can use all of a big one */
   &:has([data-fit-screen]) {
     width: min(2200px, 100%);
   }
@@ -425,6 +483,36 @@ const Main = styled.main`
   @media (max-width: 899px) {
     &:has([data-wide-room]) {
       padding: ${space.md}px ${space.sm}px ${space.sm}px;
+    }
+  }
+
+  :root[data-app-shell] & {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: ${space.sm}px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: ${space.sm}px max(${space.lg}px, env(safe-area-inset-right))
+      max(${space.sm}px, env(safe-area-inset-bottom)) max(${space.lg}px, env(safe-area-inset-left));
+
+    & > * {
+      flex: none;
+    }
+
+    & > [data-room-body] {
+      flex: 1 1 0;
+      min-height: 0;
+    }
+
+    &:has([data-room-body]) {
+      overflow: hidden;
+    }
+
+    @media (max-width: 899px) {
+      padding: ${space.xs}px max(${space.sm}px, env(safe-area-inset-right))
+        max(${space.xs}px, env(safe-area-inset-bottom)) max(${space.sm}px, env(safe-area-inset-left));
     }
   }
 `
@@ -439,10 +527,15 @@ const ConnectionStatus = styled.div`
 
   &:empty {
     margin-bottom: -${space.lg}px;
+
+    :root[data-app-shell] & {
+      margin-bottom: -${space.sm}px;
+    }
   }
 `
 
-// A broadcast bar (2026-11-23): the hue down from the left, hairlines above and below
+// A broadcast bar (2026-11-23): the hue down from the left, hairlines above and below. In the app
+// shell a game's bar, as low as it can be, on one line where the screen is short
 const HeadingRow = styled.div`
   display: flex;
   flex-wrap: wrap;
@@ -457,6 +550,19 @@ const HeadingRow = styled.div`
   box-shadow:
     inset 0 1px 0 ${color.line},
     inset 0 -1px 0 ${color.line};
+
+  :root[data-app-shell] & {
+    padding: ${space.xs}px 0;
+
+    @media (max-height: 560px) {
+      flex-wrap: nowrap;
+
+      & > h1 {
+        min-width: 0;
+        font-size: ${fontSize.lg}px;
+      }
+    }
+  }
 `
 
 const pulse = keyframes`
@@ -495,6 +601,10 @@ const StatusTag = styled.p<{ $live: boolean }>`
   }
 `
 
+const EmoteSlot = styled.span`
+  display: contents;
+`
+
 const HeadingAction = styled.div`
   display: flex;
   align-items: center;
@@ -527,8 +637,14 @@ const Title = styled.h1`
   }
 `
 
-// A slanted tag
+// A slanted tag. Not on a phone's room, whose members are a button away in the dock
 const MemberCount = styled.p`
+  @media (max-width: 899px) {
+    :root[data-app-shell] & {
+      display: none;
+    }
+  }
+
   ${clippedFill(slantClip(8), color.raised)}
   ${monoType}
   padding: ${space.xs}px ${space.lg}px;
@@ -540,12 +656,27 @@ const Muted = styled.p`
   color: ${color.muted};
 `
 
-const BackLink = styled(Link)`
+// In a phone's room bar the arrow alone, named all the same (the words are only too small to see)
+const BackLink = styled(Link)<{ $compact?: boolean }>`
   display: inline-flex;
   align-items: center;
   justify-self: start;
   min-height: 44px;
   color: ${color.text};
+  ${(p) => (p.$compact ? `padding: 0 ${space.sm}px; white-space: nowrap; &::before { content: '‹'; content: '‹' / ''; margin-right: ${space.xs}px; }` : '')}
+
+  @media (max-width: 899px) {
+    :root[data-app-shell] && {
+      justify-content: center;
+      min-width: 44px;
+      font-size: 0;
+
+      &::before {
+        margin: 0;
+        font-size: ${fontSize.xl}px;
+      }
+    }
+  }
 `
 
 const SignInInstead = styled.div`

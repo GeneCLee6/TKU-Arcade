@@ -121,15 +121,19 @@ describe('the Tamkang campus track', () => {
   it('is a valid track whose road never runs into itself, the grid behind the line', () => {
     const track = load(TAMKANG)
     const { road } = track
+    // (2026-12-01: every pair checked first, then one expect: an expect for each of the pairs took
+    // seconds of a 5 s test)
+    const clashes: string[] = []
     for (let i = 0; i < road.length; i++) {
       for (let j = i + 1; j < road.length; j++) {
         // Neighbours along the road (a hairpin's two legs included) are close by nature; any other
         // part keeps clear of the kerbs
         if (alongRoad(road, i, j) < 90) continue
         const gap = Math.hypot(road[i]!.x - road[j]!.x, road[i]!.z - road[j]!.z)
-        expect(gap, `road ${i} and ${j}`).toBeGreaterThan((road[i]!.width + road[j]!.width) / 2 + 4)
+        if (!(gap > (road[i]!.width + road[j]!.width) / 2 + 4)) clashes.push(`road ${i} and ${j}: ${gap.toFixed(1)} m`)
       }
     }
+    expect(clashes).toEqual([])
     // The line is on the lantern avenue, driven northwards (-z); the grid is behind it
     expect(track.road[0]).toMatchObject({ x: 0, z: 60 })
     for (const place of track.grid) {

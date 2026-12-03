@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { BrowserContext, Page } from '@playwright/test'
 
 // 2026-11-23 (QA follow-up of docs/QA-SWEEP-2026-11-23.md): the race's physics on the test's clock
 // (src/kart/testClock.ts). Under a busy machine's software drawing a frame can outlast a window the
@@ -11,6 +11,17 @@ import type { Page } from '@playwright/test'
 export const manualClock = (page: Page) =>
   page.addInitScript(() => {
     ;(window as unknown as { __kartTest: { manual: true } }).__kartTest = { manual: true }
+  })
+
+/**
+ * 2026-12-01: before the page loads, the race keeps up with the wall clock however slowly the page
+ * draws (src/kart/testClock.ts `paced`): a frame that took a second runs a second of steps, where it
+ * used to run a quarter. For a race the test waits on (an autopilot's lap, a race to its results),
+ * in a room too. On a page, or on every page of a context
+ */
+export const pacedClock = (page: Page | BrowserContext) =>
+  page.addInitScript(() => {
+    ;(window as unknown as { __kartTest: { paced: true } }).__kartTest = { paced: true }
   })
 
 /** The kart's state as a test reads it (shared/kart/physics.ts KartState: the fields tests use) */

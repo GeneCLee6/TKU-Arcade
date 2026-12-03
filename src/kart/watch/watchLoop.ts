@@ -7,8 +7,10 @@ import { padCommands, type WatchCommand } from '../../../shared/kart/watch.ts'
 import { readGamepad } from '../devices.ts'
 import type { CameraShot } from '../director.ts'
 import type { Quality } from '../quality.ts'
+import { BUILD_SLICE_MS, drain, runSteps } from '../art/steps.ts'
+import { nextFrame } from '../art/warm.ts'
 import {
-  createKartScene,
+  kartSceneSteps,
   type HitFrame,
   type ItemProps,
   type KartScene,
@@ -50,20 +52,76 @@ export interface WatchLoopOptions {
   /** A gamepad button pressed */
   onCommand?(command: WatchCommand): void
   onContextLost(): void
+  /**
+   * 2026-11-30 (docs/KART-PERF.md §18): given, nothing is drawn while the scene is made ready
+   * (KartScene.prewarm, with the karts and the items of the view's first frame), and this hears how
+   * far along it is, 1 when done; the page keeps its loading screen up until then
+   */
+  onWarm?(share: number): void
 }
 
 /** Starts drawing into `container`; returns the way to stop. Throws when three.js cannot start */
 export function startWatchLoop(container: HTMLElement, options: WatchLoopOptions): () => void {
+  // 2026-12-01 (docs/KART-PERF.md §20): the scene built a slice a frame, as a race's (spikeLoop.ts):
+  // the renderer in this call (a page without WebGL hears of it here), the rest behind the loading
+  // screen, the paint's sky with its shaders compiled in the background
+  const steps = kartSceneSteps(container, [], options.track, options.quality)
+  const first = steps.next()
+  if (first.done) return runWatchLoop(options, first.value)
+  let stopped = false
+  let stop: (() => void) | null = null
+  void runSteps(steps, BUILD_SLICE_MS, nextFrame, () => stopped).then(
+    (built) => {
+      if (built && !stopped) stop = runWatchLoop(options, built.value)
+    },
+    (error: unknown) => console.error('kart: could not build the scene', error),
+  )
+  return () => {
+    if (stopped) return
+    stopped = true
+    if (stop) {
+      stop()
+      return
+    }
+    // Left while it was being built: built to the end and let go of
+    try {
+      drain(steps).dispose()
+    } catch {
+      // It never could be built: nothing held
+    }
+  }
+}
+
+function runWatchLoop(options: WatchLoopOptions, scene: KartScene): () => void {
   const { track } = options
-  const scene = createKartScene(container, [], track, options.quality)
   const grid = gridSpot(track, 0)
   let handle = 0
   let last = performance.now()
   let followed: number | null | undefined
   let buttons: boolean[] = []
 
+  // 2026-11-30 (§18): made ready first, with what the view shows at its start
+  let warming = options.onWarm !== undefined
+  let stopped = false
+  const first = options.frame(0, scene)
+  const warmed = () => {
+    if (stopped) return
+    warming = false
+    last = performance.now()
+    options.onWarm?.(1)
+  }
+  scene
+    .prewarm({ karts: first.karts, items: first.props !== null }, (share) => {
+      if (warming && !stopped) options.onWarm?.(share)
+    })
+    .then(warmed, (error: unknown) => {
+      console.warn('kart: could not make the scene ready', error)
+      warmed()
+    })
+
   const frame = (now: number) => {
     handle = requestAnimationFrame(frame)
+    if (warming) return
     const seconds = Math.min(0.1, Math.max(0, (now - last) / 1000))
     last = now
     const pad = readGamepad()
@@ -98,7 +156,6 @@ export function startWatchLoop(container: HTMLElement, options: WatchLoopOptions
     options.drawn?.(scene, watched)
   }
 
-  let stopped = false
   const stop = () => {
     if (stopped) return
     stopped = true

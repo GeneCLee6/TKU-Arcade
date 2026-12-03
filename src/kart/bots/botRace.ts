@@ -143,6 +143,13 @@ export interface BotRaceOptions {
    * ms. Online the host's tab may be hidden for a while, and the bots must keep up with the room
    */
   readonly maxBehindMs?: number
+  /**
+   * 2026-11-30 (docs/KART-PERF.md §15): at most this many steps a call to `advance` while `busy()`
+   * says the page is drawing; the rest is caught up by the calls after it (until `maxBehindMs`).
+   * Left out, every step due at once
+   */
+  readonly maxStepsPerRun?: number
+  readonly busy?: () => boolean
 }
 
 /** The race against the computer's bots: `entries` in seat order from `firstSeat`, all at one level */
@@ -247,56 +254,44 @@ export function createBotRace(options: BotRaceOptions): BotRace {
     return known.length ? known.reduce((sum, one) => sum + one, 0) / known.length : null
   }
 
-  /** Where every other kart is now, with its speed and mass */
-  const othersOf = (seat: number) => {
-    const others: {
-      x: number
-      z: number
-      vx: number
-      vz: number
-      mass: number
-      radius: number
-      seat: number
-    }[] = []
+  /**
+   * Where every other kart is now, with its speed and mass. 2026-11-30 (docs/KART-PERF.md §19):
+   * asked twice a step for every bot, so the list and its entries are kept and written over: what
+   * it gives is read there and then (a bump, a tow, a look ahead), never kept
+   */
+  const othersKept: OtherPose[] = []
+  const othersOf = (seat: number): readonly OtherPose[] => {
+    let count = 0
     for (const bot of bots) {
       if (bot.seat === seat) continue
       const { kart } = bot.trial.run
-      others.push({
-        seat: bot.seat,
-        x: kart.x,
-        z: kart.z,
-        vx: kart.vx,
-        vz: kart.vz,
-        mass: bot.mass,
-        radius: bot.radius,
-        ...(kart.y !== undefined ? { y: kart.y } : {}),
-      })
+      const one = keptOther(othersKept, count++)
+      one.seat = bot.seat
+      one.x = kart.x
+      one.z = kart.z
+      one.vx = kart.vx
+      one.vz = kart.vz
+      one.mass = bot.mass
+      one.radius = bot.radius
+      one.y = kart.y
     }
     for (const [person, frame] of people) {
       const pick = loadoutOfByte(frame.body).kart
-      others.push({
-        seat: person,
-        x: frame.x,
-        z: frame.z,
-        vx: frame.vx,
-        vz: frame.vz,
-        mass: kartMass(pick),
-        radius: kartRadius(pick),
-        // Its height (2026-11-22): over or under a bot at a crossing, in the air, it passes by
-        ...(terrain
-          ? {
-              y: heightOf(
-                person,
-                frame.x,
-                frame.z,
-                Math.hypot(frame.vx, frame.vz),
-                frame.airborne ?? false,
-              ),
-            }
-          : {}),
-      })
+      const one = keptOther(othersKept, count++)
+      one.seat = person
+      one.x = frame.x
+      one.z = frame.z
+      one.vx = frame.vx
+      one.vz = frame.vz
+      one.mass = kartMass(pick)
+      one.radius = kartRadius(pick)
+      // Its height (2026-11-22): over or under a bot at a crossing, in the air, it passes by
+      one.y = terrain
+        ? heightOf(person, frame.x, frame.z, Math.hypot(frame.vx, frame.vz), frame.airborne ?? false)
+        : undefined
     }
-    return others
+    othersKept.length = count
+    return othersKept
   }
 
   const sendFrame = (bot: Bot, input: KartInput, reset: boolean, at: number) => {
@@ -488,7 +483,11 @@ export function createBotRace(options: BotRaceOptions): BotRace {
   return {
     advance(now) {
       if (now - simAt > maxBehind) simAt = now - maxBehind
-      while (simAt + STEP_MS <= now) {
+      let budget =
+        options.maxStepsPerRun !== undefined && options.busy?.() !== false
+          ? options.maxStepsPerRun
+          : Infinity
+      while (simAt + STEP_MS <= now && budget-- > 0) {
         simAt += STEP_MS
         room.tick(simAt)
         const state = room.state()
@@ -509,4 +508,23 @@ export function createBotRace(options: BotRaceOptions): BotRace {
       stopListening()
     },
   }
+}
+
+/** The `at`th of `kept`, made the first time */
+function keptOther(kept: OtherPose[], at: number): OtherPose {
+  let one = kept[at]
+  if (!one) kept.push((one = { seat: 0, x: 0, z: 0, vx: 0, vz: 0, mass: 1, radius: 1 }))
+  return one
+}
+
+/** Another kart where it is now, as a bot's step reads it (`othersOf`) */
+interface OtherPose {
+  seat: number
+  x: number
+  z: number
+  vx: number
+  vz: number
+  mass: number
+  radius: number
+  y?: number | undefined
 }

@@ -1,19 +1,16 @@
 // 2026-11-23 (e11-t06): a badge's sound, synthesised with WebAudio like the site's others (lib/sound.ts):
 // no file to host or license. A short rising chime, then a bright ping; quieter for a small badge.
 // Silent while the site's sound is off, before the page has been touched, or with no WebAudio.
+import { listenForGestures, runningAudio, wakeAudio } from '../lib/audio.ts'
 import { isSoundOn } from '../lib/sound.ts'
 
-let context: AudioContext | null = null
+// 2026-11-30: the site's one context (lib/audio.ts), never made inside a tap
+listenForGestures()
 
 function audio(): AudioContext | null {
-  if (typeof window.AudioContext !== 'function') return null
-  try {
-    context ??= new window.AudioContext()
-    if (context.state === 'suspended') void context.resume().catch(() => {})
-    return context
-  } catch {
-    return null
-  }
+  const ctx = runningAudio()
+  if (ctx === null) wakeAudio()
+  return ctx
 }
 
 function tone(ctx: AudioContext, at: number, frequency: number, length: number, gain: number, wave: OscillatorType) {

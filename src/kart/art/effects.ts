@@ -122,6 +122,11 @@ export interface KartEffects {
    * bends the picture there); null while nothing burns
    */
   heat(): HeatSpot | null
+  /**
+   * 2026-12-01 (shed.ts): lays only this share of what the effects level lays (1: all of it), for
+   * a processor that cannot keep up; a number read as they are laid, nothing built again
+   */
+  thin(share: number): void
   dispose(): void
 }
 
@@ -261,7 +266,8 @@ export function createKartEffects(
   const RIBBON = lite ? 16 : FULL_RIBBON
   const texture = softTexture()
   // 2026-11-22 (§4.73, src/kart/settings.ts): the effects level lays fewer of them
-  const share = PARTICLE_SHARE[loadSettings().effects]
+  const ownShare = PARTICLE_SHARE[loadSettings().effects]
+  let share = ownShare
   let clock = 0
 
   // 2026-11-20 (docs/KART-PERF.md): the smoke, the sparks and the fire are particles in two
@@ -326,6 +332,7 @@ export function createKartEffects(
   const marks = new Mesh(markGeometry, markMaterial)
   // Its bounds change all the time; never culled
   marks.frustumCulled = false
+  marks.visible = false
   world.add(marks)
   const trailColour = new Color(kart.glow)
   let nextMark = 0
@@ -364,12 +371,19 @@ export function createKartEffects(
   })
   const skids = new Mesh(skidGeometry, skidMaterial)
   skids.frustumCulled = false
+  skids.visible = false
   // Before the glowing trails, so that they add their light over the dark marks
   skids.renderOrder = 1
   marks.renderOrder = 2
   world.add(skids)
   let nextSkid = 0
   let skidsShowing = false
+  // 2026-11-30 (docs/KART-PERF.md §16): the pieces by the order they were laid. Every piece before
+  // `skidsFaded` is drawn faded out (or laid over); after it, the ones still fading come first and
+  // the fresh ones, held at their full darkness, after them. Only the fading ones are written and
+  // sent to the GPU each frame, not the whole ring (6 000 pieces, 384 kB a kart, every frame)
+  let skidsLaid = 0
+  let skidsFaded = 0
 
   // ── The boost flames: a shaded jet riding on each thruster ──
   const flameUniforms = {
@@ -384,6 +398,9 @@ export function createKartEffects(
     uniforms: flameUniforms,
     vertexShader: FLAME_VERTEX,
     fragmentShader: FLAME_FRAGMENT,
+    // Added light, nothing written to depth: the order does not matter, so one pass, not three.js's
+    // back-then-front two for a see-through two-sided material (2026-11-30, docs/KART-PERF.md §17)
+    forceSinglePass: true,
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
@@ -422,6 +439,8 @@ export function createKartEffects(
   // ── The ribbons of light a full boost leaves behind each thruster (two at most) ──
   const ribbonMaterial = new MeshBasicMaterial({
     vertexColors: true,
+    // One pass (added light, no depth written: the flame's note above)
+    forceSinglePass: true,
     transparent: true,
     blending: AdditiveBlending,
     depthWrite: false,
@@ -494,6 +513,8 @@ export function createKartEffects(
   // The same, standing up behind the kart and facing along the road: a full boost's shock wave
   const waveMaterial = new MeshBasicMaterial({
     color: kartScene.flameCore,
+    // One pass (added light, no depth written: the flame's note above)
+    forceSinglePass: true,
     transparent: true,
     opacity: 0,
     blending: AdditiveBlending,
@@ -520,10 +541,45 @@ export function createKartEffects(
   let landings = 0
   let landAge = LANDING_MARK_SECONDS
 
-  const toWorld = (pose: { x: number; z: number; heading: number }, lx: number, lz: number) => {
+  const toWorld = (pose: { x: number; z: number; heading: number }, lx: number, lz: number) =>
+    toWorldInto({ x: 0, z: 0 }, pose, lx, lz)
+  /** The same into `out` (2026-11-30, docs/KART-PERF.md §19: nothing new a frame) */
+  const toWorldInto = (
+    out: { x: number; z: number },
+    pose: { x: number; z: number; heading: number },
+    lx: number,
+    lz: number,
+  ) => {
     const cos = Math.cos(pose.heading)
     const sin = Math.sin(pose.heading)
-    return { x: pose.x + lx * cos - lz * sin, z: pose.z + lx * sin + lz * cos }
+    out.x = pose.x + lx * cos - lz * sin
+    out.z = pose.z + lx * sin + lz * cos
+    return out
+  }
+  // §19: the rear corners, two sets taken in turn (the one the last piece was laid from is kept), a
+  // thruster's mouth, the heat spot handed to the picture, and the frame's heading for a spark
+  const cornerSets = [0, 1].map(() => kart.rearContacts.map(() => ({ x: 0, z: 0 })))
+  const mouthAt = { x: 0, z: 0 }
+  const heatSpot = { x: 0, y: 0, z: 0, strength: 0 }
+  let frameCos = 1
+  let frameSin = 0
+  const throwSpark = (
+    corner: { x: number; z: number },
+    outward: number,
+    back: number,
+    colour: number,
+  ) => {
+    const spark = sparks[nextSpark]!
+    spark.age = 0
+    // From the kart's frame (outward along x, back along +z) into the world's
+    spark.vx = outward * frameCos - back * frameSin
+    spark.vz = outward * frameSin + back * frameCos
+    spark.vy = 1.5 + Math.random() * 2.5
+    spark.colour = colour
+    spark.x = corner.x
+    spark.y = 0.25 + floor
+    spark.z = corner.z
+    nextSpark = (nextSpark + 1) % SPARKS
   }
 
   const layMark = (from: { x: number; z: number }, to: { x: number; z: number }) => {
@@ -534,23 +590,7 @@ export function createKartEffects(
     // Across the direction of travel, half the trail's width either side
     const nx = (-dz / length) * (MARK_WIDTH / 2)
     const nz = (dx / length) * (MARK_WIDTH / 2)
-    positions.set(
-      [
-        from.x + nx,
-        MARK_HEIGHT + floor,
-        from.z + nz,
-        from.x - nx,
-        MARK_HEIGHT + floor,
-        from.z - nz,
-        to.x + nx,
-        MARK_HEIGHT + floor,
-        to.z + nz,
-        to.x - nx,
-        MARK_HEIGHT + floor,
-        to.z - nz,
-      ],
-      nextMark * 12,
-    )
+    writeQuad(positions, nextMark * 12, from, to, nx, nz, MARK_HEIGHT + floor)
     born[nextMark] = clock
     nextMark = (nextMark + 1) % MARKS
     positionAttribute.needsUpdate = true
@@ -563,42 +603,54 @@ export function createKartEffects(
     if (length < 0.02 || length > MAX_PIECE) return
     const nx = (-dz / length) * (SKID_WIDTH / 2)
     const nz = (dx / length) * (SKID_WIDTH / 2)
-    const y = SKID_HEIGHT + floor
-    skidPositions.set(
-      [
-        from.x + nx,
-        y,
-        from.z + nz,
-        from.x - nx,
-        y,
-        from.z - nz,
-        to.x + nx,
-        y,
-        to.z + nz,
-        to.x - nx,
-        y,
-        to.z - nz,
-      ],
-      nextSkid * 12,
-    )
+    writeQuad(skidPositions, nextSkid * 12, from, to, nx, nz, SKID_HEIGHT + floor)
     skidBorn[nextSkid] = clock
     skidDark[nextSkid] = dark
+    // Its opacity as laid (the fading below leaves the fresh pieces alone)
+    writeSkidAlpha(nextSkid, skidShare(nextSkid))
+    skidPositionAttribute.addUpdateRange(nextSkid * 12, 12)
+    skidColourAttribute.addUpdateRange(nextSkid * 16, 16)
     nextSkid = (nextSkid + 1) % SKIDS
+    skidsLaid++
     skidPositionAttribute.needsUpdate = true
+    skidColourAttribute.needsUpdate = true
   }
 
-  /** Each skid piece's opacity by its age; says whether any piece still shows */
-  const fadeSkids = () => {
-    let showing = false
-    for (let piece = 0; piece < SKIDS; piece++) {
-      const share = Math.max(0, 1 - (clock - skidBorn[piece]!) / SKID_FADE)
-      if (share > 0) showing = true
-      // Holds dark for most of its life, then fades
-      const alpha = Math.min(1, share * 2.5) * SKID_OPACITY * skidDark[piece]!
-      for (let corner = 0; corner < 4; corner++) skidColours[(piece * 4 + corner) * 4 + 3] = alpha
-    }
+  /** How much of a skid piece's life is left, 1 (just laid) to 0 */
+  const skidShare = (piece: number) => Math.max(0, 1 - (clock - skidBorn[piece]!) / SKID_FADE)
+  /** Holds dark for most of its life (a share of 0.4 and more), then fades */
+  const writeSkidAlpha = (piece: number, share: number) => {
+    const alpha = Math.min(1, share * 2.5) * SKID_OPACITY * skidDark[piece]!
+    for (let corner = 0; corner < 4; corner++) skidColours[(piece * 4 + corner) * 4 + 3] = alpha
+  }
+  /** The pieces from `from` (by laying order), `count` of them, sent to the GPU: one or two runs */
+  const sendSkidColours = (from: number, count: number) => {
+    if (count <= 0) return
+    const first = from % SKIDS
+    const head = Math.min(count, SKIDS - first)
+    skidColourAttribute.addUpdateRange(first * 16, head * 16)
+    if (count > head) skidColourAttribute.addUpdateRange(0, (count - head) * 16)
     skidColourAttribute.needsUpdate = true
-    return showing
+  }
+
+  /**
+   * Each fading skid piece's opacity by its age; says whether any piece still shows. The pieces
+   * were laid oldest first, so the faded ones, the fading ones and the held ones each come in a run
+   */
+  const fadeSkids = () => {
+    skidsFaded = Math.max(skidsFaded, skidsLaid - SKIDS)
+    const from = skidsFaded
+    let serial = from
+    for (; serial < skidsLaid; serial++) {
+      const piece = serial % SKIDS
+      const share = skidShare(piece)
+      // Held at its full darkness, as laid, and so is every newer one
+      if (share * 2.5 >= 1) break
+      writeSkidAlpha(piece, share)
+      if (share === 0 && serial === skidsFaded) skidsFaded = serial + 1
+    }
+    sendSkidColours(from, serial - from)
+    return skidsFaded < skidsLaid
   }
 
   /** Each trail piece's brightness by its age; says whether any piece still shows */
@@ -620,6 +672,9 @@ export function createKartEffects(
   }
 
   return {
+    thin(part) {
+      share = ownShare * part
+    },
     update(pose, look, seconds) {
       clock += seconds
       floor = pose.y ?? 0
@@ -629,7 +684,12 @@ export function createKartEffects(
       // How hard the tyres slide (feelFx.ts): a drift by its depth, a locked brake too. Left out
       // (another racer's kart), a drift at full strength
       const skid = flying ? 0 : (look.skid ?? (sliding ? 1 : 0))
-      const corners = kart.rearContacts.map(([lx, lz]) => toWorld(pose, lx, lz))
+      // Not the set the last piece was laid from (lastCorners), which is still wanted
+      const corners = lastCorners === cornerSets[0] ? cornerSets[1]! : cornerSets[0]!
+      for (let index = 0; index < corners.length; index++) {
+        const [lx, lz] = kart.rearContacts[index]!
+        toWorldInto(corners[index]!, pose, lx, lz)
+      }
       // A landing: a puff of dust from both corners and a short dark mark where the tyres hit
       const landed = (look.landings ?? 0) > landings
       landings = look.landings ?? 0
@@ -661,6 +721,10 @@ export function createKartEffects(
       // Faded every frame while a trail or a skid mark still shows, then left alone
       if ((sliding && !lite) || fading) fading = fadeMarks()
       if (marking || skidsShowing) skidsShowing = fadeSkids()
+      // 2026-11-30 (docs/KART-PERF.md §17): nothing showing (all faded, or none laid: another racer's
+      // kart never lays a glowing trail), nothing drawn: a draw a kart saved
+      marks.visible = fading
+      skids.visible = skidsShowing
 
       // Tyre smoke: thick from a deep slide, rolling away to the outside of the drift; a faint
       // stream under boost
@@ -670,6 +734,8 @@ export function createKartEffects(
         (smoking ? PUFF_RATE + PUFF_RATE_MORE * skid : look.boosting && !flying ? 4 : 0) * seconds
       const cos = Math.cos(pose.heading)
       const sin = Math.sin(pose.heading)
+      frameCos = cos
+      frameSin = sin
       while (puffDue >= 1) {
         puffDue -= 1
         const corner = corners[nextPuff % corners.length]!
@@ -702,24 +768,6 @@ export function createKartEffects(
       const charge = look.charge ?? 0
       const ready = charge === 2
       sparkDue += share * (ready && !flying ? 140 : sliding ? (charge === 1 ? 110 : 70) : 0) * seconds
-      const throwSpark = (
-        corner: { x: number; z: number },
-        outward: number,
-        back: number,
-        colour: number,
-      ) => {
-        const spark = sparks[nextSpark]!
-        spark.age = 0
-        // From the kart's frame (outward along x, back along +z) into the world's
-        spark.vx = outward * cos - back * sin
-        spark.vz = outward * sin + back * cos
-        spark.vy = 1.5 + Math.random() * 2.5
-        spark.colour = colour
-        spark.x = corner.x
-        spark.y = 0.25 + floor
-        spark.z = corner.z
-        nextSpark = (nextSpark + 1) % SPARKS
-      }
       while (sparkDue >= 1) {
         sparkDue -= 1
         if (ready) {
@@ -832,7 +880,7 @@ export function createKartEffects(
       while (jetDue >= 1) {
         jetDue -= 1
         const [tx, ty, tz] = kart.thrusters[mouth++ % kart.thrusters.length]!
-        const from = toWorld(pose, tx, tz + 0.2)
+        const from = toWorldInto(mouthAt, pose, tx, tz + 0.2)
         const jet = jets[nextJet]!
         jet.age = Math.random() * 0.06
         // Thrown back out of the kart, a little spread; the kart drives away from it
@@ -892,24 +940,24 @@ export function createKartEffects(
           flame.scale.set(girth, girth, length * (0.94 + Math.random() * 0.12))
         }
         // Where the air shimmers: a little behind the thrusters
-        const behind = toWorld(pose, 0, 1.9)
-        heat = {
-          x: behind.x,
-          y: 0.45 + floor,
-          z: behind.z,
-          strength: lit * (0.4 + 0.6 * Math.min(1, style.length)),
-        }
+        const behind = toWorldInto(mouthAt, pose, 0, 1.9)
+        heatSpot.x = behind.x
+        heatSpot.y = 0.45 + floor
+        heatSpot.z = behind.z
+        heatSpot.strength = lit * (0.4 + 0.6 * Math.min(1, style.length))
+        heat = heatSpot
       }
 
       // The ribbons: a point laid behind each thruster every so often while a full boost runs, the
       // newest riding on the thruster; each fades with its age
       const trailing = burning && style.ribbons
       if (trailing) ribbonColour.set(style.trail).multiplyScalar(1 + (glow - 1) * 0.35)
-      ribbons.forEach((ribbon, index) => {
+      for (let index = 0; index < ribbons.length; index++) {
+        const ribbon = ribbons[index]!
         const { points } = ribbon
         if (!trailing && !ribbon.mesh.visible) {
           ribbon.open = false
-          return
+          continue
         }
         if (trailing) {
           kart.nozzles[index]!.getWorldPosition(spot)
@@ -917,11 +965,17 @@ export function createKartEffects(
             // A new ribbon: nothing joins it to the last one
             points.fill(-Infinity)
             ribbon.open = true
-            points.set([spot.x, spot.y, spot.z, clock], 4)
+            points[4] = spot.x
+            points[5] = spot.y
+            points[6] = spot.z
+            points[7] = clock
           }
           const moved = Math.hypot(points[4]! - spot.x, points[6]! - spot.z)
           if (moved >= RIBBON_STEP) points.copyWithin(4, 0, (RIBBON - 1) * 4)
-          points.set([spot.x, spot.y, spot.z, clock], 0)
+          points[0] = spot.x
+          points[1] = spot.y
+          points[2] = spot.z
+          points[3] = clock
         } else ribbon.open = false
         let showing = false
         const positions = ribbon.position.array as Float32Array
@@ -946,18 +1000,24 @@ export function createKartEffects(
           const x = Number.isFinite(points[from]!) ? points[from]! : 0
           const y = Number.isFinite(points[from + 1]!) ? points[from + 1]! : 0
           const z = Number.isFinite(points[from + 2]!) ? points[from + 2]! : 0
-          positions.set([x + nx, y, z + nz, x - nx, y, z - nz], point * 6)
+          const p = point * 6
+          positions[p] = x + nx
+          positions[p + 1] = y
+          positions[p + 2] = z + nz
+          positions[p + 3] = x - nx
+          positions[p + 4] = y
+          positions[p + 5] = z - nz
           const strength = fade * fade
-          for (const side of [0, 3]) {
-            colours[point * 6 + side] = ribbonColour.r * strength
-            colours[point * 6 + side + 1] = ribbonColour.g * strength
-            colours[point * 6 + side + 2] = ribbonColour.b * strength
+          for (let side = 0; side <= 3; side += 3) {
+            colours[p + side] = ribbonColour.r * strength
+            colours[p + side + 1] = ribbonColour.g * strength
+            colours[p + side + 2] = ribbonColour.b * strength
           }
         }
         ribbon.position.needsUpdate = true
         ribbon.colour.needsUpdate = true
         ribbon.mesh.visible = showing
-      })
+      }
     },
     lift() {
       lastCorners = null
@@ -995,4 +1055,31 @@ export function createKartEffects(
       world.remove(wave)
     },
   }
+}
+
+/**
+ * A trail or skid piece's four corners into `array` from `at` (2026-11-30, docs/KART-PERF.md §19:
+ * written in place, the same numbers in the same order as the array literal it replaced)
+ */
+function writeQuad(
+  array: Float32Array,
+  at: number,
+  from: { readonly x: number; readonly z: number },
+  to: { readonly x: number; readonly z: number },
+  nx: number,
+  nz: number,
+  y: number,
+): void {
+  array[at] = from.x + nx
+  array[at + 1] = y
+  array[at + 2] = from.z + nz
+  array[at + 3] = from.x - nx
+  array[at + 4] = y
+  array[at + 5] = from.z - nz
+  array[at + 6] = to.x + nx
+  array[at + 7] = y
+  array[at + 8] = to.z + nz
+  array[at + 9] = to.x - nx
+  array[at + 10] = y
+  array[at + 11] = to.z - nz
 }

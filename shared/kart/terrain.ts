@@ -283,7 +283,12 @@ export function groundAt(terrain: Terrain, x: number, z: number, near?: number):
   const { points } = terrain
   const count = points.length
   let best = Infinity
-  let ground: Ground = { y: points[0]?.y ?? 0, gx: 0, gz: 0, distance: Infinity }
+  // 2026-11-30 (docs/KART-PERF.md §16): the nearest segment's numbers kept as they are found, the
+  // ground made once at the end (it was a new object for every nearer segment, every physics step):
+  // the same sums in the same order, the same ground
+  let y = points[0]?.y ?? 0
+  let gx = 0
+  let gz = 0
   let found = -1
   let foundT = 0
   for (let index = 0; index < count; index++) {
@@ -300,11 +305,13 @@ export function groundAt(terrain: Terrain, x: number, z: number, near?: number):
     if (distance >= best) continue
     best = distance
     const rise = (b.y - a.y) / lengthSq
-    ground = { y: a.y + (b.y - a.y) * t, gx: rise * sx, gz: rise * sz, distance: 0 }
+    y = a.y + (b.y - a.y) * t
+    gx = rise * sx
+    gz = rise * sz
     found = index
     foundT = t
   }
-  const flat = { ...ground, distance: Math.sqrt(best) }
+  const flat: Ground = { y, gx, gz, distance: Math.sqrt(best) }
   if (!terrain.banked || found < 0) return flat
   return bankedGround(flat, points[found]!, points[(found + 1) % count]!, foundT, x, z)
 }
@@ -824,7 +831,23 @@ export function pitchOf(
   y: number,
   numbers: TerrainTuning = TERRAIN_TUNING,
 ): number {
-  const ground = groundAt(terrain, x, z, y)
+  return pitchOn(terrain, groundAt(terrain, x, z, y), x, z, heading, speed, y, numbers)
+}
+
+/**
+ * pitchOf with the ground under the kart already found (`groundAt(terrain, x, z, y)`): the drawing
+ * finds it once for the pitch and the roll (2026-12-01, docs/KART-PERF.md §21)
+ */
+export function pitchOn(
+  terrain: Terrain,
+  ground: Ground,
+  x: number,
+  z: number,
+  heading: number,
+  speed: number,
+  y: number,
+  numbers: TerrainTuning = TERRAIN_TUNING,
+): number {
   const fx = Math.sin(heading)
   const fz = -Math.cos(heading)
   if (y <= ground.y + 0.05 || speed < 1) return Math.atan(ground.gx * fx + ground.gz * fz)
@@ -845,7 +868,12 @@ export function pitchOf(
  */
 export function rollOf(terrain: Terrain, x: number, z: number, heading: number, y: number): number {
   if (!terrain.banked) return 0
-  const ground = groundAt(terrain, x, z, y)
+  return rollOn(terrain, groundAt(terrain, x, z, y), heading, y)
+}
+
+/** rollOf with the ground under the kart already found (`groundAt(terrain, x, z, y)`), as pitchOn */
+export function rollOn(terrain: Terrain, ground: Ground, heading: number, y: number): number {
+  if (!terrain.banked) return 0
   if (ground.cant === undefined || y > ground.y + 0.05) return 0
   // The kart's right is (cos h, sin h); the road falls by `cant` a metre towards the road's right
   return Math.atan(ground.cant * (Math.cos(heading) * ground.rx! + Math.sin(heading) * ground.rz!))

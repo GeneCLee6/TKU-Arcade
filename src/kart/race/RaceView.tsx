@@ -1,4 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+} from 'react'
+import { SOCIAL_SEAT } from '../../components/social/bus.ts'
 import styled, { css, keyframes } from 'styled-components'
 import type { KartAction, KartItemEvent, KartView } from '../../../shared/games/kart/types.ts'
 import { actionKeys } from '../../../shared/kart/input.ts'
@@ -29,9 +38,12 @@ import { useKartAudioUnlock } from '../audio/unlock.ts'
 import { SoundTap } from '../ui/SoundTap.tsx'
 import { supportsWebGL2 } from '../webgl.ts'
 import type { SpikeHud, SpikeStep, SpikeTrial } from '../spikeLoop.ts'
+import { createHudStore, useHud, type HudStore } from '../hudStore.ts'
+import { jankRender } from '../jank.ts'
 import { RACE_ENGINE } from '../load/kartLoad.ts'
 import { KartLoading } from '../load/KartLoading.tsx'
 import { useKartLoad } from '../load/useKartLoad.ts'
+import { withWarm } from '../load/kartLoad.ts'
 import { createAutopilot } from './autopilot.ts'
 import { useRaceFullscreen } from './useRaceFullscreen.ts'
 import { ITEM_SLOT_UPRIGHT_TOP, ItemNote, ItemSlot, MAP_UNDER_ITEM_SLOT } from './ItemHud.tsx'
@@ -249,6 +261,7 @@ export default function RaceView({
   pause,
 }: RaceViewProps) {
   const t = useT()
+  jankRender()
   // 2026-11-23 (audio/unlock.ts): every gesture here wakes the kart's sound
   useKartAudioUnlock()
   const stage = useRef<HTMLDivElement>(null)
@@ -257,7 +270,8 @@ export default function RaceView({
   useKeyLayout()
   // 2026-11-22: full screen by itself if asked for, a phone on its side where it may be locked
   useRaceFullscreen()
-  const [hud, setHud] = useState<SpikeHud>(EMPTY_HUD)
+  // 2026-11-30 (docs/KART-PERF.md §16): the HUD outside this screen's state; only what shows it draws
+  const [hudStore] = useState(() => createHudStore(EMPTY_HUD))
   const [trial, setTrial] = useState<SpikeTrial>()
   const [callout, setCallout] = useState<{ callout: Callout; id: number }>()
   const [order, setOrder] = useState<number[]>(() => view.racers.map((racer) => racer.seat))
@@ -330,9 +344,15 @@ export default function RaceView({
     `${track?.id}|${gridBodies.join()}`,
   )
   const engine = load.engine
+  // 2026-11-30 (docs/KART-PERF.md §18): how far the scene is made ready (the loading screen stays up)
+  const [warm, setWarm] = useState(0)
 
   useEffect(() => {
     if (!stage.current || !track || failure || !engine) return
+    // The room hears "loaded" once the scene is ready and the clock settled (below)
+    let warmed = false
+    let settled = false
+    let ready = () => {}
     const net = createRaceNet({
       realtime,
       track,
@@ -363,7 +383,7 @@ export default function RaceView({
       stop = engine.startSpikeLoop(stage.current, {
         controls: () => liveControls.current,
         onStats: () => {},
-        onHud: setHud,
+        onHud: hudStore.set,
         onCallout: (next) => setCallout((last) => ({ callout: next, id: (last?.id ?? 0) + 1 })),
         onContextLost: () => setFailure(true),
         track,
@@ -373,6 +393,12 @@ export default function RaceView({
         onPose: (x, z, heading, nextGate, tick) => minimap.current?.place(x, z, heading, nextGate, tick),
         onTrial: setTrial,
         onClock: (total, lap) => clock.current?.set(total, lap),
+        onWarm: (share) => {
+          setWarm(share)
+          if (share < 1 || warmed) return
+          warmed = true
+          ready()
+        },
         touch: touchSource,
         onStep: (step) => {
           if (!autopiloted) coachStep(step, settings.tuning)
@@ -390,7 +416,9 @@ export default function RaceView({
     }
     // Drawn and on the grid: the room can count this kart in. 2026-11-23 (#152): once the room's
     // clock is settled here too (or after SETTLE_WAIT_MS at most), so that the opening the room then
-    // starts shows every screen the same driver at the same moment
+    // starts shows every screen the same driver at the same moment. 2026-11-30 (docs/KART-PERF.md §18):
+    // and once the scene is made ready (`onWarm`), so that the opening does not start on a screen
+    // still building it
     let settleWait: ReturnType<typeof setTimeout> | null = null
     const tellLoaded = () => {
       if (settleWait !== null) clearTimeout(settleWait)
@@ -407,8 +435,15 @@ export default function RaceView({
         told = true
         tellLoaded()
       }
-      settleWait = setTimeout(once, SETTLE_WAIT_MS)
-      net.whenSettled(once)
+      ready = () => {
+        if (warmed && settled) once()
+      }
+      const settle = () => {
+        settled = true
+        ready()
+      }
+      settleWait = setTimeout(settle, SETTLE_WAIT_MS)
+      net.whenSettled(settle)
     }
     return () => {
       told = true
@@ -417,7 +452,7 @@ export default function RaceView({
       net.stop()
       raceNet.current = null
     }
-  }, [realtime, track, seat, slot, failure, settings, autopiloted, drifts, loadout, touchSource, coachStep, engine])
+  }, [realtime, track, seat, slot, failure, settings, autopiloted, drifts, loadout, touchSource, coachStep, engine, hudStore])
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -467,13 +502,9 @@ export default function RaceView({
   const myTeam = view.racers.find((racer) => racer.seat === seat)?.team
   const fills = view.teams && isTeamId(myTeam) ? view.teams.fills[myTeam] : 0
   const seenFills = useRef(fills)
-  const chargesRef = useRef(0)
-  useEffect(() => {
-    chargesRef.current = hud.storedBoosts
-  }, [hud.storedBoosts])
   useEffect(() => {
     if (fills > seenFills.current) {
-      const key = chargesRef.current > 0 ? 'granted' : 'grantedNone'
+      const key = hudStore.get().storedBoosts > 0 ? 'granted' : 'grantedNone'
       setNote((last) => ({
         text: tRef.current(`games.kart.team.${key}`),
         bad: false,
@@ -481,7 +512,7 @@ export default function RaceView({
       }))
     }
     seenFills.current = fills
-  }, [fills])
+  }, [fills, hudStore])
 
   useEffect(() => {
     if (!note) return
@@ -592,11 +623,11 @@ export default function RaceView({
     >
       <Stage ref={stage} role="img" aria-label={t('games.kart.race.canvas')} />
       <SoundTap label={t('kart.race.soundTap')} />
-      {!engine && (
+      {(!engine || (warm < 1 && !failure)) && (
         <KartLoading
           t={t}
           track={courseTitle}
-          progress={load.progress}
+          progress={withWarm(load.progress, !!engine, warm)}
           failed={load.failed}
           onRetry={load.retry}
           bindings={settings.bindings}
@@ -609,6 +640,7 @@ export default function RaceView({
           <Tag
             key={racer.seat}
             data-tag={racer.seat}
+            {...{ [SOCIAL_SEAT]: racer.seat }}
             $team={teamOf(racer.seat)}
             style={{ display: 'none' }}
           >
@@ -620,7 +652,7 @@ export default function RaceView({
         t={t}
         touch={touch}
         items={view.mode === 'items'}
-        hud={hud}
+        hud={hudStore}
         maxStored={settings.tuning.maxStoredBoosts}
       />
       <TopLeft>
@@ -661,8 +693,7 @@ export default function RaceView({
       {fog !== undefined && (
         <FogVeil key={`fog-${fog}`} t={t} ms={SHOT_TUNING.fogBlindMs} />
       )}
-      {hud.boosting && <BoostVeil aria-hidden="true" data-testid="kart-boost-veil" />}
-      {hud.teamBoosting && <TeamVeil aria-hidden="true" data-testid="kart-team-veil" />}
+      <HudVeils store={hudStore} />
       {callout && <CalloutText key={`callout-${callout.id}`} t={t} callout={callout.callout} />}
       <CoachTip t={t} coach={coach} bindings={settings.bindings} touch={touch.shown} />
       <MapCorner
@@ -748,14 +779,15 @@ export default function RaceView({
       <Bottom $touch={touch.shown}>
         {view.teams && mySide !== null && (
           <TeamCorner>
-            <TeamPanel
-              t={t}
-              gauge={view.teams.gauge[mySide]}
-              burning={hud.teamBoosting ?? false}
-            />
+            <LiveTeamPanel t={t} gauge={view.teams.gauge[mySide]} store={hudStore} />
           </TeamCorner>
         )}
-        <Hud t={t} hud={hud} maxStored={settings.tuning.maxStoredBoosts} dense={touch.shown} />
+        <LiveHud
+          t={t}
+          store={hudStore}
+          maxStored={settings.tuning.maxStoredBoosts}
+          dense={touch.shown}
+        />
       </Bottom>
       {pause && (
         <PauseLayer
@@ -772,6 +804,36 @@ export default function RaceView({
     </Page>
   )
 }
+
+/** The HUD as the loop hands it over: draws again by itself, not the race screen (§16) */
+const LiveHud = memo(function LiveHud({
+  store,
+  ...rest
+}: Omit<ComponentProps<typeof Hud>, 'hud'> & { readonly store: HudStore }) {
+  const hud = useHud(store, (one) => one) ?? store.get()
+  return <Hud {...rest} hud={hud} />
+})
+
+/** The boost's veils over the view, each while it burns */
+const HudVeils = memo(function HudVeils({ store }: { readonly store: HudStore }) {
+  const boosting = useHud(store, (one) => one.boosting)
+  const teamBoosting = useHud(store, (one) => one.teamBoosting ?? false)
+  return (
+    <>
+      {boosting && <BoostVeil aria-hidden="true" data-testid="kart-boost-veil" />}
+      {teamBoosting && <TeamVeil aria-hidden="true" data-testid="kart-team-veil" />}
+    </>
+  )
+})
+
+/** The team's gauge, lit while this kart's team boost burns */
+const LiveTeamPanel = memo(function LiveTeamPanel({
+  store,
+  ...rest
+}: Omit<ComponentProps<typeof TeamPanel>, 'burning'> & { readonly store: HudStore }) {
+  const burning = useHud(store, (one) => one.teamBoosting ?? false) ?? false
+  return <TeamPanel {...rest} burning={burning} />
+})
 
 /** Moves each name tag over its kart, outside React: called every frame */
 function placeTags(layer: HTMLDivElement | null, tags: readonly NameTag[]): void {

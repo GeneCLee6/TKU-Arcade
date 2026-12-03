@@ -27,7 +27,6 @@ import {
   AdditiveBlending,
   Box3,
   BoxGeometry,
-  CanvasTexture,
   CircleGeometry,
   Color,
   CylinderGeometry,
@@ -66,6 +65,7 @@ import {
 } from '../boostFx.ts'
 import { bodyDetailTexture, wearDecal, type BodyDetailLevel } from './bodyDetail.ts'
 import { buildDriver, STANDING_HIP, type DriverDetail } from './driverModel.ts'
+import { glowTexture, type KartPool, type KartPools } from './kartPools.ts'
 import { DEFAULT_OUTFIT, type OutfitId } from '../../../shared/kart/outfits.ts'
 import { blendPose, gesturePose, heartFlight, REST, type DriverGesture, type GesturePose } from '../driverGestures.ts'
 import { driveJoints, elbowBend, reachArm } from '../driverRig.ts'
@@ -91,9 +91,13 @@ import { buildKartBody } from './vehicleBodies.ts'
 import {
   bell,
   carbonTexture,
+  createLitSetMaterial,
   createPaintMaterial,
+  markLitPiece,
   markPaint,
+  markPaintPiece,
   mergeTree,
+  paintLookOf,
   decalTexture,
   flatten,
   hinge,
@@ -259,6 +263,11 @@ export interface KartDetail {
   readonly standing?: boolean
   /** 2026-11-23 (docs/KART-WORLD.md §3.2): what the driver wears; the race suit when left out */
   readonly outfit?: OutfitId
+  /**
+   * 2026-12-01 (docs/KART-PERF.md §21): the race scene's pools of light, every kart's drawn as one
+   * (kartPools.ts); left out, the kart lays its own two
+   */
+  readonly pools?: KartPools
 }
 
 /** The racing number, slanted, with a bar under it: white over the driver's colour */
@@ -409,23 +418,6 @@ function paintMark(context: CanvasRenderingContext2D, size: number, body: KartBo
   }
 }
 
-/** A soft round glow, white in the middle: tinted by its material */
-function glowTexture(): CanvasTexture {
-  const canvas = document.createElement('canvas')
-  canvas.width = 64
-  canvas.height = 64
-  const context = canvas.getContext('2d')
-  if (context) {
-    const gradient = context.createRadialGradient(32, 32, 0, 32, 32, 32)
-    gradient.addColorStop(0, 'rgba(255,255,255,0.95)')
-    gradient.addColorStop(0.45, 'rgba(255,255,255,0.45)')
-    gradient.addColorStop(1, 'rgba(255,255,255,0)')
-    context.fillStyle = gradient
-    context.fillRect(0, 0, 64, 64)
-  }
-  return new CanvasTexture(canvas)
-}
-
 /**
  * `ghost`: see-through and one colour, as a ghost of the best run (e8-t11), with no glow on the
  * road. Shadows only when the scene draws them
@@ -500,6 +492,9 @@ export function buildKartModel(
   let carbon: Material | null = ghostPaint
   // 2026-11-20 (docs/KART-PERF.md): every paint of a moving part drawn as one (kartParts.ts's flatten)
   let paintAll: Material | undefined
+  // 2026-11-30 (docs/KART-PERF.md §17): the same paint for the driver's skinned limbs, its own copy:
+  // one material drawn skinned and not by turns changed its shader back and forth every frame
+  let skinPaint: Material | undefined
   if (!carbon) {
     const weave = carbonTexture(detailLevel === 'high')
     textures.push(weave)
@@ -522,6 +517,9 @@ export function buildKartModel(
       woven: true,
     })
     paintAll = own(createPaintMaterial(environment, weave, bodyDetailTexture(detailLevel)))
+    skinPaint = own(createPaintMaterial(environment, weave, bodyDetailTexture(detailLevel)))
+    // Merged still (the far version) with the rest of the paint, as before: one draw
+    skinPaint.userData.mergeAs = paintAll
   }
   const glowColour = new Color(colours.glow)
   const core = lit(colours.glow)
@@ -612,7 +610,7 @@ export function buildKartModel(
   }
   const kit: BodyKit = {
     paint,
-    ...(paintAll ? { allPaint: paintAll } : {}),
+    ...(skinPaint ? { allPaint: skinPaint } : {}),
     put,
     colour,
     morph: (object, to) => morphs.push(morphOf(object, to, morphEase)),
@@ -869,16 +867,29 @@ export function buildKartModel(
   })
   const farLooks: Group[] = []
   if (extra.far && !ghost) {
+    // 2026-12-01 (docs/KART-PERF.md §21): far off, the lamps (mouths, core, lines, tail and head
+    // lamps) drawn as one, each still its own material's colour as it changes; and a part with a
+    // paint of its own merged into the shared paint, as it looks (no bump, as it had none)
+    const lamps = [core, mouth, tailLamp, strip, paint.headLamp] as MeshBasicMaterial[]
+    const lampSet = own(createLitSetMaterial(lamps.map((lamp) => lamp.color)))
+    const shared = paintAll
+    const regroup = (mesh: Mesh) => {
+      const material = mesh.material as Material
+      const slot = lamps.indexOf(material as MeshBasicMaterial)
+      if (slot >= 0) return { as: lampSet, mark: (piece: BufferGeometry) => markLitPiece(piece, slot) }
+      const look = paintLookOf(material)
+      if (!shared || !look || material === shared || material.userData.mergeAs === shared) return undefined
+      return { as: shared, mark: (piece: BufferGeometry) => markPaintPiece(piece, look) }
+    }
     const shapes = morphs.length > 0 ? [0, 1] : [0]
     for (const shape of shapes) {
       for (const morph of morphs) morph(shape)
       const look = new Group()
-      for (const mesh of mergeTree(chassis, parts, keep)) look.add(mesh)
+      for (const mesh of mergeTree(chassis, parts, keep, undefined, regroup)) look.add(mesh)
       look.visible = false
       farLooks.push(look)
     }
     for (const morph of morphs) morph(0)
-    for (const look of farLooks) chassis.add(look)
   }
   // The shadow's stand-ins, closed and open: drawn into the shadow map only (they write nothing to
   // the picture), one draw where the parts were one a material and a moving part
@@ -899,11 +910,34 @@ export function buildKartModel(
     for (const mesh of parts) mesh.castShadow = false
   }
   let far = false
+  // 2026-11-30 (docs/KART-PERF.md §17): what is hidden is also taken out of the tree, so that three.js
+  // does not work out where each of its pieces is every frame (it does for hidden ones too): near,
+  // the far version (built above, out of the tree); far, each of the chassis's parts made of nothing
+  // but the near version's meshes (not the thrusters' mouths, which carry the boost's flame, nor
+  // anything added to the kart since). Put back, a piece is placed afresh by the next frame drawn
+  const nozzleSet = new Set<Object3D>(nozzles)
+  const partSet = new Set<Object3D>(parts)
+  const nearOnly = (top: Object3D) => {
+    let only = true
+    top.traverse((object) => {
+      if (nozzleSet.has(object)) only = false
+      else if (object instanceof Mesh) only &&= partSet.has(object)
+      else if (object.type !== 'Group' && object.type !== 'Object3D' && object.type !== 'Bone') only = false
+    })
+    return only
+  }
+  let stowed: Object3D[] = []
 
   // The glow on the road beneath, and the pool of the head lamps ahead: not on a ghost
   let under: Mesh | null = null
   let underMaterial: MeshBasicMaterial | null = null
-  if (glowMap) {
+  // 2026-12-01 (docs/KART-PERF.md §21): in a race, the same two pools laid in the scene's one batch
+  let underPool: KartPool | null = null
+  let beamPool: KartPool | null = null
+  if (glowMap && extra.pools) {
+    underPool = extra.pools.add(group, bike ? 1.3 : 2.2, 3.4, 0, 0.1, 0, colours.glow, 0.6)
+    beamPool = extra.pools.add(group, bike ? 1.6 : 2.6, 4.4, 0, 0.1, -3.1, kartParts.headLamp, 0.14)
+  } else if (glowMap) {
     const texture = glowMap
     const pool = (color: string, opacity: number) =>
       own(
@@ -961,6 +995,7 @@ export function buildKartModel(
   let reading: BoostReading = NO_BOOST
   let shaped = -1
   const tint = new Color()
+  const poolColour = new Color()
   const flameColour = new Color()
   const ease = (from: number, to: number, rate: number, seconds: number) =>
     from + (to - from) * (1 - Math.exp(-rate * seconds))
@@ -984,6 +1019,15 @@ export function buildKartModel(
       far = wanted
       for (const mesh of parts) mesh.visible = !far
       if (!far) for (const look of farLooks) look.visible = false
+      if (far) {
+        stowed = chassis.children.filter(nearOnly)
+        if (stowed.length > 0) chassis.remove(...stowed)
+        chassis.add(...farLooks)
+      } else {
+        chassis.remove(...farLooks)
+        if (stowed.length > 0) chassis.add(...stowed)
+        stowed = []
+      }
     },
     update(look, seconds, hit = 0) {
       const dazed = Math.max(hit, look.dazed ?? 0)
@@ -1149,9 +1193,15 @@ export function buildKartModel(
         under.scale.set(1 + lift * 2 + open * 0.25, 1 + lift * 2 + open * 0.2, 1)
         underMaterial.opacity = 0.7 - lift * 2 + heat * 0.15
         underMaterial.color.copy(glowColour).lerp(flameColour, heat * 0.4)
+      } else if (underPool) {
+        const lift = chassis.position.y - HOVER
+        underPool.spread(1 + lift * 2 + open * 0.25, 1 + lift * 2 + open * 0.2)
+        underPool.tint(poolColour.copy(glowColour).lerp(flameColour, heat * 0.4), 0.7 - lift * 2 + heat * 0.15)
       }
     },
     dispose() {
+      underPool?.remove()
+      beamPool?.remove()
       driver.skeleton?.dispose()
       for (const geometry of geometries) geometry.dispose()
       for (const material of materials) material.dispose()

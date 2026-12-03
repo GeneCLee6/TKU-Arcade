@@ -6,11 +6,15 @@
 // straight to its own page. Its own lazy chunk, after the first paint, like the public rooms.
 // 2026-11-23: on a phone it starts folded into one row with a Show button, so that the games and their
 // "New room" stay on the first screen (e2e/mobile.spec.ts); a wider screen always shows it all.
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import styled from 'styled-components'
 import { LOBBY_GAMES } from '../../shared/games/lobby.ts'
 import { QUICK_BOT_LEVEL, quickBotCount, quickBotRange } from '../../shared/games/quickBots.ts'
-import { TABLE_BOT_LEVELS, TABLE_BOT_NAMES, type TableBotLevel } from '../../shared/games/tableBots.ts'
+import {
+  TABLE_BOT_LEVELS,
+  TABLE_BOT_NAMES,
+  type TableBotLevel,
+} from '../../shared/games/tableBots.ts'
 import type { QuickBots } from '../../shared/protocol.ts'
 import { useT } from '../i18n/useT.ts'
 import { useNavigate } from '../lib/useRouter.ts'
@@ -37,24 +41,17 @@ const EACH = 'each'
 
 export default function QuickPlay({ disabled, paused, onPlay }: QuickPlayProps) {
   const t = useT()
-  const navigate = useNavigate()
   const [level, setLevel] = useState<string>(QUICK_BOT_LEVEL)
-  // Folded on a phone until asked for (the CSS ignores it on a wider screen)
+  // Folded on a phone until asked for (the CSS ignores it on a wider screen). 2026-11-30 (ROADMAP Q5,
+  // docs/BOARD-PERF.md §6): an attribute, not a styled prop, so that folding makes no new class, and
+  // the tiles memoised: folding or unfolding renders the button, not the 13 tiles again
   const [open, setOpen] = useState(false)
-  // Per game, what the person changed: how many, and (picking each) the level of each in turn
-  const [counts, setCounts] = useState<Record<string, number>>({})
-  const [each, setEach] = useState<Record<string, string[]>>({})
-  const levelOf = (gameId: string, index: number) =>
-    (each[gameId]?.[index] ?? QUICK_BOT_LEVEL) as TableBotLevel
-  const cycle = (gameId: string, index: number, count: number) =>
-    setEach((was) => {
-      const now = Array.from({ length: count }, (_, at) => was[gameId]?.[at] ?? QUICK_BOT_LEVEL)
-      const at = (TABLE_BOT_LEVELS as readonly string[]).indexOf(now[index])
-      now[index] = TABLE_BOT_LEVELS[(at + 1) % TABLE_BOT_LEVELS.length]
-      return { ...was, [gameId]: now }
-    })
   return (
-    <Box aria-labelledby="quick-play-title" data-testid="quick-play" $open={open}>
+    <Box
+      aria-labelledby="quick-play-title"
+      data-testid="quick-play"
+      data-open={open ? '' : undefined}
+    >
       <Top>
         <Intro>
           <Heading>
@@ -76,7 +73,10 @@ export default function QuickPlay({ disabled, paused, onPlay }: QuickPlayProps) 
           <SegmentedSwitch
             label={t('lobby.quick.level')}
             options={[
-              ...TABLE_BOT_LEVELS.map((one) => ({ value: one, label: t(`lobby.quick.level.${one}`) })),
+              ...TABLE_BOT_LEVELS.map((one) => ({
+                value: one,
+                label: t(`lobby.quick.level.${one}`),
+              })),
               { value: EACH, label: t('lobby.quick.level.each') },
             ]}
             value={level}
@@ -84,118 +84,145 @@ export default function QuickPlay({ disabled, paused, onPlay }: QuickPlayProps) 
           />
         </Level>
       </Top>
-      <List id="quick-play-games" data-fold>
-        {COMPUTER_GAMES.map((game) => {
-          const name = t(`${game.meta.i18nKey}.name`)
-          const range = quickBotRange(game.meta, TABLE_BOT_NAMES.length)
-          const count = counts[game.id] ?? quickBotCount(game.id, game.meta)
-          const set = (next: number) =>
-            setCounts((was) => ({ ...was, [game.id]: Math.min(range.max, Math.max(range.min, next)) }))
-          const levels = Array.from({ length: count }, (_, index) => levelOf(game.id, index))
-          const bots: QuickBots =
-            level === EACH ? { count, level: QUICK_BOT_LEVEL, levels } : { count, level }
-          return (
-            <li key={game.id}>
-              <Tile $hue={gameHue(game.id)}>
-                <Name>{name}</Name>
-                <Facts aria-live="polite">
-                  {t(count === 1 ? 'lobby.quick.versusOne' : 'lobby.quick.versus', { count })}
-                </Facts>
-                <Stepper>
-                  <Button
-                    $size="sm"
-                    $variant="secondary"
-                    disabled={count <= range.min}
-                    aria-label={t('lobby.quick.fewer', { game: name })}
-                    onClick={() => set(count - 1)}
-                    data-quick-fewer={game.id}
-                  >
-                    {t('lobby.quick.minus')}
-                  </Button>
-                  <Count data-quick-count={game.id}>{count}</Count>
-                  <Button
-                    $size="sm"
-                    $variant="secondary"
-                    disabled={count >= range.max}
-                    aria-label={t('lobby.quick.more', { game: name })}
-                    onClick={() => set(count + 1)}
-                    data-quick-more={game.id}
-                  >
-                    {t('lobby.quick.plus')}
-                  </Button>
-                </Stepper>
-                {level === EACH && (
-                  <Chips>
-                    {levels.map((one, index) => (
-                      <Chip
-                        key={index}
-                        type="button"
-                        $easy={one === 'easy'}
-                        aria-label={t('lobby.quick.botLevel', {
-                          n: index + 1,
-                          game: name,
-                          level: t(`lobby.quick.level.${one}`),
-                        })}
-                        onClick={() => cycle(game.id, index, count)}
-                        data-quick-bot={`${game.id}-${index + 1}`}
-                      >
-                        {t('lobby.quick.botChip', { n: index + 1, level: t(`lobby.quick.level.${one}`) })}
-                      </Chip>
-                    ))}
-                  </Chips>
-                )}
-                <Button
-                  $size="sm"
-                  disabled={disabled || paused.includes(game.id)}
-                  aria-label={t('lobby.quick.playNamed', { game: name })}
-                  onClick={() => onPlay(game.id, bots)}
-                  data-quick={game.id}
-                >
-                  {t('lobby.quick.play')}
-                </Button>
-              </Tile>
-            </li>
-          )
-        })}
-        {KART_LISTED && (
-          <>
-            <li>
-              <Tile $hue={gameHue('kart')}>
-                <Name>{t('lobby.quick.kartRace')}</Name>
-                <Facts>{t('lobby.quick.kartRaceHint')}</Facts>
-                <Button
-                  $size="sm"
-                  onClick={() => navigate('/kart?bots')}
-                  data-quick="kart-bots"
-                >
-                  {t('lobby.quick.play')}
-                </Button>
-              </Tile>
-            </li>
-            <li>
-              <Tile $hue={gameHue('kart')}>
-                <Name>{t('lobby.quick.kartSchool')}</Name>
-                <Facts>{t('lobby.quick.kartSchoolHint')}</Facts>
-                <Button
-                  $size="sm"
-                  $variant="secondary"
-                  onClick={() => navigate('/kart?school')}
-                  data-quick="kart-school"
-                >
-                  {t('lobby.quick.school')}
-                </Button>
-              </Tile>
-            </li>
-          </>
-        )}
-      </List>
+      <Tiles level={level} disabled={disabled} paused={paused} onPlay={onPlay} />
     </Box>
   )
 }
 
+const Tiles = memo(function Tiles({
+  level,
+  disabled,
+  paused,
+  onPlay,
+}: QuickPlayProps & { level: string }) {
+  const t = useT()
+  const navigate = useNavigate()
+  // Per game, what the person changed: how many, and (picking each) the level of each in turn
+  const [counts, setCounts] = useState<Record<string, number>>({})
+  const [each, setEach] = useState<Record<string, string[]>>({})
+  const levelOf = (gameId: string, index: number) =>
+    (each[gameId]?.[index] ?? QUICK_BOT_LEVEL) as TableBotLevel
+  const cycle = (gameId: string, index: number, count: number) =>
+    setEach((was) => {
+      const now = Array.from({ length: count }, (_, at) => was[gameId]?.[at] ?? QUICK_BOT_LEVEL)
+      const at = (TABLE_BOT_LEVELS as readonly string[]).indexOf(now[index])
+      now[index] = TABLE_BOT_LEVELS[(at + 1) % TABLE_BOT_LEVELS.length]
+      return { ...was, [gameId]: now }
+    })
+  return (
+    <List id="quick-play-games" data-fold>
+      {COMPUTER_GAMES.map((game) => {
+        const name = t(`${game.meta.i18nKey}.name`)
+        const range = quickBotRange(game.meta, TABLE_BOT_NAMES.length)
+        const count = counts[game.id] ?? quickBotCount(game.id, game.meta)
+        const set = (next: number) =>
+          setCounts((was) => ({
+            ...was,
+            [game.id]: Math.min(range.max, Math.max(range.min, next)),
+          }))
+        const levels = Array.from({ length: count }, (_, index) => levelOf(game.id, index))
+        const bots: QuickBots =
+          level === EACH ? { count, level: QUICK_BOT_LEVEL, levels } : { count, level }
+        return (
+          <li key={game.id}>
+            <Tile $hue={gameHue(game.id)}>
+              <Name>{name}</Name>
+              <Facts aria-live="polite">
+                {t(count === 1 ? 'lobby.quick.versusOne' : 'lobby.quick.versus', { count })}
+              </Facts>
+              <Stepper>
+                <Button
+                  $size="sm"
+                  $variant="secondary"
+                  disabled={count <= range.min}
+                  aria-label={t('lobby.quick.fewer', { game: name })}
+                  onClick={() => set(count - 1)}
+                  data-quick-fewer={game.id}
+                >
+                  {t('lobby.quick.minus')}
+                </Button>
+                <Count data-quick-count={game.id}>{count}</Count>
+                <Button
+                  $size="sm"
+                  $variant="secondary"
+                  disabled={count >= range.max}
+                  aria-label={t('lobby.quick.more', { game: name })}
+                  onClick={() => set(count + 1)}
+                  data-quick-more={game.id}
+                >
+                  {t('lobby.quick.plus')}
+                </Button>
+              </Stepper>
+              {level === EACH && (
+                <Chips>
+                  {levels.map((one, index) => (
+                    <Chip
+                      key={index}
+                      type="button"
+                      $easy={one === 'easy'}
+                      aria-label={t('lobby.quick.botLevel', {
+                        n: index + 1,
+                        game: name,
+                        level: t(`lobby.quick.level.${one}`),
+                      })}
+                      onClick={() => cycle(game.id, index, count)}
+                      data-quick-bot={`${game.id}-${index + 1}`}
+                    >
+                      {t('lobby.quick.botChip', {
+                        n: index + 1,
+                        level: t(`lobby.quick.level.${one}`),
+                      })}
+                    </Chip>
+                  ))}
+                </Chips>
+              )}
+              <Button
+                $size="sm"
+                disabled={disabled || paused.includes(game.id)}
+                aria-label={t('lobby.quick.playNamed', { game: name })}
+                onClick={() => onPlay(game.id, bots)}
+                data-quick={game.id}
+              >
+                {t('lobby.quick.play')}
+              </Button>
+            </Tile>
+          </li>
+        )
+      })}
+      {KART_LISTED && (
+        <>
+          <li>
+            <Tile $hue={gameHue('kart')}>
+              <Name>{t('lobby.quick.kartRace')}</Name>
+              <Facts>{t('lobby.quick.kartRaceHint')}</Facts>
+              <Button $size="sm" onClick={() => navigate('/kart?bots')} data-quick="kart-bots">
+                {t('lobby.quick.play')}
+              </Button>
+            </Tile>
+          </li>
+          <li>
+            <Tile $hue={gameHue('kart')}>
+              <Name>{t('lobby.quick.kartSchool')}</Name>
+              <Facts>{t('lobby.quick.kartSchoolHint')}</Facts>
+              <Button
+                $size="sm"
+                $variant="secondary"
+                onClick={() => navigate('/kart?school')}
+                data-quick="kart-school"
+              >
+                {t('lobby.quick.school')}
+              </Button>
+            </Tile>
+          </li>
+        </>
+      )}
+    </List>
+  )
+})
+
 // A strip of the brand's colour down the left: the lobby's one call to play now. Folded on a phone:
 // the title and its Show button in one row, the rest hidden until asked for
-const Box = styled.section<{ $open: boolean }>`
+const Box = styled.section`
   display: grid;
   gap: ${space.md}px;
   min-width: 0;
@@ -207,7 +234,9 @@ const Box = styled.section<{ $open: boolean }>`
     gap: ${space.sm}px;
     padding: ${space.sm}px ${space.sm}px ${space.sm}px ${space.md}px;
 
-    ${(p) => (p.$open ? '' : '& [data-fold] { display: none; }')}
+    &:not([data-open]) [data-fold] {
+      display: none;
+    }
   }
 `
 

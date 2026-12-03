@@ -2054,6 +2054,63 @@ AC-11.3 原本排在帳號（F1）之後；擁有者 2026-11-22 要「電競化�
 - 等待室卡片的取景沒改（卡片外框交給 `feat/app-shell-no-scroll`）。
 
 **相容與效能**：協定與 frame 不動；重播檔版本不變、新舊互讀；電腦車抽籤同 seed 結果不變；執行時每場開場多一次射線檢查（`front` 通常 3 個時刻 × 8 台 × 3 個點、來回兩次，最多 6 個角度）。從選單進比賽（最重的賽道）392.7 → 395.4 kB gzip（480 上限；three.js 的 Raycaster 與射線檢查），網站首屏、卡丁車房首屏不變。
+### 4.98 路線圖外：房間的社交——快捷表情、短語、玩家名片（2026-11-23，`feat/room-social`，#181）
+
+擁有者：「把它們想像是在做一個線上遊戲就知道怎麼做了」「總之要電競化專業化」。不需要帳號，所有房間（等待室、遊戲中、結算；卡丁車等待室、比賽中、觀戰）都有。
+
+- **在 e7-t11 的表情上擴充，不另做一套**：`react`／`reaction` 照舊只帶一個數字。`shared/social.ts`：0–11 是表情（前 6 個就是原本的 6 個，新增 6 個），12–19 是 8 句快捷短語（文字在兩語的字串檔，房間只轉數字，所以**不收任何自由文字**）。`REACTION_COUNT` 從 6 變 20；舊頁面的 `parseServerMessage` 收到 ≥ 6 的數字就忽略，所以向後相容、不必升 `PROTOCOL_VERSION`。
+- **速率**：伺服器除了原本的「兩次間隔 `REACTION_MIN_MS`（500 ms）」，再加**每人每 10 秒 6 個**（`REACTION_RATE`，用聊天的 `ChatRateLimit` 另開一個實例，和聊天的 10 秒 10 則互不相干），超過的安靜丟掉。瀏覽器自己也照同樣的數字擋（`reactionGate.ts`），被擋時面板顯示「慢一點」而不是石沉大海。非清單內的數字（超出範圍、小數、字串）照協定慣例是 protocol error，關 socket。
+- **玩家名片**（`profile_summary`，協定 21.）：瀏覽器從自己的成就存檔（`src/achievements/store.ts`）算出**摘要數字**（`src/achievements/summary.ts`）：稱號（一個成就的 rule id）、成就數／總數、局數、桌遊勝場、賽車冠軍數、最常開的車款 id、目前的車手 id、最快的一圈（賽道 id＋毫秒）。從不送完整存檔。`parseProfileSummary` 兩邊共用：只收這些欄位、整數與範圍（成就 ≤ 999、計數 ≤ 100 萬、圈速 3 s–1 h）、id 只能是 `[a-z][a-z0-9-]{0,47}`、JSON ≤ 400 字；不合就是 protocol error。房間把它存在成員上（`MemberRecord.profile` → `RoomMember.profile`，跟 `look` 一樣隨成員存檔、重啟還在、離開就沒了），**不進遊戲 state、不影響規則**；同一人 2 s 內只收一次變更（`PROFILE_MIN_MS`），隱藏（`profile: null`）隨時立刻生效。電腦成員不收。
+- **何時送**：`SocialLayer` 掛上後，房間裡自己的成員沒有名片或和現在算出來的不同就送（新加入、換了稱號、對局結束後 1.5 s 等成就引擎記完再算一次）；在「我的檔案」或自己的名片關掉「在房間公開我的名片」就送 `null`。房間存著，所以重連不用再送。
+- **前端**（`src/components/social/`）：`SocialLayer.tsx` 是 `RoomPage` 的 lazy chunk（原本 `Reactions.tsx` 搬進來擴充），包含左下角的表情鈕＋面板（`EmoteDock`／`EmotePicker`，比賽中移到左緣中間、避開觸控鍵）、冒泡（`Bubbles`）、名片浮層（`PlayerCard.tsx`，再一個 lazy chunk，點開才載成就名稱與車款、賽道字串）。首屏只多兩個極小的模組：`bus.ts`（開名片的事件）與 `NameButton.tsx`（`MemberEntry` 與卡丁車等待室的名字改成按鈕）。
+- **冒泡的位置**：元素帶 `data-social-member="<成員 id>"`（名字按鈕）或 `data-social-seat="<座位>"`（卡丁車比賽與觀戰的名牌，那裡只知道座位；陞官圖兩版的座位籤、真假朗讀與光譜的記分板、朝堂暗鬥、宮燈點點、滬尾商行的座位列）就是錨點，名字優先。冒泡層 `position: fixed`、z-index 36（比賽 20、頒獎台 30 之上，暫停選單 40 之下），有冒泡時每幀量錨點位置（名牌每幀在動），放在錨點上方（太靠上就放下方）；找不到可見的錨點（自己的車沒有名牌、名字在收起的抽屜裡）就疊在表情鈕旁邊、附上名字。同一人新的取代舊的。螢幕閱讀器的 live region（`aria-live="polite"`）沿用。卡丁車比賽中冒泡較小、半透明；表情面板裡「比賽中顯示表情」可以關（`tku-arcade.social.raceEmotes`，關掉也不出聲）。
+- **聲音**（`social/sound.ts`）：WebAudio 合成，表情一聲短促的上滑、短語兩個短音、名片開／關一個上滑／下滑；照全站聲音開關（`isSoundOn`）。
+- **和 `feat/app-shell-no-scroll` 的協調**：那支還沒合併。這裡先用最小的固定角落浮層；`EmotePicker`（只有按鈕＋面板、不定位）與 `Bubbles` 都有 export，按鈕面板系統合併後把 `EmotePicker` 放進它的面板、`SocialLayer` 的 `EmoteDock` 拿掉即可；名片本來就是浮層（`Dialog`）。（#180 已接上：桌遊房間的表情鈕在房間標題列，見 §4.99；卡丁車房間仍是角落浮鈕。）
+- 測試：`tests/shared/social.test.ts`（摘要的欄位、型別、範圍、大小；協定解析）、`tests/worker/room-host.test.ts`「emotes, phrases and player cards」（轉送、速率視窗、清單外關 socket、名片存檔與重啟、隱藏、2 s 限制、非法名片）、`tests/achievements/summary.test.ts`、`tests/components/social/SocialLayer.test.tsx`、`e2e/social.spec.ts`（兩個瀏覽器互送表情與短語、看對方名片、隱藏後對方看到「不公開」）。
+
+### 4.99 路線圖外：房間是一個畫面（app shell），面板改按鈕（2026-11-23，`feat/app-shell-no-scroll`，#180）
+
+擁有者 2026-11-23：「要把它做成像一個安裝在桌面上的線上遊戲一樣，而不只是網頁遊戲，整體全螢幕後就不會再滑動，其他部分可以由按鈕來取代…每個遊戲都是。」設計規則在 `DESIGN.md` §4.1。
+
+**殼**（`src/components/AppShell.tsx`）
+
+- `<AppShell />`：掛著的時候 `<html data-app-shell>`；全域樣式只在這個屬性下生效：`html` 高 100%、`overflow: hidden`、`overscroll-behavior: none`；`body` `position: fixed; inset: 0`（iOS 的橡皮筋與下拉重新整理沒有東西可拉）、`touch-action: pan-x pan-y`（不能雙指放大頁面；面板是自己的捲動容器，照樣能捲）；`#root` 變成整個畫面高的 flex 欄；高 560 px 以下 `#root > header`（網站頂欄）收起。放在房間的 chunk（與之後的 App 主選單共用），**不在大廳的 chunk**：大廳在瀏覽器裡照舊是能捲的網頁。
+- `RoomPage` 渲染 `<AppShell />`，所以房間的每個階段（暱稱、密碼、等待、遊戲、結果、出問題）都是殼。`Main` 在殼裡是 `flex: 1` 的欄，標題列等 `flex: none`，房間本體（帶 `data-room-body` 的元素：`GameLayout` 的 `Wide`／`Narrow`、等待室的 `Layout`）吃掉剩下高度；沒有本體的畫面（暱稱表單、問題）就在 `Main` 裡捲。
+- 標題列：`RoomHeading` 多一個 `back`（`LobbyLink compact`，按了照舊先 `leave`）；房間底部那條「回到大廳」拿掉（結算面板自己那條還在）。
+
+**遊戲版面**（`GameLayout.tsx`）
+
+- 舞台 `Stage`（`data-game-stage`）包住結算面板與遊戲；寬螢幕 `GameColumn` 是 `minmax(0,1fr) auto` 兩列（舞台、dock），側欄 `SideColumn`（`data-side-panel`）自己捲；手機 `Narrow` 是 flex 欄：急事（倒數、卡住的座位，包在 `Urgent`）、舞台、`PhoneDock`。橫拿手機（`orientation: landscape` 且高 ≤ 560 px）`Narrow` 改成兩欄格線，dock 佔右欄兩列、按鈕換行。這些都寫在 `:root[data-app-shell] &` 底下，殼以外（重播頁）不變。
+- `panels?: GamePanel[]`（`{ id, label, content }`）：寬螢幕依序放在側欄（成員與聊天之間，全部攤開，元件測試與桌機 e2e 照舊找得到），手機變成 dock 的按鈕與抽屜的分頁（成員、遊戲的面板、聊天；聊天的未讀數照舊）。標籤共用 `room.panel.log／scores／reference／others`。8 款遊戲用了：德州撲克（`HandLog`）、王座（`ActionLog`、`RoleGuide`）、真假朗讀與光譜（`Scoreboard`）、悲慘人生（`AllLines`）、撞詞（`History`）、放風箏（`Log`）、密信（紀錄與牌表）。德州撲克的牌桌在殼裡高度上限 `max(240px, 50dvh)`。
+- `useFitZoom` → `fitZoom.ts`（遊戲第一次畫完後才載入，不進首屏）：`ResizeObserver` 看舞台與裡面的 `Fit`，內容比舞台高就把 `Fit` 的 `style.zoom` 設成 `舞台高 ÷ 內容高`（無條件捨去到 0.01）；**只在舞台本身變大小時（換螢幕、轉向、dock 變高變矮）才放大回去**，遊戲內容自己變化只會再縮——寬度變大內容變矮，若內容一變就放大，會縮放輪流、按鈕一直在動（`spectrum.spec.ts` 點不到「問這題」就是這樣抓到的）。最小 `MIN_ZOOM` 0.75，**粗指標且高度 > 560 px（直拿手機）不縮**（44 px 按鈕）。直接改元素不經 React；一秒內最多 10 次，超過就一秒後再看一次。遊戲中才縮；有 `data-fit-screen`（陞官圖）就不動。舞台捲得動時才 `tabIndex=0`（axe 的 scrollable-region-focusable），否則拿掉（陞官圖專注模式的 Tab 只在圖版裡）。
+- `useBoardFit`（陞官圖）：dock 在圖版右邊（`left >= 舞台 right`）時不扣 dock 高度，橫拿手機的圖版拿到整個高度（標題列下、控制欄左邊）；§4.96（#178）的「圖版拿整個畫面再把頁面捲上去」在殼裡不捲（頁面捲不動），控制欄改到右邊後 844×390 的 `stageHeight` 也不再落到那條分支。結果：844×390 非專注模式完整版 79 格都在畫面上（`promotion-full.spec.ts` 的 `cellsOnScreen` 照舊通過）。
+
+**表情鈕**（#181 的 `SocialLayer`）
+
+- `RoomHeading` 的按鈕區有一個 `data-emote-slot`（`display: contents`），`RoomSession` 用 state 拿到它、傳給 `SocialLayer` 的 `slot`；有 slot 時 `EmotePicker` 用 `createPortal` 放進標題列（和全螢幕、怎麼玩同一排的 HUD 按鈕），面板改成從按鈕往下、靠右展開（`[data-emote-slot] &&` 蓋過角落版的定位）；Esc 照舊先關面板。卡丁車房間（等待室與比賽的畫面蓋住標題列）不給 slot，照舊是角落浮鈕 `EmoteDock`。冒泡沒有角落鈕可靠時從左下角往上疊。
+
+**等待室**（`WaitingRoom.tsx`）
+
+- 新的 `phoneDock(panels)`：手機時 `RoomPage` 傳 `RoomChatPanel`（多了 `panels`），等待室把「邀請」（房號、連結、QR、公開、密碼）與「房間設定」（遊戲與規則、解散）交給它，變成 dock 的按鈕，右欄不渲染；寬螢幕不變。殼裡兩欄各自捲，`StartBar` `position: sticky; bottom: 0`（底色 `bg`）。
+
+**測試**
+
+- `e2e/app-shell.spec.ts`（新）：16 款桌遊各開一桌（最少人數），等待室與第一手在 1280×720、1920×1080、844×390、390×844 四種尺寸：頁面捲不動（`scrollTo` 後 `scrollY` 仍 0、`scrollHeight` ≤ 視窗）、不橫捲、房間本體／舞台／dock 都在畫面內、開始鈕在畫面內；手機尺寸用鍵盤 Enter 打開 dock 的面板（焦點進抽屜、頁面仍不捲），Esc 關閉、焦點回按鈕；寬螢幕側欄在畫面內。卡丁車：等待室四種尺寸、比賽 1280×720 與 844×390（滾輪捲不動）、中途進來的人看到的名次（`GameLayout`）四種尺寸。舞台還要在裡面捲多少印成軟性訊息（`SHELL_SHOTS=1` 存截圖）。
+- `e2e/sweep.ts` 的 `checkLayout`：有 `data-app-shell` 時頁面能往下捲就是硬錯誤，所以 `npm run test:sweep`（16 款從等待室到結算、再來一局，三種尺寸）都檢查。
+- `e2e/helpers.ts` 新的 `withSetup`：手機上先按 dock 的「房間設定」再改選項、改完 Esc；`setRoomOption`、`playToResult` 用它。`e2e/mobile.spec.ts`：等待室改查 dock 的「邀請／房間設定／聊天」按鈕（邀請在前）、打開邀請有「邀請朋友」、Esc 焦點回來、頁面不捲。
+
+### 4.100 賽道編輯器變成工作台（2026-11-30，ROADMAP Q6，`feat/kart-editor-ux`）
+
+擁有者 2026-11-30 改了優先順序：「最要緊的是畫面卡頓延遲，只要畫面順暢，目前功能就夠用」。所以這批是把 2026-11-23 起做的 WIP 收尾，不再擴張。
+
+- **版面**：`/kart/editor` 掛 `<AppShell />`（§4.99），一個畫面：左邊片段庫、中間地圖（或 3D 試看）與檢查結果、右邊片段列表與選取片段的設定；只有面板自己捲。頂端工具列分組：範本／復原／重做／接回起點、存檔／我的賽道／匯入／分享、快捷鍵／導覽、試跑／專家電腦車檢查。手機直拿提示轉橫（可以「照樣使用」）。
+- **範本與導覽**（`templates.ts`、`TemplatesDialog.tsx`、`Tour.tsx`）：6 個原創範本（入門圓環、S 彎、8 字立體交叉、岔路與高台、障礙物、傾斜彎高速環）＋空白；第一次開（網址沒有 `?custom=`）先出範本，可勾「之後帶我看一圈」；導覽 8 步，用 `data-tour` 找位置，可跳過、Esc 結束、工具列可重看。每個範本都過伺服器同一套檢查（`tests/kart/editorWorkbench.test.ts`）。
+- **編輯**（`edits.ts`）：純函式＋歷史（最多 100 步）；復原／重做、複製／剪下／貼上、複製一份、多選（Ctrl／Shift／勾選框）一次刪除、拖曳或 Alt+↑↓ 排序；岔路的兩端跟著片段移動，端點被刪就連岔路一起刪。改名字不算一步（`amend`）。快捷鍵一覽 `ShortcutsDialog.tsx`（`?` 開）。
+- **錯誤提示**（`fixes.ts`、`StatusPanel.tsx`）：每個問題指出第幾段，附一句怎麼修；有唯一解的（彎太急開到最小半徑、坡太陡降到上限、傾斜彎太短、沒接回起點）給「幫我修」，修完照樣重新檢查，伺服器檢查不放寬。
+- **試跑**（`TestRun.tsx`，自己的 lazy chunk）：蓋在編輯器上的計時賽，編輯器不卸載，回來時編輯狀態原封不動；預設一圈（不記紀錄），可切三圈。**專家電腦車檢查**（`botCheck.ts`，按了才載入）：專家腦袋無頭跑一圈，卡住／被放回路上／逆走／超時各記在哪一段，地圖上標號。
+- **分享與收藏**：分享卡有小地圖（`thumbnail.ts`、`TrackThumb.tsx`，只排中線、不做檢查，依代碼快取 64 條）、長度、片段數、QR code（頁內畫，連結不經第三方）；「我的賽道」每列有小地圖、長度、本機最佳時間；匯入先預覽能不能比賽再開。雲端存檔仍等 F1。分享代碼格式不變（舊連結照開）。
+- **不拖慢畫面**：檢查與地圖只跟著路（片段、岔路、場景）重算，打名字不重建；比賽用的賽道（`customTrack`，解碼＋建＋解析）只在按試跑或檢查時做，不在每次編輯做；3D 試看只在顯示時建，編輯停 400 ms 後才重建場景；專家檢查每次最多佔 8 ms 就讓出一幀；縮圖只在對話框打開時算；試跑的 HUD 走 `hudStore`（§16 同一套），只有 HUD 自己重畫。
+- **拿掉／之後**：沒有新增需求外的功能。之後可以做：雲端存檔（F1）、範本更多、試跑時顯示專家電腦車的幽靈車。
 
 ## 5. i18n
 

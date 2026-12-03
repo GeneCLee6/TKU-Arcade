@@ -160,3 +160,37 @@ test('a phone held upright gets the list of racers and is asked to turn sideways
   await ann.context().close()
   await bob.context().close()
 })
+
+// 2026-12-02 (docs/NEXT.md): on a phone on its side the first open place's "Add a computer kart" was
+// pushed out of its place, under the row of places, and nobody could tap it. It is a sign there now
+for (const viewport of [
+  { width: 480, height: 320 },
+  { width: 568, height: 320 },
+  { width: 844, height: 390 },
+]) {
+  test(`the open place's computer kart is in reach at ${viewport.width} x ${viewport.height}`, async ({ browser }) => {
+    const ann = await newPerson(browser, { viewport })
+    await ann.addInitScript(() => localStorage.setItem('tku-arcade.kart.quality', 'low'))
+    const response = await ann.request.post('/api/rooms', {
+      data: { gameId: 'kart', options: { track: 'works', laps: 1, mode: 'race' } },
+    })
+    const { id } = (await response.json()) as { id: string }
+    await joinRoom(ann, `/r/${id}`, 'Ann')
+    const add = ann.getByTestId('kart-lobby-add-bot')
+    await expect(add).toHaveAccessibleName('Add a computer kart to place 2')
+    // Its middle is the button's own, inside its place, not something over it
+    const box = await add.boundingBox()
+    expect(box).not.toBeNull()
+    const { x, y, width, height } = box as NonNullable<typeof box>
+    const place = await ann.getByTestId('kart-lobby-open').first().boundingBox()
+    expect(x + width).toBeLessThanOrEqual((place?.x ?? 0) + (place?.width ?? 0) + 0.5)
+    expect(y + height).toBeLessThanOrEqual((place?.y ?? 0) + (place?.height ?? 0) + 0.5)
+    const hit = await ann.evaluate(
+      ([px, py]) => document.elementFromPoint(px, py)?.closest('[data-testid="kart-lobby-add-bot"]') !== null,
+      [x + width / 2, y + height / 2],
+    )
+    expect(hit).toBe(true)
+    await add.click()
+    await expect(ann.getByTestId('bot-member')).toHaveText(/\(CPU\)$/)
+  })
+}

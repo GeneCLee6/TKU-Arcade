@@ -3,6 +3,11 @@
 // hand, and a switch opens its N2O shape. The same model the race draws (art/kartModel.ts), so what
 // is picked is what is driven. No post-processing and no shadows: it is a few hundred pixels across
 // and must cost next to nothing beside the race behind it.
+//
+// 2026-12-01 (docs/KART-PERF.md §22): opened without a long frame: the paint's environment made a
+// piece a frame, and a vehicle compiled for in the background (stageWarm.ts) before it is drawn; the
+// canvas is see-through until its first picture (the panel's own glow shows), and a new pick keeps
+// the last one on screen until it is ready.
 import { DEFAULT_OUTFIT, type OutfitId } from '../../../shared/kart/outfits.ts'
 import {
   CircleGeometry,
@@ -14,6 +19,7 @@ import {
   PerspectiveCamera,
   Scene,
   WebGLRenderer,
+  type Texture,
 } from 'three'
 import type { DriverId, KartId } from '../../../shared/kart/karts.ts'
 import { kartParts, kartThemes } from '../../styles/kartTokens.ts'
@@ -23,7 +29,7 @@ import { BODY_DETAIL } from '../art/bodyDetail.ts'
 import { releaseSharedTextures } from '../art/sharedTextures.ts'
 import { loadQuality } from '../quality.ts'
 import { bodyReady } from '../art/vehicleBodies.ts'
-import { buildKartEnvironment } from '../art/kartParts.ts'
+import { environmentLater, frameChores, readyToDraw } from '../art/stageWarm.ts'
 import type { DriverGesture } from '../driverGestures.ts'
 
 export interface PreviewStage {
@@ -71,17 +77,10 @@ export function createPreviewStage(container: HTMLElement, still: boolean): Prev
   const sun = new DirectionalLight(theme.sun, theme.sunIntensity)
   sun.position.set(-3, 6, -2)
   scene.add(sun)
-  const environment = buildKartEnvironment(renderer)
-  const floorMaterial = new MeshStandardMaterial({
-    color: new Color(kartParts.dark),
-    roughness: 0.6,
-    metalness: 0.3,
-    envMap: environment,
-  })
+  // The environment and the floor that reflects it come a few frames later (environmentLater)
+  let environment: Texture | null = null
+  let floorMaterial: MeshStandardMaterial | null = null
   const floorGeometry = new CircleGeometry(2, 40)
-  const floor = new Mesh(floorGeometry, floorMaterial)
-  floor.rotation.x = -Math.PI / 2
-  scene.add(floor)
 
   const camera = new PerspectiveCamera(30, 1, 0.1, 50)
   // Seen from behind and to one side, as the chase camera sees it, a little above
@@ -98,6 +97,11 @@ export function createPreviewStage(container: HTMLElement, still: boolean): Prev
   let frame = 0
   let disposed = false
   let closeIn = 0
+  /** Nothing drawn before the first vehicle is ready: the canvas stays see-through */
+  let drawing = false
+  /** The pick asked for while the environment was still being made, or a vehicle compiled for */
+  let asked: { kart: KartId; driver: DriverId; outfit: OutfitId } | null = null
+  const chores = frameChores()
 
   const resize = () => {
     const width = canvas.clientWidth
@@ -173,19 +177,22 @@ export function createPreviewStage(container: HTMLElement, still: boolean): Prev
       },
       seconds,
     )
-    renderer.render(scene, camera)
+    chores.run()
+    if (drawing) renderer.render(scene, camera)
   }
   frame = requestAnimationFrame(draw)
 
   const show = (kart: KartId, driver: DriverId, outfit: OutfitId = DEFAULT_OUTFIT): void => {
     if (shown && shown.kart === kart && shown.driver === driver && shown.outfit === outfit) return
-    const asked = { kart, driver, outfit }
-    shown = asked
+    const pick = { kart, driver, outfit }
+    shown = pick
+    asked = pick
+    if (!environment) return
     // 2026-11-21 (bodyLoad.ts): a family not fetched yet comes first; the last pick wins
     if (!bodyReady(kart)) {
       void loadBodies([kart]).then(
         () => {
-          if (disposed || shown !== asked) return
+          if (disposed || shown !== pick) return
           shown = null
           show(kart, driver, outfit)
         },
@@ -193,11 +200,7 @@ export function createPreviewStage(container: HTMLElement, still: boolean): Prev
       )
       return
     }
-    if (model) {
-      scene.remove(model.group)
-      model.dispose()
-    }
-    model = buildKartModel(
+    const next = buildKartModel(
       false,
       false,
       kart,
@@ -209,8 +212,45 @@ export function createPreviewStage(container: HTMLElement, still: boolean): Prev
       },
       { outfit },
     )
-    scene.add(model.group)
+    // §22: drawn once its programs are compiled; the one before stays until then
+    void readyToDraw(renderer, scene, camera, next.group, chores.inFrame).then(() => {
+      if (disposed || asked !== pick) {
+        next.dispose()
+        return
+      }
+      if (model) {
+        scene.remove(model.group)
+        model.dispose()
+      }
+      model = next
+      scene.add(next.group)
+      drawing = true
+    })
   }
+
+  // §22: the environment a piece a frame, then the floor (compiled for), then the pick asked for
+  void environmentLater(renderer, () => disposed).then(async (made) => {
+    if (!made) return
+    if (disposed) {
+      made.dispose()
+      return
+    }
+    environment = made
+    floorMaterial = new MeshStandardMaterial({
+      color: new Color(kartParts.dark),
+      roughness: 0.6,
+      metalness: 0.3,
+      envMap: made,
+    })
+    const floor = new Mesh(floorGeometry, floorMaterial)
+    floor.rotation.x = -Math.PI / 2
+    await readyToDraw(renderer, scene, camera, floor, chores.inFrame)
+    if (disposed) return
+    scene.add(floor)
+    const pick = asked
+    shown = null
+    if (pick) show(pick.kart, pick.driver, pick.outfit)
+  })
 
   return {
     show,
@@ -238,8 +278,8 @@ export function createPreviewStage(container: HTMLElement, still: boolean): Prev
         model.dispose()
       }
       floorGeometry.dispose()
-      floorMaterial.dispose()
-      environment.dispose()
+      floorMaterial?.dispose()
+      environment?.dispose()
       renderer.dispose()
       renderer.forceContextLoss()
       canvas.remove()

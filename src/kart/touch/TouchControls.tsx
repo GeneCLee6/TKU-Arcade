@@ -17,7 +17,13 @@ import type { MessageParams } from '../../i18n/t.ts'
 import { displayType } from '../../styles/esports.ts'
 import { color, fontSize, radius, space } from '../../styles/tokens.ts'
 import type { TouchControlsState } from './useTouchControls.ts'
-import { boostButtonLook, type BoostCell, type BoostHud } from './boostButton.ts'
+import {
+  boostButtonLook,
+  type BoostButtonLook,
+  type BoostCell,
+  type BoostHud,
+} from './boostButton.ts'
+import { useHud, type HudStore } from '../hudStore.ts'
 import { GAP, SLIDER_REACH, SLIDER_WIDTH, SMALL, STEER_SCALE } from './touchLayout.ts'
 
 // 2026-11-23 (docs/KART-PERF.md §11): the buttons' own settings, only once the gear is pressed (menuPanels.ts)
@@ -32,6 +38,12 @@ const TouchSettingsPanel = lazy(() =>
 
 type KartT = (key: KartMessageKey, params?: MessageParams) => string
 
+const sameLook = (a: BoostButtonLook, b: BoostButtonLook) =>
+  a.state === b.state &&
+  a.locked === b.locked &&
+  a.left === b.left &&
+  a.cells.join() === b.cells.join()
+
 type Finger =
   | { readonly kind: 'button'; readonly button: TouchButton; readonly cluster: HTMLElement }
   | { readonly kind: 'slider'; readonly originX: number; readonly steer: number }
@@ -43,9 +55,10 @@ interface TouchControlsProps {
   readonly items?: boolean
   /**
    * The HUD and how many charges the kart holds at most (2026-11-22, #100): the BOOST button shows
-   * a boost burning, and the charges held (boostButton.ts)
+   * a boost burning, and the charges held (boostButton.ts). 2026-11-30 (docs/KART-PERF.md §16): or
+   * the race's HUD store, read here, so that the screen around it does not draw again for it
    */
-  readonly hud?: BoostHud
+  readonly hud?: BoostHud | HudStore
   readonly maxStored?: number
 }
 
@@ -63,7 +76,15 @@ export const TouchControls = memo(function TouchControls({
   const [open, setOpen] = useState(false)
   const opener = useRef<HTMLButtonElement>(null)
   const size = buttonPx(settings)
-  const boost = hud ? boostButtonLook(hud, maxStored) : null
+  // From the store: drawn again only when the button's look changes, not with the speed
+  const stored = hud && 'subscribe' in hud ? hud : null
+  const live = useHud(stored, (one) => boostButtonLook(one, maxStored), sameLook)
+  const given = hud && !('subscribe' in hud) ? hud : null
+  const boost = stored
+    ? (live ?? boostButtonLook(stored.get(), maxStored))
+    : given
+      ? boostButtonLook(given, maxStored)
+      : null
 
   /** The pressed look, outside React: it changes with every finger */
   const paint = useCallback((held: ReadonlySet<TouchButton>) => {

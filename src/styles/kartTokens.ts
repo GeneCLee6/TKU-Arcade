@@ -107,6 +107,8 @@ export const kartEditor = {
   arrow: '#F9FAFB',
   /** 2026-11-23: a barrier's line and a container's stretch (shared/kart/obstacles.ts) */
   obstacle: '#F472B6',
+  /** 2026-11-23: where the expert check found trouble (src/kart/editor/botCheck.ts) */
+  mark: '#F59E0B',
 } as const
 
 /**

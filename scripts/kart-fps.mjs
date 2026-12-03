@@ -26,6 +26,39 @@
 //   soak     `--races 5` one-lap races in a row (podium, results, "again"), the JS heap (after a
 //            collection) and the GPU memory after each: what grows from one race to the next is not
 //            freed
+//   jank     (2026-11-30, docs/KART-PERF.md §15, ROADMAP Q1) the stutters, not the mean: a whole
+//            `--laps 3` race from the page's load (menu, loading, the group shot, the countdown, GO,
+//            the race to the finish), the frame rate locked to the screen (vsync on: what a player
+//            sees; `--uncapped` for as fast as it can draw), each frame's gap from one
+//            requestAnimationFrame to the next (src/kart/jank.ts). Says p50/p95/p99/longest gap and
+//            the gaps over 33 and 50 ms by part of the race (load, opening, every `--segment 10`
+//            race seconds), what the page holds as the race goes on (JS heap, GPU geometries,
+//            textures, programs, scene objects, DOM elements), and each long frame's likely cause,
+//            ranked. `--cpu 4` slows the processor four times (CDP Emulation.setCPUThrottlingRate),
+//            a mid phone; `--room` races in a room (host and seven room bots; needs the Worker:
+//            `npm run preview`) instead of /kart's computer race. 2026-11-30 (§17): also the draw
+//            calls a frame from GO to the finish (the wrapped WebGL's, every pass); `--profile 15`
+//            takes a CPU profile (CDP Profiler) of that many race seconds from 20 s after GO and
+//            says where the drawing's time goes (three.js by function, inclusive, and the busiest
+//            functions by self time); build with `vite build --minify false` for the names
+//
+// 2026-11-30 (docs/KART-NETCODE.md §27, ROADMAP Q4): `--scene jank` also presses a driving key every
+// so often from GO and says how long each took to reach a step and the picture (the autopilot still
+// drives: only the reading is timed); with `--room`, how the other karts came in (spacing, jitter)
+// and were drawn (between two frames, carried on, standing; how far behind; jumps off their path);
+// `--net 100,30` puts a phone's network between the page and the room (round trip 100 ms, each
+// message up to 30 ms later still, in order, like TCP: the page's WebSocket is wrapped); `--profile`
+// also sums the time by what started each task (the frame, a socket message, React, a timer)
+// 2026-12-01 (docs/KART-PERF.md §20, ROADMAP Q2): `--scene entry` the way into a mode with no race
+// against others: `--entry menu` (the default) opens /kart?track=… (the time trial's free run behind
+// /kart's menu), `--entry school` the driving school's first lesson (on its own track), `--entry
+// challenge` the first challenge. Says the longest frame from the navigation (or the click) to 3 s
+// after the first frame on screen, the frames over 50 ms, how long until that first frame, and the
+// shader programs, geometries and textures the GPU took on from just before that first frame to 3 s
+// after it (what the player waited for on screen; 0 is the aim)
+// 2026-12-01 (docs/KART-PERF.md §22): `--scene entry --moments` also profiles the way in (its longest
+// busy stretches by function); `--scene small --small garage|podium|lobby` a small 3D scene's opening
+// (the longest frame, the frames over 50 ms), `--screens upright` a phone held upright (390x844@3)
 // Those other counts take frames from the page's own requestAnimationFrame, draw calls from the
 // wrapped WebGL, and JS time from the DevTools protocol (`Performance.getMetrics`, ScriptDuration)
 import { writeFileSync } from 'node:fs'
@@ -52,12 +85,34 @@ const TRACKS = [
 const SCREENS = {
   desktop: { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, label: '1280x720@1' },
   phone: { viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, label: '844x390@3' },
+  upright: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, label: '390x844@3' },
   small: { viewport: { width: 667, height: 375 }, deviceScaleFactor: 2, label: '667x375@2' },
 }
 const trackOption = option('track', 'riverside')
 const tracks = trackOption === 'all' ? TRACKS : trackOption.split(',')
 const screens = option('screens', args.includes('--mobile') ? 'phone' : 'desktop').split(',')
 const jsonOut = option('json', '')
+const lapsOption = Number(option('laps', '3'))
+const segmentSeconds = Number(option('segment', '10'))
+const cpuRate = Number(option('cpu', '1'))
+// 2026-12-01 (docs/KART-PERF.md §24): the frame-rate setting for the race (settings.ts `frameRate`):
+// auto (the default), 60 (never paced) or 30 (always a steady 30)
+const frameRate = option('rate', 'auto')
+const inRoom = args.includes('--room')
+const verbose = args.includes('--verbose')
+const profileSeconds = Number(option('profile', '0'))
+// A network between the page and the room: round trip and jitter, ms
+const [netRtt, netJitter] = option('net', '0,0').split(',').map(Number)
+// With `--profile`: who calls these functions (comma separated), by their self time
+const callersOf = option('callers', '').split(',').filter(Boolean)
+// 2026-11-30 (docs/KART-PERF.md §19): `--heap 15` a sampling heap profile (CDP HeapProfiler) of that
+// many race seconds from 20 s after GO: what the race allocates a second, by function; `--moments`
+// a CPU profile from the start button to 2 s after GO, cut to the load's longest frame and GO's frame
+const heapSeconds = Number(option('heap', '0'))
+const moments = args.includes('--moments')
+// A stutter is a frame the screen waited for: counted with the frame rate locked to the screen
+const uncapped = (sceneName !== 'jank' && sceneName !== 'entry' && sceneName !== 'small') || args.includes('--uncapped')
+const entryOption = option('entry', 'menu')
 const rows = []
 
 /**
@@ -191,10 +246,16 @@ function countWebGL() {
       }
     })
   }
-  const tick = () => {
+  // 2026-11-30 (jank): the page's own long gaps, also before the race's loop is there (the load)
+  const gaps = []
+  let lastTick = null
+  const tick = (now) => {
     frames++
+    if (lastTick !== null && now - lastTick > 33 && gaps.length < 2000) gaps.push([lastTick, now - lastTick])
+    lastTick = now
     requestAnimationFrame(tick)
   }
+  window.__pageGaps = gaps
   requestAnimationFrame(tick)
   window.__webgl = () => ({ bytes: total(), objects: held.size, calls, frames })
 }
@@ -207,11 +268,49 @@ const browser = await chromium.launch({
     '--enable-gpu',
     '--ignore-gpu-blocklist',
     // As fast as it can draw, not as fast as the screen shows
-    '--disable-frame-rate-limit',
-    '--disable-gpu-vsync',
+    ...(uncapped ? ['--disable-frame-rate-limit', '--disable-gpu-vsync'] : []),
     '--enable-precise-memory-info',
   ],
 })
+
+/**
+ * Runs in the page: every WebSocket's messages each way half the round trip late, plus up to `jitter`
+ * more, never overtaking one another (a TCP stream holds the later ones back behind a slow one)
+ */
+function slowSocket([rtt, jitter]) {
+  const Native = window.WebSocket
+  const later = () => {
+    let last = 0
+    return (run) => {
+      const at = Math.max(last, performance.now() + rtt / 2 + Math.random() * jitter)
+      last = at
+      setTimeout(run, at - performance.now())
+    }
+  }
+  class Slow extends Native {
+    constructor(...args) {
+      super(...args)
+      const out = later()
+      const into = later()
+      const send = this.send.bind(this)
+      this.send = (data) => {
+        if (this.readyState !== 1) return send(data)
+        out(() => {
+          if (this.readyState === 1) send(data)
+        })
+      }
+      let handler = null
+      super.onmessage = (event) => into(() => handler?.call(this, event))
+      Object.defineProperty(this, 'onmessage', {
+        get: () => handler,
+        set: (value) => {
+          handler = value
+        },
+      })
+    }
+  }
+  window.WebSocket = Slow
+}
 
 async function newPage(screenName, quality) {
   const screen = SCREENS[screenName]
@@ -223,13 +322,22 @@ async function newPage(screenName, quality) {
     locale: 'en-US',
   })
   await context.addInitScript(countWebGL)
-  await context.addInitScript((level) => {
+  if (netRtt > 0 || netJitter > 0) await context.addInitScript(slowSocket, [netRtt, netJitter])
+  await context.addInitScript(([level, jank, rate]) => {
     localStorage.setItem('tku-arcade.kart.quality', level)
     localStorage.setItem('tku-arcade.language', 'en')
-  }, quality)
+    if (rate !== 'auto') localStorage.setItem('tku-arcade.kart.settings', JSON.stringify({ frameRate: rate }))
+    if (jank) window.__kartJank = true
+  }, [quality, sceneName === 'jank' || sceneName === 'entry' || sceneName === 'small', frameRate])
   const page = await context.newPage()
+  // A page that fails mid-run says so (a race that stops early is otherwise a short, odd row)
+  page.on('pageerror', (error) => console.log(`  page error: ${error.message}`))
+  page.on('console', (message) => {
+    if (message.type() === 'error') console.log(`  console error: ${message.text().slice(0, 300)}`)
+  })
   const cdp = await context.newCDPSession(page)
   await cdp.send('Performance.enable')
+  if (cpuRate > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpuRate })
   return { context, page, cdp, screen }
 }
 
@@ -260,10 +368,12 @@ async function countFor(page, cdp, ms) {
 }
 
 /** /kart's menu to a race against the computer, counting down or running */
-async function startBotRace(page, { track, laps }) {
+async function startBotRace(page, { track, laps, wait = true, beforeStart = async () => {}, beforeLoad = async () => {}, afterLoad = async () => {} }) {
+  await beforeLoad()
   await page.goto(`${base}/kart?autopilot`)
   // The top row is there once the page has loaded: only then is it known whether it is a menu
   await page.getByTestId('kart-hud').waitFor({ timeout: 60_000 })
+  await afterLoad()
   if (await page.getByTestId('kart-menu').isVisible()) await page.getByTestId('kart-menu').click()
   await page.getByTestId('kart-bots-open').click()
   const setup = page.getByTestId('kart-bots-setup')
@@ -272,9 +382,797 @@ async function startBotRace(page, { track, laps }) {
   await setup.getByTestId('kart-bots-difficulty').selectOption('hard')
   await setup.getByTestId('kart-bots-mode').selectOption('items')
   await setup.getByTestId('kart-bots-laps').selectOption(String(laps))
+  await beforeStart()
+  // 2026-12-01 (§23): the free run behind the menu has a loop (and a jank log) of its own; the race's
+  // is the one that comes after this
+  await page.evaluate(() => {
+    window.__kartSpikeBefore = window.__kartSpike ?? null
+  })
   await setup.getByTestId('kart-bots-start').click()
   await page.getByTestId('kart-race').waitFor({ timeout: 60_000 })
-  await page.waitForFunction(() => (window.__kartSpike?.tick ?? 0) > 60, undefined, { timeout: 60_000 })
+  if (wait) await page.waitForFunction(() => (window.__kartSpike?.tick ?? 0) > 60, undefined, { timeout: 60_000 })
+}
+
+/** A room's race (`--room`): the host and seven room bots, started by the host */
+async function startRoomRace(page, { track, laps }) {
+  const response = await page.request.post(`${base}/api/rooms`, {
+    data: { gameId: 'kart', options: { track, laps, mode: 'items' } },
+  })
+  const { id } = await response.json()
+  await page.goto(`${base}/r/${id}?autopilot`)
+  await page.getByRole('textbox', { name: 'Nickname' }).fill('Ann')
+  await page.getByRole('textbox', { name: 'Nickname' }).press('Enter')
+  await page.getByTestId('kart-lobby').waitFor({ timeout: 60_000 })
+  for (let count = 2; count <= Number(bots) + 1; count++) {
+    await page.getByTestId('kart-lobby-add-bot').click()
+    await page.getByTestId('kart-lobby-count').filter({ hasText: `${count}/8` }).waitFor()
+  }
+  await page.getByRole('button', { name: 'Start game' }).click()
+  await page.getByTestId('kart-race').waitFor({ timeout: 60_000 })
+}
+
+const quantile = (sorted, q) =>
+  sorted.length === 0 ? 0 : sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]
+
+/** p50/p95/p99/longest of these gaps (ms), and how many are over 33 and 50 */
+function spread(gaps) {
+  const sorted = [...gaps].sort((a, b) => a - b)
+  const round = (n) => Number(n.toFixed(1))
+  return {
+    frames: gaps.length,
+    p50: round(quantile(sorted, 0.5)),
+    p95: round(quantile(sorted, 0.95)),
+    p99: round(quantile(sorted, 0.99)),
+    max: round(sorted.at(-1) ?? 0),
+    over33: gaps.filter((gap) => gap > 33).length,
+    over50: gaps.filter((gap) => gap > 50).length,
+    // 2026-12-01 (§24): how even the gaps are: the standard deviation, and the share (%) one, two,
+    // three and more vsyncs of a 60 Hz screen long
+    sd: round(Math.sqrt(gaps.reduce((sum, gap) => sum + gap * gap, 0) / Math.max(1, gaps.length) - (gaps.reduce((sum, gap) => sum + gap, 0) / Math.max(1, gaps.length)) ** 2)),
+    vsyncs: [[0, 25], [25, 41.7], [41.7, 58.3], [58.3, Infinity]].map(([from, to]) =>
+      round((100 * gaps.filter((gap) => gap > from && gap <= to).length) / Math.max(1, gaps.length)),
+    ),
+  }
+}
+
+/**
+ * A long frame's likely cause, the first that holds: a shader program built, a script loaded, a
+ * texture or geometry put on the GPU, something built the first time, a collection, the frame's own
+ * JS, a long task outside it (React, the browser), or none seen (the GPU, the compositor)
+ */
+function causeOf(frame, tasks) {
+  const first = frame.marks.filter((mark) => !mark.startsWith('chunk:'))
+  const named = first.join(', ') || 'no mark'
+  if (frame.programs > 0) return `shader (${named})`
+  if (frame.marks.some((mark) => mark.startsWith('chunk:'))) return `chunk (${frame.marks.join(', ')})`
+  if (frame.textures > 0 || frame.geometries > 0) return `upload (${named})`
+  if (first.length > 0) return `first (${named})`
+  if (frame.heapDrop > 1) return 'gc'
+  if (frame.work > frame.gap * 0.5) return frame.draw > frame.work * 0.5 ? 'js: drawing' : 'js: physics, bots, hud'
+  const end = frame.from + frame.gap
+  const outside = tasks.some((task) => task.start < end && task.start + task.duration > frame.from + frame.work)
+  return outside ? 'long task outside the frame (react, browser)' : 'none seen (gpu, compositor)'
+}
+
+/**
+ * three.js's drawing, by function (inclusive: a function's time with all it called, counted once
+ * where it calls itself): what each part of WebGLRenderer.render costs. Names as an unminified build
+ * keeps them
+ */
+const PROFILED = [
+  'render', 'updateMatrixWorld', 'projectObject', 'renderScene', 'renderObjects', 'renderObject',
+  'renderBufferDirect', 'setProgram', 'getProgram', 'upload', 'setValue', 'refreshMaterialUniforms',
+  'setup', 'bindVertexArrayObject', 'drawElements', 'drawArrays', 'onBeforeRender',
+  'renderTransmissionPass', 'intersectsObject', 'intersectsSphere', 'computeBoundingSphere',
+  'setMaterial', 'setFromProjectionMatrix', 'getProgramCacheKey', 'getParameters', 'materialNeedsLights',
+  'needsUpdate', 'updateMatrix', 'compose', 'multiplyMatrices', 'draw', 'frame', 'present', 'advance',
+]
+
+/** A CPU profile of `profileSeconds` race seconds from 20 s after GO, summed by function */
+async function profileRace(page, cdp) {
+  await page.waitForTimeout(20_000)
+  await cdp.send('Profiler.enable')
+  await cdp.send('Profiler.setSamplingInterval', { interval: 200 })
+  await cdp.send('Profiler.start')
+  await page.waitForTimeout(profileSeconds * 1000)
+  const { profile } = await cdp.send('Profiler.stop')
+  const seconds = (profile.endTime - profile.startTime) / 1e6
+  const nodes = new Map(profile.nodes.map((node) => [node.id, node]))
+  const parent = new Map()
+  for (const node of profile.nodes) for (const child of node.children ?? []) parent.set(child, node.id)
+  const self = new Map()
+  const deltas = profile.timeDeltas
+  for (let i = 0; i < profile.samples.length; i++) {
+    const ms = (deltas[i + 1] ?? 0) / 1000
+    self.set(profile.samples[i], (self.get(profile.samples[i]) ?? 0) + ms)
+  }
+  const label = (frame) => {
+    const file = frame.url.split('/').pop()?.replace(/-[\w-]{8}\.js$/, '.js') ?? ''
+    return `${frame.functionName || '(anonymous)'} ${file}`.trim()
+  }
+  const inclusive = new Map()
+  const bySelf = new Map()
+  for (const [id, ms] of self) {
+    const node = nodes.get(id)
+    bySelf.set(label(node.callFrame), (bySelf.get(label(node.callFrame)) ?? 0) + ms)
+    const seen = new Set()
+    for (let at = id; at !== undefined; at = parent.get(at)) {
+      const name = nodes.get(at).callFrame.functionName
+      if (seen.has(name)) continue
+      seen.add(name)
+      inclusive.set(name, (inclusive.get(name) ?? 0) + ms)
+    }
+  }
+  const perSecond = (ms) => Math.round(ms / seconds)
+  // 2026-11-30 (§27): by what started the task: the first frame under the profile's root
+  const entries = new Map()
+  for (const [id, ms] of self) {
+    let at = id
+    let entry = nodes.get(at)
+    while (parent.has(at) && nodes.get(parent.get(at)).callFrame.functionName !== '(root)') {
+      at = parent.get(at)
+      entry = nodes.get(at)
+    }
+    const name = label(entry.callFrame)
+    entries.set(name, (entries.get(name) ?? 0) + ms)
+  }
+  const callers = new Map()
+  for (const [id, ms] of self) {
+    const node = nodes.get(id)
+    if (!callersOf.includes(node.callFrame.functionName)) continue
+    const up = nodes.get(parent.get(id))
+    const up2 = up && nodes.get(parent.get(up.id))
+    const key = `${node.callFrame.functionName} <- ${up ? label(up.callFrame) : '?'} <- ${up2 ? label(up2.callFrame) : '?'}`
+    callers.set(key, (callers.get(key) ?? 0) + ms)
+  }
+  return {
+    callers: [...callers].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([name, ms]) => [name, perSecond(ms)]),
+    seconds,
+    entries: [...entries].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([name, ms]) => [name, perSecond(ms)]),
+    inclusive: [
+      ...PROFILED.filter((name) => inclusive.has(name)).map((name) => [name, perSecond(inclusive.get(name))]),
+      ['(program)', perSecond(inclusive.get('(program)') ?? 0)],
+      ['(garbage collector)', perSecond(inclusive.get('(garbage collector)') ?? 0)],
+      ['(idle)', perSecond(inclusive.get('(idle)') ?? 0)],
+    ],
+    self: [...bySelf].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([name, ms]) => [name, perSecond(ms)]),
+  }
+}
+
+/** A sampling heap profile of `heapSeconds` race seconds from 20 s after GO: kB a second by function */
+async function heapRace(page, cdp) {
+  await page.waitForTimeout(20_000)
+  await cdp.send('HeapProfiler.enable')
+  // Every 4 kB allocated on average: fine enough for the race's small objects
+  // Counting what was collected too (Chromium 108+): the race's garbage is what is wanted here
+  await cdp.send('HeapProfiler.startSampling', {
+    samplingInterval: 4096,
+    includeObjectsCollectedByMajorGC: true,
+    includeObjectsCollectedByMinorGC: true,
+  })
+  const started = Date.now()
+  await page.waitForTimeout(heapSeconds * 1000)
+  const { profile } = await cdp.send('HeapProfiler.stopSampling')
+  const seconds = (Date.now() - started) / 1000
+  const self = new Map()
+  const stacks = new Map()
+  const label = (frame) => {
+    const file = frame.url.split('/').pop()?.replace(/-[\w-]{8}\.js$/, '.js') ?? ''
+    return `${frame.functionName || '(anonymous)'} ${file}:${frame.lineNumber + 1}`.trim()
+  }
+  let total = 0
+  const walk = (node, path) => {
+    const here = [...path, label(node.callFrame)]
+    if (node.selfSize > 0) {
+      total += node.selfSize
+      const name = here.at(-1)
+      self.set(name, (self.get(name) ?? 0) + node.selfSize)
+      const key = here.slice(-4).join(' <- ')
+      stacks.set(key, (stacks.get(key) ?? 0) + node.selfSize)
+    }
+    for (const child of node.children ?? []) walk(child, here)
+  }
+  walk(profile.head, [])
+  const kB = (bytes) => Math.round(bytes / 1024 / seconds)
+  return {
+    seconds,
+    kBPerSecond: kB(total),
+    self: [...self].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([name, bytes]) => [name, kB(bytes)]),
+    stacks: [...stacks].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([name, bytes]) => [name, kB(bytes)]),
+  }
+}
+
+/**
+ * A CPU profile cut to a window of the page's time (performance.now() ms): self ms by function and
+ * inclusive ms by function, busiest first. `pageAtStart` is the page's clock when the profile started
+ */
+function profileWindow(profile, pageAtStart, from, to) {
+  const nodes = new Map(profile.nodes.map((node) => [node.id, node]))
+  const parent = new Map()
+  for (const node of profile.nodes) for (const child of node.children ?? []) parent.set(child, node.id)
+  const label = (frame) => {
+    const file = frame.url.split('/').pop()?.replace(/-[\w-]{8}\.js$/, '.js') ?? ''
+    return `${frame.functionName || '(anonymous)'} ${file}${frame.url ? `:${frame.lineNumber + 1}` : ''}`.trim()
+  }
+  const self = new Map()
+  const inclusive = new Map()
+  let at = profile.startTime
+  for (let i = 0; i < profile.samples.length; i++) {
+    at += profile.timeDeltas[i]
+    const page = pageAtStart + (at - profile.startTime) / 1000
+    if (page < from || page > to) continue
+    const ms = (profile.timeDeltas[i + 1] ?? 0) / 1000
+    const id = profile.samples[i]
+    const name = label(nodes.get(id).callFrame)
+    self.set(name, (self.get(name) ?? 0) + ms)
+    const seen = new Set()
+    for (let up = id; up !== undefined; up = parent.get(up)) {
+      const one = label(nodes.get(up).callFrame)
+      if (seen.has(one)) continue
+      seen.add(one)
+      inclusive.set(one, (inclusive.get(one) ?? 0) + ms)
+    }
+  }
+  const top = (map, n) => [...map].sort((a, b) => b[1] - a[1]).slice(0, n).map(([name, ms]) => [name, Math.round(ms)])
+  return { self: top(self, 25), inclusive: top(inclusive, 45) }
+}
+
+/**
+ * §19: a profile's longest busy stretches (no idle sample in them), each with its busiest functions
+ * by self and inclusive ms: the load's long frames, without knowing the page's clock
+ */
+function busyStretches(profile, count) {
+  const nodes = new Map(profile.nodes.map((node) => [node.id, node]))
+  const stretches = []
+  let start = null
+  let at = profile.startTime
+  for (let i = 0; i <= profile.samples.length; i++) {
+    if (i < profile.samples.length) at += profile.timeDeltas[i]
+    const idle = i === profile.samples.length || nodes.get(profile.samples[i]).callFrame.functionName === '(idle)'
+    if (!idle && start === null) start = { i, at }
+    if (idle && start !== null) {
+      stretches.push({ from: start.i, to: i, ms: (at - start.at) / 1000, startAt: start.at })
+      start = null
+    }
+  }
+  stretches.sort((a, b) => b.ms - a.ms)
+  return stretches.slice(0, count).map((one) => {
+    let t = profile.startTime
+    for (let i = 0; i < one.from; i++) t += profile.timeDeltas[i]
+    const page = 0
+    const from = page + (t - profile.startTime) / 1000
+    const cut = profileWindow(profile, 0, from - 0.001, from + one.ms)
+    return { ms: Math.round(one.ms), at: Math.round(from), ...cut }
+  })
+}
+
+/** Until the race (jank.ts's log) is at this phase; `--verbose` says where it is meanwhile */
+async function waitPhase(page, phase, timeout, every) {
+  const until = Date.now() + timeout
+  let said = 0
+  for (;;) {
+    const now = await page.evaluate(() => {
+      const spike = window.__kartSpike
+      return { phase: spike?.jank?.phase, race: spike?.jank?.race, tick: spike?.tick, running: spike?.running }
+    })
+    if (now.phase === phase) return
+    // The race screen gone (the room's podium may come before this kart's own finish line): over
+    if (phase === 'finished' && now.running === false) return
+    if (Date.now() > until) throw new Error(`Never ${phase}: ${JSON.stringify(now)}`)
+    if (verbose && Date.now() - said > 10_000) {
+      said = Date.now()
+      console.log(`  ... ${JSON.stringify(now)}`)
+    }
+    await page.waitForTimeout(every)
+  }
+}
+
+/** §20: into a mode with no race against others, to 3 s after its first frame on screen */
+async function measureEntry(screenName, track, quality) {
+  const { context, page, cdp, screen } = await newPage(screenName, quality)
+  let from = 0
+  // 2026-12-01 (§22): `--moments` a CPU profile of the way in, cut to its longest busy stretches
+  if (moments) {
+    await cdp.send('Profiler.enable')
+    await cdp.send('Profiler.setSamplingInterval', { interval: 200 })
+  }
+  if (entryOption === 'school' || entryOption === 'challenge') {
+    await page.goto(`${base}/kart?${entryOption}`)
+    const go = entryOption === 'school'
+      ? page.getByTestId('kart-school-start-drive')
+      : page.locator('[data-testid^="kart-challenge-start-"]').first()
+    await go.waitFor({ timeout: 60_000 })
+    await page.waitForTimeout(1000)
+    if (moments) await cdp.send('Profiler.start')
+    from = await page.evaluate(() => performance.now())
+    await go.click()
+  } else {
+    if (moments) await cdp.send('Profiler.start')
+    await page.goto(`${base}/kart?track=${track}`)
+  }
+  await page.waitForFunction(() => window.__kartSpike?.jank?.shown != null, undefined, { timeout: 120_000 })
+  await page.waitForTimeout(3000)
+  const profile = moments ? (await cdp.send('Profiler.stop')).profile : null
+  const got = await page.evaluate(() => {
+    const log = window.__kartSpike.jank
+    return {
+      started: log.started,
+      shown: log.shown,
+      atShown: log.atShown,
+      now: log.now,
+      warmMs: window.__kartSpike.warmMs ?? null,
+      pageGaps: window.__pageGaps,
+    }
+  })
+  const shownAt = got.started + got.shown
+  const gaps = got.pageGaps.filter(([at]) => at >= from && at < shownAt + 3000)
+  const before = gaps.filter(([at]) => at < shownAt).map(([, gap]) => gap)
+  const after = gaps.filter(([at]) => at >= shownAt).map(([, gap]) => gap)
+  const added = got.atShown && got.now
+    ? {
+        programs: got.now.programs - got.atShown.programs,
+        geometries: got.now.geometries - got.atShown.geometries,
+        textures: got.now.textures - got.atShown.textures,
+      }
+    : null
+  const row = {
+    scene: 'entry', entry: entryOption, screen: screen.label, track, quality, cpu: cpuRate,
+    longest: Math.round(Math.max(0, ...before, ...after)),
+    longestBefore: Math.round(Math.max(0, ...before)),
+    longestAfter: Math.round(Math.max(0, ...after)),
+    over50: [...before, ...after].filter((gap) => gap > 50).length,
+    toShownMs: Math.round(shownAt - from),
+    warmMs: got.warmMs === null ? null : Math.round(got.warmMs),
+    added,
+    gaps: gaps.filter(([, gap]) => gap > 100).map(([at, gap]) => [Math.round(at - shownAt), Math.round(gap)]),
+  }
+  rows.push(row)
+  const where = entryOption === 'menu' ? track : entryOption
+  console.log(`${screen.label} ${where} ${quality}${cpuRate > 1 ? ` cpu${cpuRate}x` : ''} entry: longest ${row.longest} ms (before the first frame ${row.longestBefore}, after ${row.longestAfter}), ${row.over50} over 50; first frame at ${row.toShownMs} ms (warming ${row.warmMs ?? '-'} ms); after it the GPU took on ${added ? `${added.programs} programs, ${added.geometries} geometries, ${added.textures} textures` : '-'}`)
+  console.log(`  gaps > 100 ms (ms from the first frame, length): ${JSON.stringify(row.gaps)}`)
+  if (profile) printStretches(busyStretches(profile, 4))
+  await context.close()
+}
+
+/** §19–21: each busy stretch's busiest functions, by self and inclusive ms */
+function printStretches(stretches) {
+  for (const one of stretches) {
+    console.log(`  busy from ${one.at} ms of the profile (${one.ms} ms), self ms:`)
+    for (const [fn, ms] of one.self.slice(0, 15)) console.log(`    ${String(ms).padStart(6)}  ${fn}`)
+    console.log('  inclusive ms:')
+    for (const [fn, ms] of one.inclusive.slice(0, 35)) console.log(`    ${String(ms).padStart(6)}  ${fn}`)
+  }
+}
+
+/**
+ * 2026-12-01 (docs/KART-PERF.md §22): a small 3D scene's opening, the longest frame from just before
+ * it is asked for to `--seconds` after (the page's own requestAnimationFrame gaps): `--small garage`
+ * the garage's preview behind /kart's menu (opened with the button), `podium` the podium after a
+ * one-lap race against the computer, `lobby` a race room's waiting room (needs the Worker: `npm run
+ * preview`), from the room's page to its cards, then seven computer karts added one by one
+ */
+async function measureSmall(screenName, quality) {
+  const which = option('small', 'garage')
+  const { context, page, cdp, screen } = await newPage(screenName, quality)
+  if (moments) {
+    await cdp.send('Profiler.enable')
+    await cdp.send('Profiler.setSamplingInterval', { interval: 200 })
+  }
+  const now = () => page.evaluate(() => performance.now())
+  const window_ = Math.max(2, Math.min(seconds, 8)) * 1000
+  const gapsFrom = async (from, to) => {
+    const gaps = await page.evaluate(() => window.__pageGaps)
+    return gaps.filter(([at]) => at >= from && at < to).map(([at, gap]) => [Math.round(at - from), Math.round(gap)])
+  }
+  const parts = []
+  const measure = async (label, open, ready) => {
+    if (moments) await cdp.send('Profiler.start')
+    const from = await now()
+    await open()
+    await ready()
+    await page.waitForTimeout(window_)
+    const to = await now()
+    const gaps = await gapsFrom(from, to)
+    const profile = moments ? (await cdp.send('Profiler.stop')).profile : null
+    const longest = Math.max(0, ...gaps.map(([, gap]) => gap))
+    const over50 = gaps.filter(([, gap]) => gap > 50).length
+    parts.push({ part: label, longest, over50, gaps: gaps.filter(([, gap]) => gap > 50) })
+    console.log(`${screen.label} ${quality}${cpuRate > 1 ? ` cpu${cpuRate}x` : ''} ${label}: longest ${longest} ms, ${over50} over 50  ${JSON.stringify(gaps.filter(([, gap]) => gap > 50))}`)
+    if (profile) printStretches(busyStretches(profile, 3))
+  }
+  if (which === 'garage') {
+    await page.goto(`${base}/kart?track=riverside`)
+    await page.waitForFunction(() => window.__kartSpike?.jank?.shown != null, undefined, { timeout: 120_000 })
+    await page.waitForTimeout(3000)
+    // A small screen folds the top row into a menu
+    const menu = page.getByTestId('kart-menu')
+    if (await menu.isVisible()) {
+      await menu.click()
+      await page.waitForTimeout(500)
+    }
+    await measure(
+      'garage',
+      () => page.getByTestId('kart-garage-open').click(),
+      () => page.getByTestId('kart-preview').waitFor({ timeout: 60_000 }),
+    )
+  } else if (which === 'podium') {
+    await startBotRace(page, { track: tracks[0], laps: 1 })
+    await waitPhase(page, 'racing', 300_000, 200)
+    await waitPhase(page, 'finished', 600_000, 200)
+    await measure(
+      'podium',
+      async () => {},
+      () => page.getByTestId('kart-podium').waitFor({ timeout: 240_000 }),
+    )
+  } else {
+    const response = await page.request.post(`${base}/api/rooms`, {
+      data: { gameId: 'kart', options: { track: 'riverside', laps: 1, mode: 'items' } },
+    })
+    const { id } = await response.json()
+    await page.goto(`${base}/r/${id}`)
+    await page.getByRole('textbox', { name: 'Nickname' }).fill('Ann')
+    await measure(
+      'lobby open',
+      () => page.getByRole('textbox', { name: 'Nickname' }).press('Enter'),
+      () => page.getByTestId('kart-lobby').waitFor({ timeout: 60_000 }),
+    )
+    await measure(
+      'lobby 7 bots',
+      async () => {
+        for (let count = 2; count <= 8; count++) {
+          await page.getByTestId('kart-lobby-add-bot').click()
+          await page.getByTestId('kart-lobby-count').filter({ hasText: `${count}/8` }).waitFor()
+        }
+      },
+      async () => {},
+    )
+  }
+  rows.push({ scene: 'small', small: which, screen: screen.label, quality, cpu: cpuRate, parts })
+  await context.close()
+}
+
+async function measureJank(screenName, track, quality) {
+  const { context, page, cdp, screen } = await newPage(screenName, quality)
+  const started = Date.now()
+  let pageAtStart = 0
+  if (moments) {
+    await cdp.send('Profiler.enable')
+    await cdp.send('Profiler.setSamplingInterval', { interval: 200 })
+  }
+  // §19: the profile starts just before the start button's click (and the page's clock with it)
+  const beforeStart = async () => {
+    if (!moments) return
+    await cdp.send('Profiler.start')
+    pageAtStart = await page.evaluate(() => performance.now())
+  }
+  // The page's own load (/kart, its menu and the free run behind it): a profile of its own, cut to
+  // its busiest stretches (the page's clock starts over with the navigation)
+  let loadProfile = null
+  const beforeLoad = async () => {
+    if (moments) await cdp.send('Profiler.start')
+  }
+  const afterLoad = async () => {
+    if (!moments) return
+    await page.waitForTimeout(3000)
+    loadProfile = (await cdp.send('Profiler.stop')).profile
+  }
+  if (inRoom) await startRoomRace(page, { track, laps: lapsOption })
+  else await startBotRace(page, { track, laps: lapsOption, wait: false, beforeStart, beforeLoad, afterLoad })
+  // (Not the free run's behind the menu, which can reach its own GO first on a quick load)
+  await page.waitForFunction(
+    () => window.__kartSpike?.jank && (window.__kartSpikeBefore === undefined || window.__kartSpike !== window.__kartSpikeBefore),
+    undefined,
+    { timeout: 60_000 },
+  )
+  // From GO to the finish: the page's JS time all told (DevTools), and the frames' own share of it
+  const script = async () => {
+    const { metrics } = await cdp.send('Performance.getMetrics')
+    return metrics.find((one) => one.name === 'ScriptDuration').value * 1000
+  }
+  const atGo = async () => {
+    const log = await page.evaluate(() => {
+      const one = window.__kartSpike.jank
+      let work = 0
+      for (let i = 0; i < Math.min(one.count, one.works.length); i++) work += one.works[i]
+      return { hud: one.hud, renders: one.renders ?? 0, work, count: one.count, gl: window.__webgl() }
+    })
+    return { ...log, script: await script(), wall: Date.now() }
+  }
+  await waitPhase(page, 'racing', 300_000, 100)
+  const go = await atGo()
+  let momentProfile = null
+  if (moments) {
+    await page.waitForTimeout(2000)
+    momentProfile = (await cdp.send('Profiler.stop')).profile
+  }
+  // A driving key now and then (the autopilot drives on; only the key's way to a step is timed)
+  let pressing = true
+  const presser = (async () => {
+    while (pressing) {
+      await page.waitForTimeout(400 + Math.random() * 400)
+      if (!pressing) break
+      await page.keyboard.down('ArrowLeft').catch(() => {})
+      await page.waitForTimeout(80)
+      await page.keyboard.up('ArrowLeft').catch(() => {})
+    }
+  })()
+  const profile = profileSeconds > 0 ? await profileRace(page, cdp) : null
+  const heap = heapSeconds > 0 ? await heapRace(page, cdp) : null
+  await waitPhase(page, 'finished', 900_000, 1000)
+  pressing = false
+  await presser
+  const end = await atGo()
+  // §24: the pacing as the race left it
+  const render = await page.evaluate(() => window.__kartSpike?.render ?? null).catch(() => null)
+  if (render) console.log(`  render at the end: shed ${render.shed}, steady30 ${render.steady30}, rate ${render.frameRate}, vsyncs ${render.vsyncs} of ${render.vsyncMs} ms`)
+  const raceSeconds = (end.wall - go.wall) / 1000
+  const outsideFrames = {
+    hudPerSecond: Math.round((end.hud - go.hud) / raceSeconds),
+    // 2026-11-30 (docs/KART-PERF.md §16): the race screen's own React renders
+    rendersPerSecond: Math.round(((end.renders - go.renders) / raceSeconds) * 10) / 10,
+    scriptMsPerSecond: Math.round((end.script - go.script) / raceSeconds),
+    frameJsMsPerSecond: Math.round((end.work - go.work) / raceSeconds),
+    // 2026-11-30 (§17): every pass's draw calls (shadow, scene, post), a frame
+    callsPerFrame: Math.round((end.gl.calls - go.gl.calls) / Math.max(1, end.gl.frames - go.gl.frames)),
+  }
+  const got = await page.evaluate(() => {
+    const log = window.__kartSpike.jank
+    const n = Math.min(log.count, log.gaps.length)
+    const at = log.count - n
+    const pick = (array) => Array.from({ length: n }, (_, i) => array[(at + i) % array.length])
+    return {
+      gaps: pick(log.gaps),
+      phases: pick(log.phases),
+      long: log.long,
+      tasks: log.tasks,
+      samples: log.samples,
+      started: log.started,
+      pageGaps: window.__pageGaps,
+      keys: log.keys,
+      net: log.net,
+      // 2026-11-30 (docs/KART-PERF.md §18): the warming, GO, the first times, the GPU's counts
+      warmed: log.warmed ?? null,
+      warmMs: window.__kartSpike.warmMs ?? null,
+      warmSteps: window.__kartSpike.warmSteps ?? null,
+      go: log.go ?? null,
+      atGo: log.atGo ?? null,
+      now: log.now ?? null,
+      firsts: log.firsts ?? [],
+      gcs: log.gcs ?? null,
+      gcsLong: log.gcsLong ?? null,
+      // §23 (shed.ts): each change of the shed level, with the frame that changed it and the next two
+      sheds: (log.sheds ?? []).map((one) => ({
+        level: one.level,
+        race: one.race,
+        gaps: [one.at + 1, one.at + 2, one.at + 3]
+          .filter((index) => index < log.count && index >= log.count - log.gaps.length)
+          .map((index) => log.gaps[index % log.gaps.length]),
+      })),
+    }
+  })
+  const PHASES = ['free', 'intro', 'countdown', 'racing', 'finished']
+  const opening = []
+  const racing = []
+  got.gaps.forEach((gap, i) => {
+    const phase = PHASES[got.phases[i]]
+    if (phase === 'intro' || phase === 'countdown') opening.push(gap)
+    else if (phase === 'racing') racing.push(gap)
+  })
+  // The race's gaps cut every `segmentSeconds` of the wall's time since GO
+  const segments = []
+  let clock = 0
+  let segment = []
+  for (const gap of racing) {
+    clock += gap
+    segment.push(gap)
+    if (clock >= segmentSeconds * 1000) {
+      segments.push(segment)
+      segment = []
+      clock = 0
+    }
+  }
+  if (segment.length > 0) segments.push(segment)
+  // §24: the race's gaps from the last change of the shed level on (where it settled)
+  const settledFrom = (got.sheds.at(-1)?.race ?? 0) * 1000
+  const settled = []
+  let since = 0
+  for (const gap of racing) {
+    since += gap
+    if (since >= settledFrom) settled.push(gap)
+  }
+  // The page's gaps before the race's loop started: the load and the building of the race (and,
+  // 2026-11-30, §18, the making of the scene ready, until the loop's first frame)
+  const loadEnd = got.started + (got.warmed ?? 0)
+  const load = got.pageGaps.filter(([at]) => at < loadEnd).map(([, gap]) => gap)
+  // §18: the long frames within 2 s either side of GO, the frames that saw a first time, and what
+  // the GPU took on after GO
+  const nearGo = got.go === null ? [] : got.long.filter((frame) => Math.abs(frame.from - got.go) <= 2000)
+  const firstBy = (pattern) => {
+    const hits = got.firsts.filter((one) => one.marks.some((mark) => pattern.test(mark)))
+    return {
+      count: hits.length,
+      max: Math.round(Math.max(0, ...hits.map((one) => one.gap))),
+      programs: hits.reduce((sum, one) => sum + one.programs, 0),
+    }
+  }
+  const afterGo = got.atGo && got.now
+    ? {
+        programs: got.now.programs - got.atGo.programs,
+        geometries: got.now.geometries - got.atGo.geometries,
+        textures: got.now.textures - got.atGo.textures,
+      }
+    : null
+  const label = `${screen.label} ${track} ${quality}${cpuRate > 1 ? ` cpu${cpuRate}x` : ''}${inRoom ? ' room' : ''}`
+  const causes = new Map()
+  for (const frame of got.long) {
+    const cause = causeOf(frame, got.tasks)
+    const key = cause.replace(/ \(.*\)$/, '')
+    const entry = causes.get(key) ?? { count: 0, excessMs: 0, examples: [] }
+    entry.count++
+    entry.excessMs += frame.gap - 1000 / 60
+    if (entry.examples.length < 4) {
+      entry.examples.push(`${frame.phase}@${frame.race.toFixed(1)}s ${Math.round(frame.gap)}ms ${cause}`)
+    }
+    causes.set(key, entry)
+  }
+  const sortedOf = (list) => [...list].sort((a, b) => a - b)
+  const q = (list) => {
+    const sorted = sortedOf(list)
+    const r = (n) => Number(n.toFixed(1))
+    return { n: list.length, p50: r(quantile(sorted, 0.5)), p95: r(quantile(sorted, 0.95)), p99: r(quantile(sorted, 0.99)), max: r(sorted.at(-1) ?? 0) }
+  }
+  const keys = {
+    toStep: q(got.keys.map((one) => one.toStep)),
+    toDrawn: q(got.keys.map((one) => one.toDrawn)),
+    waited: got.keys.filter((one) => one.frames > 0).length,
+  }
+  const drawnKarts = got.net.between + got.net.ahead + got.net.stale
+  const net = inRoom
+    ? {
+        arrivals: got.net.arrivals,
+        spacing: q(got.net.spacing),
+        late: q(got.net.late),
+        between: got.net.between,
+        aheadShare: Number(((got.net.ahead / Math.max(1, drawnKarts)) * 100).toFixed(2)),
+        staleShare: Number(((got.net.stale / Math.max(1, drawnKarts)) * 100).toFixed(2)),
+        lag: q(got.net.lag),
+        buffer: q(got.net.buffer),
+        jumps: q(got.net.jumps),
+        // Jumps a kart a minute
+        jumpsPerKartMinute: Number(
+          (got.net.jumps.length / ((Number(bots) * raceSeconds) / 60)).toFixed(2),
+        ),
+      }
+    : null
+  const row = {
+    scene: 'jank',
+    keys,
+    net, screen: screen.label, track, quality, cpu: cpuRate, room: inRoom, laps: lapsOption,
+    wallSeconds: Math.round((Date.now() - started) / 1000),
+    load: { longest: Math.round(Math.max(0, ...load)), over50: load.filter((gap) => gap > 50).length },
+    // §18: from the start button to GO (wall clock), the warming, GO's neighbourhood, the first times
+    loadToGo: Math.round((go.wall - started) / 100) / 10,
+    warmMs: got.warmMs === null ? null : Math.round(got.warmMs),
+    warmSteps: got.warmSteps,
+    // The page's gaps over 100 ms up to the loop's first frame, ms from the loop's start (negative: before)
+    loadGaps: got.pageGaps
+      .filter(([at, gap]) => at < loadEnd && gap > 100)
+      .map(([at, gap]) => [Math.round(at - got.started), Math.round(gap)]),
+    nearGo: {
+      max: Math.round(Math.max(0, ...nearGo.map((frame) => frame.gap))),
+      over33: nearGo.length,
+    },
+    firsts: {
+      go: firstBy(/^go$/),
+      boost: firstBy(/^boost:/),
+      shot: firstBy(/^(shot:|shield|mirror)/),
+      burst: firstBy(/^burst:/),
+      wall: firstBy(/^wall-hit/),
+    },
+    afterGo,
+    // §19: the collections in the race (all, and those in a long frame); GO's own frame
+    gcs: got.gcs,
+    gcsLong: got.gcsLong,
+    goFrame: (() => {
+      const one = got.firsts.find((first) => first.marks.includes('go'))
+      return one ? { gap: Math.round(one.gap), work: Math.round(one.work ?? 0), marks: one.marks } : null
+    })(),
+    // §23: where the shed level went, when, and the longest of the frames around each change
+    sheds: got.sheds.map((one) => ({ level: one.level, race: Number(one.race.toFixed(1)), frameMs: Math.round(Math.max(0, ...one.gaps)) })),
+    shedAtEnd: got.sheds.at(-1)?.level ?? 0,
+    opening: spread(opening),
+    racing: spread(racing),
+    settled: spread(settled),
+    frameRate,
+    segments: segments.map(spread),
+    samples: got.samples,
+    outsideFrames,
+    causes: [...causes]
+      .sort((a, b) => b[1].excessMs - a[1].excessMs)
+      .map(([cause, entry]) => ({ cause, ...entry, excessMs: Math.round(entry.excessMs) })),
+    long: got.long,
+  }
+  rows.push(row)
+  const line = (name, one) =>
+    `  ${name.padEnd(10)} n ${String(one.frames).padStart(5)}  p50 ${one.p50}  p95 ${one.p95}  p99 ${one.p99}  max ${one.max}  >33 ${one.over33}  >50 ${one.over50}`
+  const even = (one) => `sd ${one.sd} ms; 1/2/3/4+ vsyncs ${one.vsyncs.join(' / ')} %`
+  console.log(`${label}  (${row.wallSeconds}s)  load: longest ${row.load.longest} ms, ${row.load.over50} over 50`)
+  console.log(`  from GO: ${outsideFrames.hudPerSecond} HUD changes/s, ${outsideFrames.rendersPerSecond} race-screen renders/s, JS ${outsideFrames.scriptMsPerSecond} ms/s all told, ${outsideFrames.frameJsMsPerSecond} ms/s in the frames, ${outsideFrames.callsPerFrame} draw calls a frame`)
+  if (profile) {
+    row.profile = profile
+    console.log(`  profile over ${profile.seconds.toFixed(1)} s (ms a second, inclusive):`)
+    for (const [name, ms] of profile.inclusive) console.log(`    ${String(ms).padStart(6)}  ${name}`)
+    console.log('  busiest by self time (ms a second):')
+    for (const [name, ms] of profile.self) console.log(`    ${String(ms).padStart(6)}  ${name}`)
+    console.log('  by what started the task (ms a second):')
+    for (const [name, ms] of profile.entries) console.log(`    ${String(ms).padStart(6)}  ${name}`)
+    if (profile.callers.length > 0) console.log('  callers (ms a second of the callee self time):')
+    for (const [name, ms] of profile.callers) console.log(`    ${String(ms).padStart(6)}  ${name}`)
+  }
+  const qs = (one, unit = 'ms') => `n ${one.n} p50 ${one.p50} p95 ${one.p95} p99 ${one.p99} max ${one.max} ${unit}`
+  console.log(`  key to step: ${qs(keys.toStep)}; to drawn: ${qs(keys.toDrawn)}; waited a frame or more: ${keys.waited}`)
+  if (net) {
+    console.log(`  others: ${net.arrivals} frames in; spacing ${qs(net.spacing)}; late ${qs(net.late)}`)
+    console.log(`  others drawn: carried on ${net.aheadShare} %, standing ${net.staleShare} %; behind ${qs(net.lag)}; buffer ${qs(net.buffer)}`)
+    console.log(`  others' jumps > 0.25 m: ${net.jumpsPerKartMinute} a kart a minute; ${qs(net.jumps, 'm')}`)
+  }
+  console.log(`  load to GO ${row.loadToGo} s (warming ${row.warmMs ?? '-'} ms); GO ±2 s: longest ${row.nearGo.max} ms, ${row.nearGo.over33} over 33; after GO the GPU took on ${row.afterGo ? `${row.afterGo.programs} programs, ${row.afterGo.geometries} geometries, ${row.afterGo.textures} textures` : '-'}`)
+  console.log(`  collections in the race: ${row.gcs ?? '-'} (${row.gcsLong ?? '-'} in a long frame); GO's frame: ${row.goFrame ? `${row.goFrame.gap} ms (its JS ${row.goFrame.work} ms; ${row.goFrame.marks.join(', ')})` : '-'}`)
+  if (heap) {
+    row.heap = heap
+    console.log(`  allocated ${heap.kBPerSecond} kB a second over ${heap.seconds.toFixed(1)} s; by function (kB/s):`)
+    for (const [name, kB] of heap.self) console.log(`    ${String(kB).padStart(6)}  ${name}`)
+    console.log('  by stack (kB/s):')
+    for (const [name, kB] of heap.stacks) console.log(`    ${String(kB).padStart(6)}  ${name}`)
+  }
+  if (momentProfile) {
+    const started = got.started
+    const go = got.firsts.find((first) => first.marks.includes('go'))
+    const windows = [
+      go && ['GO and the half second after it', started + go.from, started + go.from + 500],
+    ].filter(Boolean)
+    // The longest frames of GO's half second, each on its own
+    if (go) {
+      const near = got.long
+        .filter((frame) => frame.from >= go.from && frame.from < go.from + 500)
+        .sort((a, b) => b.gap - a.gap)
+        .slice(0, 2)
+      for (const frame of near) {
+        windows.push([`a long frame ${Math.round(frame.from - go.from)} ms after GO (${(frame.marks.join(',') || '-')})`, started + frame.from, started + frame.from + frame.gap])
+      }
+    }
+    console.log(`  profile from ${Math.round(pageAtStart - started)} ms (the loop's clock); load gaps over 100 ms: ${JSON.stringify(row.loadGaps)}`)
+    if (go) {
+      const after = got.long.filter((frame) => frame.from >= go.from && frame.from < go.from + 500)
+      console.log(`  GO's half second: the GO frame ${Math.round(go.gap)} ms, long frames after it ${after.map((frame) => `${Math.round(frame.gap)} ms (JS ${Math.round(frame.work)}; ${frame.marks.join(',') || '-'})`).join(', ') || 'none'}`)
+    }
+    const cuts = windows.map(([name, from, to]) => [name, Math.round(to - from), profileWindow(momentProfile, pageAtStart, from, to)])
+    if (loadProfile) {
+      for (const one of busyStretches(loadProfile, 2)) cuts.push([`the page's load, busy from ${one.at} ms`, one.ms, one])
+    }
+    for (const one of busyStretches(momentProfile, 3)) cuts.push([`the race's setup, busy from ${one.at} ms of the profile`, one.ms, one])
+    for (const [name, length, cut] of cuts) {
+      console.log(`  ${name} (${length} ms), self ms:`)
+      for (const [fn, ms] of cut.self) console.log(`    ${String(ms).padStart(6)}  ${fn}`)
+      console.log('  inclusive ms:')
+      for (const [fn, ms] of cut.inclusive) console.log(`    ${String(ms).padStart(6)}  ${fn}`)
+    }
+  }
+  console.log(`  first times (frames, longest ms, programs): ${Object.entries(row.firsts).map(([name, one]) => `${name} ${one.count}/${one.max}/${one.programs}`).join('  ')}`)
+  console.log(`  shed (shed.ts): ends at level ${row.shedAtEnd}; changes ${row.sheds.map((one) => `${one.level}@${one.race}s (${one.frameMs} ms)`).join(' ') || 'none'}`)
+  console.log(line('opening', row.opening))
+  console.log(line('racing', row.racing))
+  console.log(`  racing ${even(row.racing)}; settled (from ${(settledFrom / 1000).toFixed(0)} s, rate ${frameRate}) n ${row.settled.frames} p50 ${row.settled.p50} p95 ${row.settled.p95} max ${row.settled.max} >50 ${row.settled.over50}, ${even(row.settled)}`)
+  row.segments.forEach((one, i) => console.log(line(`${i * segmentSeconds}-${(i + 1) * segmentSeconds}s`, one)))
+  for (const one of got.samples) {
+    console.log(
+      `  holds @${one.race.toFixed(0).padStart(3)}s  heap ${one.heap.toFixed(1)} MB  geo ${one.geometries}  tex ${one.textures}  prog ${one.programs}  objects ${one.objects}  dom ${one.elements}`,
+    )
+  }
+  for (const cause of row.causes) {
+    console.log(`  cause ${String(cause.count).padStart(4)} x  +${cause.excessMs} ms  ${cause.cause}   e.g. ${cause.examples.join(' | ')}`)
+  }
+  await context.close()
 }
 
 function print(row) {
@@ -410,10 +1308,13 @@ async function soak(screenName, quality) {
 for (const screenName of screens) {
   for (const quality of qualities) {
     if (sceneName === 'lobby') await measureLobby(screenName, quality)
+    else if (sceneName === 'small') await measureSmall(screenName, quality)
     else if (sceneName === 'soak') await soak(screenName, quality)
     else {
       for (const track of tracks) {
         if (sceneName === 'podium') await measurePodium(screenName, track, quality)
+        else if (sceneName === 'jank') await measureJank(screenName, track, quality)
+        else if (sceneName === 'entry') await measureEntry(screenName, track, quality)
         else await measureRace(screenName, track, quality)
       }
     }

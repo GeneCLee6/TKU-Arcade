@@ -20,6 +20,7 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  MeshDepthMaterial,
   MeshLambertMaterial,
   MeshStandardMaterial,
   Object3D,
@@ -35,8 +36,9 @@ import { cantOf } from '../../../shared/kart/levels.ts'
 import { roadDirection, trackBounds, type Track } from '../../../shared/kart/track.ts'
 import { kartScene, kartThemes, waterScene, type KartTheme } from '../../styles/kartTokens.ts'
 import { buildCornerDressing, buildCornerSigns } from './cornerArt.ts'
-import { buildFestival } from './festival.ts'
-import { buildHillGround, buildJumpRamps, hillGround } from './hillArt.ts'
+import { festivalSteps } from './festival.ts'
+import { buildJumpRamps, hillGround, hillGroundSteps } from './hillArt.ts'
+import { drain, type Steps } from './steps.ts'
 import { trackGuide } from '../../../shared/kart/tracks/guides.ts'
 import { buildWater, type Water, type WaterLevel } from './seaWater.ts'
 import { loadedScenery, type TrackScenery } from './trackScenery.ts'
@@ -47,7 +49,7 @@ import {
   BARRIER_LENGTH,
   KERB_LENGTH,
   painted,
-  trackTextures,
+  trackTextureSteps,
   type TrackTextures,
 } from './textures.ts'
 import { forwardId } from '../../../shared/kart/tracks/reverseId.ts'
@@ -301,8 +303,22 @@ export function buildTrackArt(
   scenery: TrackScenery | null = loadedScenery(track),
   features: TrackFeatures | null = loadedFeatures(track),
 ): TrackArt {
+  return drain(trackArtSteps(track, level, scenery, features))
+}
+
+/**
+ * `buildTrackArt` a piece at a time (2026-11-30, docs/KART-PERF.md §19): yields between its parts
+ * (the ground, the road, the scenery, each quarter), for the loading screen to keep drawing
+ */
+export function* trackArtSteps(
+  track: Track,
+  level: ArtLevel,
+  scenery: TrackScenery | null = loadedScenery(track),
+  features: TrackFeatures | null = loadedFeatures(track),
+): Steps<TrackArt> {
   const group = new Group()
-  const textures = trackTextures(level.anisotropy)
+  const textures = yield* trackTextureSteps(level.anisotropy)
+  yield
   const theme = themeOf(track)
   if (!scenery) console.error(`kart: ${track.id}'s scenery was not loaded before its scene`)
   if (!features) console.error(`kart: ${track.id}'s parts were not loaded before its scene`)
@@ -329,6 +345,7 @@ export function buildTrackArt(
   const ownTexture = <T extends Texture>(texture: T) => (extraTextures.push(texture), texture)
   // 2026-11-17: a track with slopes and jumps (hillArt.ts): its ground follows the road
   const hillAt = hillGround(track, tamkang ? { near: 22, fade: 46 } : undefined)
+  yield
   /** How high the ground is: flat but for the harbour's hillside, the campus and a hill track */
   // (2026-11-18: the campus track climbs a hill of its own, an embankment standing on the campus)
   const groundAt = harbour
@@ -364,7 +381,8 @@ export function buildTrackArt(
   }
 
   // 2026-11-18: the four technical tracks' own scenery (localArt.ts); null for any other track
-  const local = quarter.local ? quarter.local.plan.localPlan(groundTrack, level.density) : null
+  const local = quarter.local ? yield* quarter.local.plan.localPlanSteps(groundTrack, level.density) : null
+  yield
   // 2026-11-22: Guanyin Hill Road's own (guanyinArt.ts); its river keeps the far hills out of it
   const guanyinPlan =
     look === 'guanyin' && quarter.guanyin ? quarter.guanyin.guanyinPlan(groundTrack) : null
@@ -375,6 +393,7 @@ export function buildTrackArt(
   // 2026-11-22: the harbour's and the old street's step and alley are shown too (cues only)
   const skillRuns = skillArt ? skillArt.walls.wallRuns(track.walls, groundAt) : []
   const skillSlots = skillArt ? skillArt.walls.findSlots(skillRuns) : []
+  yield
   const wharfLayout =
     skillStyle === 'wharf' && quarter.wharf ? quarter.wharf.wharfPlan(track, level.density) : null
   const lanesLayout =
@@ -386,6 +405,7 @@ export function buildTrackArt(
   const sides = edges(track)
   const kerbInner = edges(track, KERB_WIDTH)
 
+  yield
   // ── The ground ──
   const box = trackBounds(track)
   const centreX = (box.minX + box.maxX) / 2
@@ -421,6 +441,7 @@ export function buildTrackArt(
   group.add(dome)
   if (theme.sunDisc && theme.sunGlow) group.add(sunDisc(theme, keep, own, ownTexture))
 
+  yield
   // ── The road, kerbs and barriers ──
   const roadGeometry = keep(
     strip(
@@ -520,6 +541,7 @@ export function buildTrackArt(
     group.add(shadowed(block))
   }
 
+  yield
   // ── The finish: a checkered band and a gantry over it ──
   const finish = track.gates[0]
   if (finish) {
@@ -553,6 +575,7 @@ export function buildTrackArt(
     group.add(gantry)
   }
 
+  yield
   // ── Scenery ──
   const river = look === 'riverside' ? { minX: box.minX - 120, maxX: box.minX - 42 } : null
   const inRiver = (x: number) => river !== null && x > river.minX - 6 && x < river.maxX + 6
@@ -806,25 +829,30 @@ export function buildTrackArt(
     if (roadClearance(track.road, stand.position.x, stand.position.z) > 4) group.add(stand)
   }
 
+  yield
   // ── A track with branches (2026-11-20): their roads, and barriers open at their mouths ──
   parts.forks?.buildForks({ track, level, group, textures, keep, own, ownTexture, standard, shadowed, place })
 
+  yield
   // ── A hill track (2026-11-17): the ground's height field and the jumps' ramps ──
   if (hillAt) {
     const kit = { track, level, group, textures, keep, own, ownTexture, standard, shadowed, place }
     // 2026-11-22: the harbour and the old street have a step and are flat but for it: their own
     // ground (the quay and the hillside, the street) stays, only the ramp is drawn
-    if (!harbour && !oldStreet) group.add(buildHillGround(kit, hillAt))
+    if (!harbour && !oldStreet) group.add(yield* hillGroundSteps(kit, hillAt))
     for (const ramp of buildJumpRamps(kit)) group.add(ramp)
   }
+  yield
   // ── High platforms (2026-11-23, ledgeArt.ts): the buildings under them, their faces, their cues ──
   const ledgeArt = parts.ledges?.buildLedges(
     { track, level, group, textures, keep, own, ownTexture, standard, shadowed, place },
     groundAt,
   )
+  yield
   // ── A road over a road (2026-11-22, crossingArt.ts): the viaduct's deck, the underpass's walls ──
   parts.crossings?.buildCrossings({ track, level, group, textures, keep, own, ownTexture, standard, shadowed, place })
 
+  yield
   // ── The arrow boards along the outside of every corner (2026-11-17, cornerArt.ts) ──
   buildCornerSigns(
     { track, level, group, textures, keep, own, ownTexture, standard, shadowed, place },
@@ -836,9 +864,10 @@ export function buildTrackArt(
     (index) => roadHeights?.[index] ?? 0,
   )
 
+  yield
   // ── Race-day dressing on every track: arch, flags, grandstands and crowds, flowers, a Ferris
   // wheel, balloons, a skyline (festival.ts) ──
-  const festival = buildFestival(
+  const festival = yield* festivalSteps(
     { track, level, group, textures, keep, own, ownTexture, standard, shadowed, place },
     {
       groundAt,
@@ -857,6 +886,7 @@ export function buildTrackArt(
     },
   )
 
+  yield
   // ── Riverside: the river, its banks, a bridge, and a brick town beyond ──
   let riverWater: Water | null = null
   if (river) {
@@ -947,6 +977,7 @@ export function buildTrackArt(
     group.add(shadowed(bodies), shadowed(roofs))
   }
 
+  yield
   // ── The harbour: its sea, quay, breakwaters, lighthouse, boats and hillside town ──
   const harbourScenery = harbour
     ? harbourArt.buildHarbour({
@@ -963,6 +994,7 @@ export function buildTrackArt(
       })
     : null
 
+  yield
   // ── The campus: its hillside, landmarks, town, river and mountain ──
   const tamkangScenery = tamkang
     ? tamkangArt.buildTamkang({
@@ -979,6 +1011,7 @@ export function buildTrackArt(
       })
     : null
 
+  yield
   // ── The old street: its river, stalls, lanterns, shophouses and temple ──
   const oldStreetScenery = oldStreet
     ? oldStreetArt.buildOldStreet({
@@ -995,9 +1028,11 @@ export function buildTrackArt(
       })
     : null
 
+  yield
   // ── The Viaduct Works (2026-11-20): sheds, chimneys, the elevated line, the deck's piers ──
   const skillKit = { track, level, group, textures, keep, own, ownTexture, standard, shadowed, place }
   const worksScenery = look === 'works' && quarter.works ? quarter.works.buildWorks(skillKit, groundAt) : null
+  yield
   // ── The tracks to learn by heart (2026-11-20): their walls, their own quarters, their cues ──
   const wharfScenery = wharfLayout && quarter.wharf ? quarter.wharf.buildWharf(skillKit, wharfLayout) : null
   if (lanesLayout && quarter.lanes) {
@@ -1023,6 +1058,7 @@ export function buildTrackArt(
   ledgeArt?.setVisible(loadTrackCuesOn())
   const stopLedgeCues = ledgeArt ? onTrackCuesChange((on) => ledgeArt.setVisible(on)) : null
 
+  yield
   // ── Guanyin Hill Road's landmarks (2026-11-22, guanyinArt.ts): the ridge, the pavilion, the
   // temple, the river and its ferry pier ──
   const guanyinScenery =
@@ -1035,6 +1071,7 @@ export function buildTrackArt(
         )
       : null
 
+  yield
   // ── The four technical tracks: each one's own landmark (2026-11-18) ──
   const localScenery =
     local && quarter.local
@@ -1045,6 +1082,7 @@ export function buildTrackArt(
       )
     : null
 
+  yield
   // ── Moving obstacles (2026-11-22, obstacleArt.ts): booms and sliding containers, by the race clock ──
   const obstacleArt = parts.obstacles?.buildObstacleArt(track, { group, shadows: level.shadows, keep, own, ownTexture })
   obstacleArt?.clock(0)
@@ -1054,7 +1092,19 @@ export function buildTrackArt(
       instances.instanceMatrix.setUsage(DynamicDrawUsage)
       instances.instanceMatrix.needsUpdate = true
       instances.computeBoundingSphere()
+      // 2026-11-30 (docs/KART-PERF.md §17): none to draw at this density (a grandstand that found no
+      // room): three.js would still set up its shader and draw zero of it every frame
+      if (instances.count === 0) instances.visible = false
     }
+  }
+  // 2026-11-30 (§17): into the shadow map, the instanced casters with a depth material of their own,
+  // the same as three.js's: its one shared depth material, drawn instanced and not by turns, changed
+  // its shader back and forth every frame (looked up afresh each time)
+  if (level.shadows) {
+    const instancedDepth = own(new MeshDepthMaterial())
+    group.traverse((object) => {
+      if (object instanceof InstancedMesh && object.castShadow) object.customDepthMaterial = instancedDepth
+    })
   }
 
   return {

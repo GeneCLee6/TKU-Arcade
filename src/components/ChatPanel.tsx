@@ -93,12 +93,19 @@ export function ChatPanel({ messages, you, locked, onSend, draftStore }: ChatPan
     if (last && atBottom.current && log.current) log.current.scrollTop = log.current.scrollHeight
   }, [last])
 
-  // The box grows with its text, up to its max-height
+  // The box grows with its text, up to its max-height. 2026-11-30 (docs/BOARD-PERF.md §3.3): measured
+  // back to its natural height only when the text is no longer what it was plus more (a deletion, a
+  // send, a replace); a key that adds to it reads the height once and writes only when that changed,
+  // instead of laying the room out twice for every key
+  const drawnFor = useRef('')
   useLayoutEffect(() => {
     const element = input.current
     if (!element) return
-    element.style.height = 'auto'
-    element.style.height = `${element.scrollHeight}px`
+    const grown = draft.startsWith(drawnFor.current)
+    drawnFor.current = draft
+    if (!grown) element.style.height = 'auto'
+    const height = `${element.scrollHeight}px`
+    if (element.style.height !== height) element.style.height = height
   }, [draft])
 
   const text = normalizeChatText(draft)

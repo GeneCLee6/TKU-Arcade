@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { raceTrack } from '../shared/kart/tracks/registry.ts'
+import { pacedClock } from './kartClock.ts'
 
 // 2026-11-22 (docs/ARCHITECTURE.md §4.66): the technical showcase, a road over a road. It opens from
 // /kart's course picker with the viaduct drawn over the underpass on its minimap; the autopilot
@@ -7,6 +8,9 @@ import { raceTrack } from '../shared/kart/tracks/registry.ts'
 // its own height; and the editor offers the viaduct, the underpass and the banked bends.
 // Headless Chromium draws with a software renderer (the flag lets it).
 test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader'] } })
+
+// 2026-12-01: the race keeps up with the wall clock however slowly the page draws (kartClock.ts)
+test.beforeEach(({ context }) => pacedClock(context))
 test.setTimeout(240_000)
 
 interface SpikeReading {
@@ -74,6 +78,8 @@ test('the autopilot goes through the underpass and over the viaduct, the same pl
 
 test('the editor offers the viaduct, the underpass and the banked bends', async ({ page }) => {
   await prepare(page)
+  // Welcomed already (kart-editor.spec.ts, since 2026-11-30): no templates over the piece library
+  await page.addInitScript(() => localStorage.setItem('tku-arcade.kart.editor.welcomed', '1'))
   await page.goto('/kart/editor')
   for (const id of ['overpass', 'underpass', 'bankedLeft', 'bankedRight']) {
     await expect(page.getByTestId(`kart-editor-add-${id}`)).toBeVisible()

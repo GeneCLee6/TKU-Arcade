@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { joinRoom, newPerson } from './helpers.ts'
+import { pacedClock } from './kartClock.ts'
 
 // 2026-11-23 (the broadcast, docs/KART-NETCODE.md §11.6): a room where one person races a computer
 // kart and another watches. The watcher turns the broadcast on: the director cuts between the karts
@@ -24,6 +25,7 @@ test('a watcher turns the broadcast on: it cuts by itself, the overlay keeps up;
   browser,
 }) => {
   const ann = await newPerson(browser, { viewport: { width: 480, height: 320 } })
+  await pacedClock(ann)
   await ann.addInitScript(() => localStorage.setItem('tku-arcade.kart.quality', 'low'))
   const response = await ann.request.post('/api/rooms', {
     data: { gameId: 'kart', options: { track: 'riverside', laps: 1, mode: 'items' } },
@@ -43,6 +45,7 @@ test('a watcher turns the broadcast on: it cuts by itself, the overlay keeps up;
 
   // Bob comes in during the race and watches it live, with the broadcast on
   const bob = await newPerson(browser, { viewport: { width: 960, height: 540 } })
+  await pacedClock(bob)
   await bob.addInitScript(() => localStorage.setItem('tku-arcade.kart.quality', 'low'))
   await bob.goto(`/r/${id}`)
   await bob.getByRole('textbox', { name: 'Nickname' }).fill('Bob')
@@ -104,9 +107,10 @@ test('a watcher turns the broadcast on: it cuts by itself, the overlay keeps up;
     [2560, 1440],
   ] as const) {
     await ann.setViewportSize({ width, height })
+    // (2026-12-01: a software-drawn 2560 x 1440 frame on a busy machine holds the page for seconds)
     await expect
       .poll(async () => ((await ann.getByTestId('kart-broadcast-standings').boundingBox())?.width ?? 0) / width, {
-        timeout: 10_000,
+        timeout: 30_000,
       })
       .toBeGreaterThan(0.15)
     const box = (await ann.getByTestId('kart-broadcast-standings').boundingBox())!

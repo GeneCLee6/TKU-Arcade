@@ -242,6 +242,9 @@ for (const scheme of ['light', 'dark'] as const) {
   test(`axe, ${scheme} theme: the fitted board, a cell's details and full screen`, async ({
     browser,
   }) => {
+    // Two people into a game and three whole-page axe scans: 22 s in CI's container (2026-12-03),
+    // too close to the default 30 s on a loaded machine
+    test.setTimeout(60_000)
     const host = await newPerson(browser, {
       colorScheme: scheme,
       viewport: { width: 1280, height: 720 },

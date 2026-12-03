@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { readReplayFile } from '../shared/kart/replayFile.ts'
+import { pacedClock } from './kartClock.ts'
 
 // Racing the computer (owner 2026-11-17; docs/ARCHITECTURE.md §4.20): /kart's menu starts an item
 // race against a computer kart, run by the race room's own rules in this browser. The player drives
@@ -8,6 +9,9 @@ import { readReplayFile } from '../shared/kart/replayFile.ts'
 // frames, both pick up boxes, and the results come up with both names. Headless Chromium draws with
 // a software renderer (the flag lets it): slow, but the physics keeps time.
 test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader'] } })
+
+// 2026-12-01: the race keeps up with the wall clock however slowly the page draws (kartClock.ts)
+test.beforeEach(({ context }) => pacedClock(context))
 test.setTimeout(240_000)
 
 interface RaceReading {

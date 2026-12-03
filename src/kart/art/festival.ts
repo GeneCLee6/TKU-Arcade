@@ -5,7 +5,10 @@
 // barriers; a Ferris wheel and hot-air balloons drifting in the distance; a far skyline of towers.
 // All our own low-poly shapes in kartFestival's colours; no model or image files (docs/ASSETS.md),
 // nothing taken from any game. Counts follow the quality's density; each kind is one instanced draw.
+import { drain, type Steps } from './steps.ts'
 import {
+  BufferAttribute,
+  BufferGeometry,
   Color,
   ConeGeometry,
   CylinderGeometry,
@@ -39,7 +42,37 @@ export interface Festival {
 
 const pick = <T>(list: readonly T[], at: number): T => list[Math.abs(Math.floor(at)) % list.length]!
 
+/** Indexed shapes with the same attributes as one shape: their vertices one after another */
+function mergeShapes(shapes: readonly BufferGeometry[]): BufferGeometry {
+  const merged = new BufferGeometry()
+  for (const name of Object.keys(shapes[0]!.attributes)) {
+    const size = shapes[0]!.getAttribute(name).itemSize
+    const total = shapes.reduce((sum, shape) => sum + shape.getAttribute(name).array.length, 0)
+    const values = new Float32Array(total)
+    let at = 0
+    for (const shape of shapes) {
+      values.set(shape.getAttribute(name).array, at)
+      at += shape.getAttribute(name).array.length
+    }
+    merged.setAttribute(name, new BufferAttribute(values, size))
+  }
+  const indices: number[] = []
+  let offset = 0
+  for (const shape of shapes) {
+    for (const index of shape.index!.array) indices.push(index + offset)
+    offset += shape.attributes.position!.count
+  }
+  merged.setIndex(indices)
+  return merged
+}
+
+/** The race-day dressing, at once (`festivalSteps` drained) */
 export function buildFestival(kit: ArtKit, options: FestivalOptions): Festival {
+  return drain(festivalSteps(kit, options))
+}
+
+/** `buildFestival` a piece at a time (2026-11-30, docs/KART-PERF.md §19): yields between its parts */
+export function* festivalSteps(kit: ArtKit, options: FestivalOptions): Steps<Festival> {
   const { track, level, group, keep, own, standard, shadowed, place } = kit
   const { groundAt, fits } = options
   const rng = createRng(1114)
@@ -49,6 +82,7 @@ export function buildFestival(kit: ArtKit, options: FestivalOptions): Festival {
     instances.setColorAt(index, new Color(colour))
   const count = (high: number) => Math.max(1, Math.round(high * level.density))
 
+  yield
   // ── The arch over the road, just past the line: striped, like a party balloon arch ──
   const archAt = 4 % road.length
   const archPoint = road[archAt]!
@@ -56,14 +90,21 @@ export function buildFestival(kit: ArtKit, options: FestivalOptions): Festival {
   const archHalf = archPoint.width / 2 + 2.5
   const arch = new Group()
   const bands = 14
-  for (let band = 0; band < bands; band++) {
-    const piece = new Mesh(
-      keep(new TorusGeometry(archHalf, 1.25, 8, 6, Math.PI / bands)),
-      standard(pick(kartFestival.arch, band)),
-    )
-    piece.rotation.z = (band / bands) * Math.PI
-    arch.add(shadowed(piece))
-  }
+  // 2026-11-30 (docs/KART-PERF.md §17): the bands as one mesh, each band's colour in its vertices
+  // (white material times the vertex colour is the band's colour as before): one draw, not fourteen
+  const archMaterial = standard('#ffffff')
+  archMaterial.vertexColors = true
+  const archBands = Array.from({ length: bands }, (_, band) => {
+    const piece = new TorusGeometry(archHalf, 1.25, 8, 6, Math.PI / bands)
+    piece.rotateZ((band / bands) * Math.PI)
+    const colour = new Color(pick(kartFestival.arch, band))
+    const colours = new Float32Array(piece.attributes.position!.count * 3)
+    for (let at = 0; at < colours.length; at += 3) colours.set([colour.r, colour.g, colour.b], at)
+    piece.setAttribute('color', new BufferAttribute(colours, 3))
+    return piece
+  })
+  arch.add(shadowed(new Mesh(keep(mergeShapes(archBands)), archMaterial)))
+  for (const piece of archBands) piece.dispose()
   // Squashed a little, so it is wide rather than tall
   arch.scale.y = 0.55
   arch.position.set(archPoint.x, 0, archPoint.z)
@@ -71,6 +112,7 @@ export function buildFestival(kit: ArtKit, options: FestivalOptions): Festival {
   arch.rotation.y = Math.atan2(archDirection.dx, archDirection.dz)
   group.add(arch)
 
+  yield
   // ── Flags and banners on poles along both sides, about every 22 m ──
   const flagSpots: { x: number; z: number; turn: number; colour: string; tall: boolean }[] = []
   const flagEvery = level.density < 0.5 ? 44 : 22
@@ -122,6 +164,7 @@ export function buildFestival(kit: ArtKit, options: FestivalOptions): Festival {
   })
   group.add(shadowed(flagPoles), banners)
 
+  yield
   // ── Grandstands with crowds, outside the sharpest corners ──
   const standSpots: { x: number; z: number; turn: number }[] = []
   const wanted = level.density < 0.5 ? 2 : 4
@@ -198,6 +241,7 @@ export function buildFestival(kit: ArtKit, options: FestivalOptions): Festival {
   })
   group.add(shadowed(steps), shadowed(roofs), shadowed(bodies), headsMesh)
 
+  yield
   // ── Flower beds by the barriers ──
   const flowers = scatter(road, {
     seed: 1115,
@@ -230,6 +274,7 @@ export function buildFestival(kit: ArtKit, options: FestivalOptions): Festival {
   })
   group.add(blooms, leaves)
 
+  yield
   // ── The theme park beyond: a Ferris wheel, balloons, a skyline ──
   const box = trackBounds(track)
   const centreX = (box.minX + box.maxX) / 2

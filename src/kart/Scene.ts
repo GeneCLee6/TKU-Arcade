@@ -1,3 +1,4 @@
+import { jankActive, jankFirst, jankMark } from './jank.ts'
 import {
   BoxGeometry,
   Group,
@@ -9,6 +10,7 @@ import {
   PCFShadowMap,
   Mesh,
   MeshLambertMaterial,
+  type Object3D,
   PerspectiveCamera,
   PlaneGeometry,
   Scene,
@@ -21,11 +23,11 @@ import type { Track } from '../../shared/kart/track.ts'
 import {
   createHeightKeeper,
   groundAt,
-  pitchOf,
-  rollOf,
+  pitchOn,
+  rollOn,
   terrainOf,
 } from '../../shared/kart/terrain.ts'
-import { buildTrackArt, isNightTrack, themeOf, type TrackArt } from './art/trackArt.ts'
+import { trackArtSteps, isNightTrack, themeOf, type TrackArt } from './art/trackArt.ts'
 import type { KartLights } from './art/nightLights.ts'
 import { headlightLevel } from './art/headlights.ts'
 import { loadedFeatures } from './art/trackFeatures.ts'
@@ -33,9 +35,11 @@ import { QUALITY, type Quality } from './quality.ts'
 import { BODY_DETAIL } from './art/bodyDetail.ts'
 import { DRIVER_DETAIL } from './art/driverModel.ts'
 import { releaseSharedTextures } from './art/sharedTextures.ts'
+import { createKartPools } from './art/kartPools.ts'
 import { nextResolution, SHED_SECONDS, startResolution } from './resolution.ts'
+import { createShed, SHED_LEVELS, SHEDDING, steadyThirty } from './shed.ts'
 import { createKartEffects, type KartEffects } from './art/effects.ts'
-import { buildKartEnvironment } from './art/kartParts.ts'
+import { kartEnvironmentSteps } from './art/kartParts.ts'
 import { createPost, type PostFrame } from './post.ts'
 import { createSpeedLines } from './art/speedLines.ts'
 import {
@@ -52,6 +56,9 @@ import { createItemArt, type ItemArt, type ItemBoxLook, type ShotLook } from './
 import { createHitArt, type HitArt, type HitBurst } from './art/hitArt.ts'
 import { OWN_KART, type SpinPose } from './hitFx.ts'
 import { softwareRenderer } from './webgl.ts'
+import { compileRoots, drawRoots, lightPaths, nextFrame, slicesOf } from './art/warm.ts'
+import { drain, type Steps } from './art/steps.ts'
+import { SHOT_ITEMS } from '../../shared/kart/shots.ts'
 
 const STILL: KartLook = { speed: 0, steer: 0, drift: 0, boosting: false }
 /** How far the heat shimmer behind a thruster reaches, as a share of the screen's height */
@@ -164,6 +171,14 @@ export interface RenderStats {
   readonly programs: number
   /** Device pixels per CSS pixel drawn now */
   readonly pixelRatio: number
+  /** 2026-12-01 (shed.ts): how many levels the processor's side has taken the picture down; 0 none */
+  readonly shed: number
+  /** 2026-12-01 (§24, pacer.ts): whether the frames are paced at a steady 30, and the setting */
+  readonly steady30: boolean
+  readonly frameRate: 'auto' | '60' | '30'
+  /** Paced, vsyncs to a frame and the screen's vsync as told, ms (the race loop's, pacer.ts) */
+  readonly vsyncs?: number
+  readonly vsyncMs?: number
 }
 
 /** Where a point of the world is on the canvas, in CSS pixels from its top left; null off screen */
@@ -230,6 +245,8 @@ export interface KartScene {
    * (the scene, the shadow map, the picture's development), and what is held on it
    */
   stats(): RenderStats
+  /** 2026-11-30 (jank.ts): every object under the scene, visible or not (walks the whole scene) */
+  objects(): number
   /** The last frame's draw calls and triangles alone, without allocating */
   drawn(): { readonly calls: number; readonly triangles: number }
   /**
@@ -238,15 +255,53 @@ export interface KartScene {
    * menu stays as it was, and the GPU rests
    */
   hold(held: boolean): void
+  /**
+   * 2026-11-30 (docs/KART-PERF.md §18, ROADMAP Q2, art/warm.ts): before the race is shown, builds
+   * what it would otherwise build in its first frames (the other karts, near and far, the item race's
+   * things, the ghost), compiles every shader program the scene can need and uploads what it draws,
+   * a slice a frame; `progress` hears the share done after each. Resolves when done (or disposed)
+   */
+  prewarm(plan: WarmPlan, progress?: (share: number) => void): Promise<void>
+  /**
+   * 2026-12-01 (docs/KART-PERF.md §23, shed.ts): after a frame, its gap since the last one and the
+   * JS it took, ms: a processor that cannot keep up has the picture's dearer parts shed, a level at
+   * a time, and given back once it keeps up again. Not where the processor draws (the browser
+   * tests), nor with the setting off
+   */
+  pace(gapMs: number, workMs: number): void
+  /**
+   * 2026-12-01 (docs/KART-PERF.md §24, pacer.ts): whether the race loop is to draw a steady 30 frames
+   * a second (the frame-rate setting's 30, or shed.ts's last level); never where the processor draws
+   */
+  steady(): boolean
   /** Frees everything on the GPU and takes the canvas out of the page */
   dispose(): void
+}
+
+/** What a race will show besides the track and this kart (KartScene.prewarm) */
+export interface WarmPlan {
+  /** The other karts as they stand on the grid: built now, kept for `others` */
+  readonly karts?: readonly OtherKart[]
+  /** An item race: the boxes, the shields, the mirrors, every shot, and a hit's bursts */
+  readonly items?: boolean
+  /** A ghost may race along */
+  readonly ghost?: boolean
 }
 
 // 2026-11-21: in webgl.ts, so that a page can ask before three.js is here
 export { softwareRenderer, supportsWebGL2 } from './webgl.ts'
 
 /** Builds the scene inside `container`, with `walls` and, for a track, its art. Throws when three.js cannot start. */
-export function createKartScene(
+export function createKartScene(...args: Parameters<typeof kartSceneSteps>): KartScene {
+  return drain(kartSceneSteps(...args))
+}
+
+/**
+ * `createKartScene` a piece at a time (2026-11-30, docs/KART-PERF.md §19): the renderer at once
+ * (so that a page without WebGL hears of it straight away), then yields between the track's parts,
+ * the paint's sky and the kart, for the loading screen to keep drawing (spikeLoop.ts `runSteps`)
+ */
+export function* kartSceneSteps(
   container: HTMLElement,
   walls: readonly Wall[],
   track?: Track,
@@ -255,9 +310,9 @@ export function createKartScene(
   driver: DriverId = 'spade',
   /** 2026-11-23 (shared/kart/outfits.ts): what this kart's driver wears */
   outfit: OutfitId = DEFAULT_OUTFIT,
-): KartScene {
+): Steps<KartScene> {
   const settings = QUALITY[quality]
-  const farAt = FAR_KART[quality]
+  let farAt = FAR_KART[quality]
   const software = softwareRenderer()
   // 2026-11-22 (§4.73): the effects level may develop the picture less than the quality would
   const raceSettings = loadSettings()
@@ -277,6 +332,13 @@ export function createKartScene(
   // 2026-11-20 (resolution.ts): fewer pixels when the frames cannot keep up; not where the processor
   // draws (the browser tests), which never keeps up and whose pictures should stay as they are
   let resolution = software ? null : startResolution(topRatio)
+  // 2026-12-01 (shed.ts): and less to draw on the processor when it is the processor that is slow
+  const shed = software ? null : createShed()
+  let shedding = SHEDDING[0]!
+  /** Frames presented, for a shadow map drawn every few (shedding.shadowEvery) */
+  let presented = 0
+  /** Whether the last `draw` or `watch` drew (held, nothing is: those frames say nothing) */
+  let drew = false
   // 2026-11-18: bloom, a tone curve and (high) a vignette, heat shimmer and a boost's streak
   const post = createPost(renderer, postLevel, settings.antialias ? 4 : 0)
   // A track's art casts shadows near the car when the quality allows (e8-t06)
@@ -339,7 +401,8 @@ export function createKartScene(
   // 2026-11-23: made the first time the group shot asks
   let sight: SightBlocked | null = null
   if (track) {
-    art = buildTrackArt(track, {
+    yield
+    art = yield* trackArtSteps(track, {
       density: settings.density,
       shadows,
       anisotropy: Math.min(settings.anisotropy, renderer.capabilities.getMaxAnisotropy()),
@@ -353,10 +416,12 @@ export function createKartScene(
   }
 
   // What every kart's paint reflects (2026-11-18): the track's own sky, with bright panels in it
-  // (not where the processor draws: making the map alone takes it seconds, and the paint is plain)
+  // (not where the processor draws: making the map alone takes it seconds, and the paint is plain).
+  // 2026-12-01 (docs/KART-PERF.md §20): its shaders compiled in the background first, waited for
   const environment = software
     ? null
-    : buildKartEnvironment(renderer, theme.skyTop, theme.skyHorizon)
+    : yield* kartEnvironmentSteps(renderer, theme.skyTop, theme.skyHorizon)
+  yield
   // 2026-11-22 (#99): the bodies' fine detail by the quality (art/bodyDetail.ts): none on low
   // 2026-11-23 (§4.86): and the drivers' (art/driverModel.ts): plain and still on low
   const finish: KartFinish = {
@@ -366,10 +431,14 @@ export function createKartScene(
     driver: DRIVER_DETAIL[quality],
   }
   // The hover kart and its driver (e8-t07, 2026-11-14), with its sparks, trails and boost flames
-  const kart = buildKartModel(shadows, false, body, driver, finish, { shadowProxy: true, outfit })
+  // 2026-12-01 (docs/KART-PERF.md §21): every kart's pools of light on the road, one draw
+  const pools = createKartPools(scene)
+  const kart = buildKartModel(shadows, false, body, driver, finish, { shadowProxy: true, outfit, pools })
   const car = kart.group
   scene.add(car)
+  yield
   const effects = createKartEffects(scene, kart, false, finish.glow)
+  // (shedding's share, applied to each kart's as it is made)
   // 2026-11-20 (§4.47): at night the lamps light the road: the headlights (a real light on this
   // kart on high), the tail lamps' glow, the street lamps' pools
   // (2026-11-23: their code is fetched with the track's parts, trackFeatures.ts)
@@ -419,16 +488,107 @@ export function createKartScene(
   const roadHeight = terrain ? (x: number, z: number) => groundAt(terrain, x, z).y : undefined
   // Each kart's height as last drawn (2026-11-22): at a crossing, it stays on its own road
   const keptHeight = createHeightKeeper(terrain)
+  // 2026-12-01 (docs/KART-PERF.md §21): worked out again only when the kart has moved (standing on
+  // the grid, after the finish, a frame drawn twice the same), the ground under it found once for
+  // the pitch and the roll. Only the drawing: the physics finds its own
+  const lifts = new Map<number | string, { x: number; z: number; heading: number; speed: number; y?: number; airborne?: boolean; lift: Lift }>()
   const liftOf = (pose: Pose, speed: number, id: number | string): Lift => {
     if (!terrain) return FLAT
+    const kept = lifts.get(id)
+    if (
+      kept &&
+      kept.x === pose.x &&
+      kept.z === pose.z &&
+      kept.heading === pose.heading &&
+      kept.speed === speed &&
+      kept.y === pose.y &&
+      kept.airborne === pose.airborne
+    ) {
+      return kept.lift
+    }
     const y = pose.y ?? keptHeight(id, pose.x, pose.z, speed, pose.airborne)
-    const roll = rollOf(terrain, pose.x, pose.z, pose.heading, y)
-    return {
+    const ground = groundAt(terrain, pose.x, pose.z, y)
+    const roll = rollOn(terrain, ground, pose.heading, y)
+    const lift: Lift = {
       y,
-      pitch: pitchOf(terrain, pose.x, pose.z, pose.heading, speed, y),
+      pitch: pitchOn(terrain, ground, pose.x, pose.z, pose.heading, speed, y),
       ...(roll !== 0 ? { roll } : {}),
     }
+    if (kept) {
+      kept.x = pose.x
+      kept.z = pose.z
+      kept.heading = pose.heading
+      kept.speed = speed
+      kept.y = pose.y
+      kept.airborne = pose.airborne
+      kept.lift = lift
+    } else {
+      lifts.set(id, { x: pose.x, z: pose.z, heading: pose.heading, speed, y: pose.y, airborne: pose.airborne, lift })
+    }
+    return lift
   }
+  // 2026-11-30 (docs/KART-PERF.md §19): the other karts' frame, nothing new a frame: the ids seen,
+  // and where one stands as its effects read it (read there and then, not kept)
+  const seenOthers = new Set<number>()
+  const otherPose: { x: number; z: number; heading: number; y?: number } = { x: 0, z: 0, heading: 0 }
+  const placeOther = (other: OtherKart, y: number | undefined) => {
+    otherPose.x = other.x
+    otherPose.z = other.z
+    otherPose.heading = other.heading
+    otherPose.y = y
+    return otherPose
+  }
+  /** Another racer's kart as `other` has it: made (or made again, its looks changed) as needed */
+  const kartOf = (other: OtherKart): KartModel => {
+    let model = otherKarts.get(other.id)
+    // 2026-11-21 (bodyLoad.ts): a body whose family is not here yet is drawn as the default
+    // kart meanwhile, and again as itself once the family has come
+    const body = bodyReady(other.body) ? other.body : DEFAULT_KART
+    if (body !== other.body) void loadBodies([other.body]).catch(() => {})
+    const otherOutfit = other.outfit ?? DEFAULT_OUTFIT
+    if (model && (model.body !== body || model.driver !== other.driver || model.outfit !== otherOutfit)) {
+      scene.remove(model.group)
+      otherEffects.get(other.id)?.dispose()
+      otherEffects.delete(other.id)
+      otherLights.get(other.id)?.dispose()
+      otherLights.delete(other.id)
+      model.dispose()
+      model = undefined
+    }
+    if (!model) {
+      jankMark(`kart-model:${body}`)
+      model = buildKartModel(false, false, body, other.driver, finish, { far: true, outfit: otherOutfit, pools })
+      otherKarts.set(other.id, model)
+      scene.add(model.group)
+      const fx = createKartEffects(scene, model, true, finish.glow)
+      fx.thin(shedding.particles)
+      otherEffects.set(other.id, fx)
+      // Only this kart carries a real light: the others' beams are pools
+      if (night && nightKit) {
+        otherLights.set(
+          other.id,
+          night.addKartLights(model, lightLevel === 'spot' ? 'pool' : lightLevel, nightKit),
+        )
+      }
+    }
+    return model
+  }
+  const makeItemArt = () => {
+    if (!itemArt) jankMark('item-art')
+    return (itemArt ??= createItemArt(scene, roadHeight))
+  }
+  const makeHitArt = () => {
+    if (!hitArt) jankMark('hit-art')
+    return (hitArt ??= createHitArt(scene, roadHeight))
+  }
+  const makeGhost = () => {
+    if (!ghostKart) jankMark('ghost-model')
+    ghostKart ??= buildKartModel(false, true, body, driver, finish)
+    if (!ghostKart.group.parent) scene.add(ghostKart.group)
+    return ghostKart
+  }
+  let disposed = false
+
   let cameraY = 0
   let looking: { orbit?: number; back?: number; up?: number } | null = null
   let directed: CameraShot | null = null
@@ -449,6 +609,15 @@ export function createKartScene(
   const present = (boost: number, frameSeconds: number, shimmer: boolean) => {
     renderer.info.reset()
     stale = false
+    drew = true
+    pools.place()
+    // A shadow map kept between its draws stays true to the world (its own matrix is kept with it):
+    // only what moves has its shadow a frame or so behind
+    // (§24: at a steady 30, every half as many frames: as often a second as at 60)
+    const every = steady() ? Math.max(1, Math.round(shedding.shadowEvery / 2)) : shedding.shadowEvery
+    if (shadows && shedding.shadowEvery > 1 && presented++ % every === 0) {
+      renderer.shadowMap.needsUpdate = true
+    }
     if (!post) {
       renderer.render(scene, camera)
       return
@@ -512,10 +681,13 @@ export function createKartScene(
     camera.updateProjectionMatrix()
   }
   resize()
+  /** Whether the frames are paced at a steady 30 (KartScene.steady) */
+  const steady = () => shed !== null && steadyThirty(shed.level, loadSettings().frameRate)
   /** The frame rate's say on the pixel ratio (resolution.ts) */
   const tune = (frameSeconds: number) => {
     if (!resolution) return
-    const next = nextResolution(resolution, frameSeconds)
+    // §24: paced at 30, a frame on time is 33 ms: measured against 30 rather than 60
+    const next = nextResolution(resolution, steady() ? frameSeconds / 2 : frameSeconds)
     const changed = next.ratio !== resolution.ratio
     resolution = next
     // Still too slow with the fewest pixels: the edges' smoothing goes, once (post.ts)
@@ -526,6 +698,17 @@ export function createKartScene(
     if (!changed) return
     renderer.setPixelRatio(next.ratio)
     resize()
+  }
+  /** A level from shed.ts: each a switch or a number, so that the frame it changes costs no more */
+  const shedTo = (level: number) => {
+    // (STEADY_LEVEL draws as the last level, at a steady 30: pacer.ts)
+    shedding = SHEDDING[Math.min(level, SHED_LEVELS)] ?? SHEDDING[0]!
+    renderer.shadowMap.autoUpdate = shedding.shadowEvery === 1
+    presented = 0
+    effects.thin(shedding.particles)
+    for (const fx of otherEffects.values()) fx.thin(shedding.particles)
+    farAt = FAR_KART[quality] * shedding.farKart
+    post?.glowing(shedding.bloom)
   }
   /** Held and drawn already: nothing to draw (and nothing counted) */
   const resting = () => {
@@ -714,46 +897,19 @@ export function createKartScene(
         if (ghostKart) ghostKart.group.visible = false
         return
       }
-      ghostKart ??= buildKartModel(false, true, body, driver, finish)
-      if (!ghostKart.group.parent) scene.add(ghostKart.group)
-      ghostKart.group.visible = true
-      ghostKart.group.position.set(pose.x, 0, pose.z)
-      ghostKart.group.rotation.y = -pose.heading
+      const shown = makeGhost()
+      shown.group.visible = true
+      shown.group.position.set(pose.x, 0, pose.z)
+      shown.group.rotation.y = -pose.heading
       if (terrain)
-        spinModel(ghostKart.group, pose.heading, undefined, liftOf(pose, pose.speed ?? 0, 'ghost'))
+        spinModel(shown.group, pose.heading, undefined, liftOf(pose, pose.speed ?? 0, 'ghost'))
     },
     others(karts, frameSeconds) {
-      const seen = new Set<number>()
+      const seen = seenOthers
+      seen.clear()
       for (const other of karts) {
         seen.add(other.id)
-        let model = otherKarts.get(other.id)
-        // 2026-11-21 (bodyLoad.ts): a body whose family is not here yet is drawn as the default
-        // kart meanwhile, and again as itself once the family has come
-        const body = bodyReady(other.body) ? other.body : DEFAULT_KART
-        if (body !== other.body) void loadBodies([other.body]).catch(() => {})
-        const otherOutfit = other.outfit ?? DEFAULT_OUTFIT
-        if (model && (model.body !== body || model.driver !== other.driver || model.outfit !== otherOutfit)) {
-          scene.remove(model.group)
-          otherEffects.get(other.id)?.dispose()
-          otherEffects.delete(other.id)
-          otherLights.get(other.id)?.dispose()
-          otherLights.delete(other.id)
-          model.dispose()
-          model = undefined
-        }
-        if (!model) {
-          model = buildKartModel(false, false, body, other.driver, finish, { far: true, outfit: otherOutfit })
-          otherKarts.set(other.id, model)
-          scene.add(model.group)
-          otherEffects.set(other.id, createKartEffects(scene, model, true, finish.glow))
-          // Only this kart carries a real light: the others' beams are pools
-          if (night && nightKit) {
-            otherLights.set(
-              other.id,
-              night.addKartLights(model, lightLevel === 'spot' ? 'pool' : lightLevel, nightKit),
-            )
-          }
-        }
+        const model = kartOf(other)
         model.group.position.set(other.x, 0, other.z)
         // 2026-11-20 (docs/KART-PERF.md): far off, its few-draw version (with a little give, so that
         // a kart at the edge does not flick between the two)
@@ -767,7 +923,7 @@ export function createKartScene(
         otherEffects
           .get(other.id)
           ?.update(
-            { x: other.x, z: other.z, heading: other.heading, ...(terrain ? { y: lift.y } : {}) },
+            placeOther(other, terrain ? lift.y : undefined),
             other.airborne === true ? { ...other.look, airborne: true } : other.look,
             frameSeconds,
           )
@@ -781,18 +937,84 @@ export function createKartScene(
         otherLights.delete(id)
         model.dispose()
         otherKarts.delete(id)
+        lifts.delete(id)
       }
     },
     items(props, frameSeconds) {
-      itemArt ??= createItemArt(scene, roadHeight)
-      itemArt.update(props.boxes, props.shields, frameSeconds, props.shots, props.mirrors)
+      const things = makeItemArt()
+      if (jankActive()) {
+        for (const shot of props.shots) jankFirst(`shot:${shot.item}`)
+        if (props.shields.length > 0) jankFirst('shield')
+        if ((props.mirrors?.length ?? 0) > 0) jankFirst('mirror')
+      }
+      things.update(props.boxes, props.shields, frameSeconds, props.shots, props.mirrors, camera.position)
     },
     hits(frame, frameSeconds) {
       spins = frame.spins
       shake = frame.shake ?? { x: 0, y: 0 }
       if (!hitArt && frame.bursts.length === 0) return
-      hitArt ??= createHitArt(scene, roadHeight)
-      hitArt.update(frame.bursts, frameSeconds)
+      const bits = makeHitArt()
+      if (jankActive()) for (const burst of frame.bursts) jankFirst(`burst:${burst.kind}`)
+      bits.update(frame.bursts, frameSeconds)
+    },
+    async prewarm(plan, progress) {
+      const karts = plan.karts ?? []
+      // The bar: the karts built to 0.45, the rest built to 0.5, the slices drawn to 0.95
+      const step = async (share: number) => {
+        progress?.(Math.min(0.95, share))
+        await nextFrame()
+        return !disposed
+      }
+      let built = 0
+      for (const other of karts) {
+        const model = kartOf(other)
+        model.group.position.set(other.x, 0, other.z)
+        spinModel(model.group, other.heading, undefined, liftOf(other, 0, other.id))
+        if (!(await step((0.45 * ++built) / karts.length))) return
+      }
+      if (plan.ghost) makeGhost().group.visible = false
+      // An item race: one of each thing on the road for the warm draws, taken away again after
+      const items = plan.items ? makeItemArt() : null
+      if (plan.items) makeHitArt()
+      const spot = { x: 0, z: 0 }
+      items?.update(
+        [{ ...spot, shown: true }],
+        [spot],
+        0,
+        SHOT_ITEMS.map((item, i) => ({ n: -1 - i, item, ...spot })),
+        [spot],
+      )
+      if (!(await step(0.5))) return
+      // The scene's own buffer where the picture is developed (post.ts), else the canvas
+      const target = post?.target() ?? null
+      const lit = lightPaths(scene)
+      // Where the processor draws (no GPU: the browser tests), compiling and drawing everything ahead
+      // costs more than it saves: the karts and the things are built, the rest left to the race
+      const slices = software ? [] : slicesOf(scene, lit)
+      // The far versions: the same karts again, each swapped for its few merged meshes
+      const models = [...otherKarts.values()]
+      const pieces = slices.length + (models.length > 0 ? 1 : 0)
+      let drawn = 0
+      const warm = async (roots: readonly Object3D[]) => {
+        await compileRoots(renderer, scene, camera, roots, target)
+        if (disposed) return false
+        drawRoots(renderer, scene, camera, roots, target, lit)
+        return step(0.5 + (0.45 * ++drawn) / pieces)
+      }
+      try {
+        for (const slice of slices) if (!(await warm(slice))) return
+        if (models.length > 0 && !software) {
+          for (const model of models) model.detail(true)
+          const done = await warm(models.map((model) => model.group))
+          for (const model of models) model.detail(false)
+          if (!done) return
+        }
+      } finally {
+        if (!disposed) items?.update([], [], 0, [], [])
+      }
+      // The picture's development (post.ts) and the scene as it now is, once
+      renderer.info.reset()
+      present(0, 0, false)
     },
     project: (points) => points.map(([x, y, z]) => onScreen(x, y, z)),
     tagPoints: (ids, above) =>
@@ -803,6 +1025,13 @@ export function createKartScene(
     sightBlocked: (from, to) => (sight ??= art ? createSightTest(art.group) : () => false)(from, to),
     drawingBuffer: () => `${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`,
     drawn: () => renderer.info.render,
+    objects: () => {
+      let count = 0
+      scene.traverse(() => {
+        count++
+      })
+      return count
+    },
     stats: () => ({
       calls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,
@@ -810,8 +1039,20 @@ export function createKartScene(
       textures: renderer.info.memory.textures,
       programs: renderer.info.programs?.length ?? 0,
       pixelRatio: renderer.getPixelRatio(),
+      shed: shed?.level ?? 0,
+      steady30: steady(),
+      frameRate: loadSettings().frameRate,
     }),
+    pace(gapMs, workMs) {
+      if (!shed || !drew) return
+      drew = false
+      const { autoQuality, frameRate } = loadSettings()
+      const level = shed.frame(gapMs, workMs, autoQuality, frameRate)
+      if (level !== null) shedTo(level)
+    },
+    steady,
     dispose() {
+      disposed = true
       observer.disconnect()
       releaseSharedTextures(renderer, scene)
       for (const geometry of [groundGeometry, grid.geometry, wallGeometry]) {
@@ -830,6 +1071,7 @@ export function createKartScene(
       ghostKart?.dispose()
       for (const fx of otherEffects.values()) fx.dispose()
       for (const model of otherKarts.values()) model.dispose()
+      pools.dispose()
       itemArt?.dispose()
       hitArt?.dispose()
       art?.dispose()

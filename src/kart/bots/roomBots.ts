@@ -12,14 +12,15 @@ import { raceTrack } from '../../../shared/kart/tracks/registry.ts'
 import type { JsonValue } from '../../../shared/patch.ts'
 import { proxyFrame } from '../../../shared/protocol.ts'
 import type { RoomRealtime } from '../../lib/useRoom.ts'
-import { createServerClock } from '../watch/serverClock.ts'
+import { createServerClock, type ServerClock } from '../watch/serverClock.ts'
 import { createBotRace, type BotRace, type BotSeat } from './botRace.ts'
 import { isDifficulty } from './skill.ts'
+import { BOT_STEPS_PER_FRAME, runEachFrame } from './eachFrame.ts'
 
-/** How often the bots are run up to the room's clock, ms: they step at 60 Hz on their own count */
-const RUN_EVERY_MS = 16
 /** A hidden tab's timers slow to once a second or worse: the bots catch up rather than lag */
 const MAX_BEHIND_MS = 2_000
+/** Steps a run at most while the page shows (botRace.ts `maxStepsPerRun`): 133 ms of race */
+const MAX_STEPS_PER_RUN = BOT_STEPS_PER_FRAME
 
 /** One computer seat as the room shows it: RoomMember.bot, its seat and its look */
 export interface RoomBot {
@@ -53,16 +54,106 @@ export function botSeatOf(bot: RoomBot): BotSeat {
   }
 }
 
-/** Starts driving; returns the way to stop */
+/** Where the bots run: their clock, what calls them, and whether a run is to be kept short */
+export interface RoomBotsDriver {
+  readonly clock: ServerClock
+  /** Calls `run` again and again; returns the way to stop */
+  each(run: () => void): () => void
+  busy(): boolean
+}
+
+/**
+ * 2026-11-30 (docs/KART-NETCODE.md §27, ROADMAP Q4): starts driving, in a worker of their own when
+ * the browser has workers (their 60 Hz steps, some 100 ms a second of a mid phone, then no longer
+ * share the thread that draws the race), else here as before; returns the way to stop
+ */
 export function startRoomBots(options: RoomBotsOptions): () => void {
+  if (typeof Worker === 'undefined') return startHere(options)
+  let worker: Worker
+  try {
+    worker = new Worker(new URL('./roomBotsWorker.ts', import.meta.url), { type: 'module' })
+  } catch {
+    return startHere(options)
+  }
   const { realtime } = options
-  const clock = createServerClock(realtime)
+  let stopped = false
+  let ready = false
+  let here: (() => void) | null = null
+  const post = (message: ToRoomBots) => worker.postMessage(message)
+  let posted = options.view()
+  post({ t: 'start', bots: options.bots, view: posted, origin: performance.timeOrigin })
+  worker.onmessage = (event: MessageEvent<FromRoomBots>) => {
+    const message = event.data
+    if (message.t === 'ready') ready = true
+    else if (message.t === 'send') realtime.send(message.data)
+    else options.actFor(message.seat, message.action)
+  }
+  // A worker that cannot load (an old browser, a blocked script): the bots run here instead
+  worker.onerror = (event) => {
+    if (ready || stopped || here) return
+    event.preventDefault()
+    worker.terminate()
+    here = startHere(options)
+  }
+  const stopListening = realtime.listen((data) => post({ t: 'data', data }))
+  const stopResume = realtime.onResume?.(() => post({ t: 'resume' }))
+  // The room's word as it changes (a few times a second at most)
+  const stopWatching = runEachFrame(() => {
+    const view = options.view()
+    if (view === posted) return
+    posted = view
+    post({ t: 'view', view })
+  })
+  return () => {
+    stopped = true
+    stopListening()
+    stopResume?.()
+    stopWatching()
+    worker.terminate()
+    here?.()
+  }
+}
+
+/** To the worker (roomBotsWorker.ts) */
+export type ToRoomBots =
+  | {
+      t: 'start'
+      bots: readonly RoomBot[]
+      view: KartView
+      /** This page's performance.timeOrigin: the worker's clock is put on the page's */
+      origin: number
+    }
+  | { t: 'view'; view: KartView }
+  | { t: 'data'; data: Uint8Array }
+  | { t: 'resume' }
+
+/** From the worker */
+export type FromRoomBots =
+  | { t: 'ready' }
+  | { t: 'send'; data: Uint8Array }
+  | { t: 'act'; seat: number; action: JsonValue }
+
+/** Drives the bots on this page's own thread */
+function startHere(options: RoomBotsOptions): () => void {
+  return driveRoomBots(options, {
+    clock: createServerClock(options.realtime),
+    each: runEachFrame,
+    busy: () => !document.hidden,
+  })
+}
+
+/** Drives the bots with `driver`; returns the way to stop */
+export function driveRoomBots(options: RoomBotsOptions, driver: RoomBotsDriver): () => void {
+  const { realtime } = options
+  const { clock } = driver
   const seats = new Set(options.bots.map((bot) => bot.seat))
   let race: BotRace | null = null
   // Only from the grid: a page that comes in later (a reload) cannot pick up where the last one was,
   // and the room has already dropped those karts out (their host's socket closed)
   const fromGrid = options.view().phase === 'loading'
-  const timer = window.setInterval(() => {
+  // 2026-11-30 (docs/KART-PERF.md §16): once a frame, not on a timer between two frames; on a timer
+  // in a hidden tab
+  const stopRunning = driver.each(() => {
     const view = options.view()
     if (view.phase === 'finished' || !fromGrid) return
     if (!race) {
@@ -85,12 +176,18 @@ export function startRoomBots(options: RoomBotsOptions): () => void {
         seed: view.seed,
         now: clock.now(),
         maxBehindMs: MAX_BEHIND_MS,
+        // 2026-11-30 (docs/KART-PERF.md §15): a slow host phone behind the clock caught up a little
+        // a run, not up to two seconds of seven karts in one go between two frames (a frame of
+        // 200 ms and more on a mid phone, the race on the host's screen stuttering on and off);
+        // all at once in a hidden tab, where nothing is drawn and the bots must keep up
+        maxStepsPerRun: MAX_STEPS_PER_RUN,
+        busy: driver.busy,
       })
     }
     race.advance(clock.now())
-  }, RUN_EVERY_MS)
+  })
   return () => {
-    window.clearInterval(timer)
+    stopRunning()
     race?.stop()
     clock.stop()
   }

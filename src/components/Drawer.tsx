@@ -3,6 +3,7 @@ import {
   useId,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent,
   type ReactNode,
   type SyntheticEvent,
@@ -18,6 +19,14 @@ export interface DrawerProps {
   onClose: () => void
   title: string
   children: ReactNode
+  /**
+   * 2026-11-30 (ROADMAP Q5, docs/BOARD-PERF.md §6): false opens it with `show()`, out of the top layer,
+   * its backdrop, Esc and Tab kept in it by this component. `showModal()` makes the rest of the page
+   * inert and `close()` lively again, a style recalculation of every element: over promotion's boards
+   * (thousands of SVG nodes) some 75 ms each way on a slowed phone, for a sheet of a cell's details.
+   * Looks and behaves the same, except that a screen reader may still find the page behind
+   */
+  modal?: boolean
 }
 
 /**
@@ -27,19 +36,78 @@ export interface DrawerProps {
  * The content mounts only once the sheet is showing, since what lays itself out when it mounts (a
  * chat log going to its last message) cannot measure anything inside a closed dialog.
  */
-export function Drawer({ open, onClose, title, children }: DrawerProps) {
+export function Drawer({ open, onClose, title, children, modal = true }: DrawerProps) {
   const t = useT()
   const titleId = useId()
   const ref = useRef<HTMLDialogElement>(null)
   const [showing, setShowing] = useState(false)
+  const opener = useRef<Element | null>(null)
+  const focusFrame = useRef(0)
+
+  useEffect(() => () => cancelAnimationFrame(focusFrame.current), [])
 
   useEffect(() => {
     const dialog = ref.current
     if (!dialog) return
-    if (open && !dialog.open) dialog.showModal()
-    if (!open && dialog.open) dialog.close()
+    if (open && !dialog.open) {
+      opener.current = document.activeElement
+      if (modal) dialog.showModal()
+      else {
+        // Not show(): its focusing steps lay out, there and then, the page React has just changed
+        // (over promotion's full board some 50 ms of a slowed phone's tap). The attribute shows the
+        // sheet as show() does; the focus goes in two frames later, once the tap has painted
+        dialog.setAttribute('open', '')
+        focusFrame.current = requestAnimationFrame(() => {
+          focusFrame.current = requestAnimationFrame(() => {
+            focusFrame.current = 0
+            if (dialog.open && !dialog.contains(document.activeElement)) focusFirst(dialog)
+          })
+        })
+      }
+    }
+    if (!open && dialog.open) {
+      cancelAnimationFrame(focusFrame.current)
+      focusFrame.current = 0
+      const inside = dialog.contains(document.activeElement)
+      dialog.close()
+      // What showModal's close does by itself: the focus back where it came from
+      const back = opener.current
+      if (!modal && inside && (back instanceof HTMLElement || back instanceof SVGElement)) {
+        back.focus({ preventScroll: true })
+      }
+    }
     setShowing(open)
-  }, [open])
+  }, [open, modal])
+
+  // Esc, which only a modal dialog has of its own
+  useEffect(() => {
+    if (modal || !open) return undefined
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.preventDefault()
+      onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [modal, open, onClose])
+
+  // Tab and Shift+Tab go round the sheet, as in a modal one
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDialogElement>) => {
+    if (modal || event.key !== 'Tab') return
+    const stops = [...event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+      (element) => element.tabIndex >= 0,
+    )
+    const first = stops[0]
+    const last = stops.at(-1)
+    if (!first || !last) return
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
 
   const handleCancel = (event: SyntheticEvent) => {
     event.preventDefault()
@@ -57,27 +125,67 @@ export function Drawer({ open, onClose, title, children }: DrawerProps) {
   }
 
   return (
-    <Sheet
-      ref={ref}
-      aria-labelledby={titleId}
-      onCancel={handleCancel}
-      onClose={handleNativeClose}
-      onClick={handleClick}
-    >
-      {open && (
-        <Content>
-          <Header>
-            <Title id={titleId}>{title}</Title>
-            <Button $variant="ghost" $size="sm" onClick={onClose}>
-              {t('common.close')}
-            </Button>
-          </Header>
-          {showing && <Body>{children}</Body>}
-        </Content>
-      )}
-    </Sheet>
+    <>
+      {!modal && <Scrim aria-hidden="true" data-open={open ? '' : undefined} onClick={onClose} />}
+      <Sheet
+        ref={ref}
+        aria-labelledby={titleId}
+        aria-modal={modal ? undefined : true}
+        data-light={modal ? undefined : ''}
+        onCancel={handleCancel}
+        onClose={handleNativeClose}
+        onClick={handleClick}
+        onKeyDown={handleKeyDown}
+      >
+        {/* A light sheet keeps its content until it has closed: the focus goes back from inside it,
+            not from a removed button (a forced style recalculation of the page) */}
+        {(open || (!modal && showing)) && (
+          <Content>
+            <Header>
+              <Title id={titleId}>{title}</Title>
+              <Button $variant="ghost" $size="sm" onClick={onClose}>
+                {t('common.close')}
+              </Button>
+            </Header>
+            {showing && <Body>{children}</Body>}
+          </Content>
+        )}
+      </Sheet>
+    </>
   )
 }
+
+const FOCUSABLE =
+  'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]'
+
+/** Where show() puts the focus: the first control that takes it (here always at least Close) */
+function focusFirst(dialog: HTMLDialogElement): void {
+  const target =
+    dialog.querySelector<HTMLElement>('[autofocus]') ??
+    [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].find((element) => element.tabIndex >= 0)
+  target?.focus({ preventScroll: true })
+}
+
+// Above the room's bar (10, 11), as the top layer was; the sheet after it in the page, so over it
+const LIGHT_LAYER = 12
+
+// Always there, on a layer of its own, and shown by its opacity: one that came and went was a new
+// layer over the whole page, every layer of it worked out again (over promotion's full board some
+// 20 ms of a slowed phone's frame), and its whole screen painted
+const Scrim = styled.div`
+  position: fixed;
+  inset: 0;
+  z-index: ${LIGHT_LAYER};
+  background: ${color.overlay};
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
+
+  &[data-open] {
+    opacity: 1;
+    pointer-events: auto;
+  }
+`
 
 const slideUp = keyframes`
   from {
@@ -106,6 +214,12 @@ const Sheet = styled.dialog`
 
   &::backdrop {
     background: ${color.overlay};
+  }
+
+  &[data-light] {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: ${LIGHT_LAYER};
   }
 
   @media (prefers-reduced-motion: reduce) {

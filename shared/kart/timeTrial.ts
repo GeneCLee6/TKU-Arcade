@@ -124,14 +124,17 @@ export function nearestRoadPoint(
   let best = 0
   let bestDistance = Infinity
   const levels = y !== undefined && hasLevels(road)
-  road.forEach((point, index) => {
+  // 2026-11-30 (docs/KART-PERF.md §19): a loop, not a callback (whose captured best distance was a
+  // new number each time it changed); the same sums in the same order
+  for (let index = 0; index < road.length; index++) {
+    const point = road[index]!
     const distance =
       (point.x - x) ** 2 + (point.z - z) ** 2 + (levels ? levelPenalty(point.y ?? 0, y) : 0)
     if (distance < bestDistance) {
       bestDistance = distance
       best = index
     }
-  })
+  }
   return best
 }
 

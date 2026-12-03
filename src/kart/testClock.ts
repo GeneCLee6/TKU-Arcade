@@ -10,7 +10,16 @@ import type { KartInput, KartState } from '../../shared/kart/physics.ts'
 
 export interface KartTestHook {
   /** Set by the test: the race steps only when asked */
-  readonly manual: true
+  readonly manual?: true
+  /**
+   * Set by the test (2026-12-01, e2e/kartClock.ts `pacedClock`): the race keeps up with the wall
+   * clock however slowly the page draws. A frame normally takes at most a quarter of a second of
+   * steps (shared/kart/clock.ts, a tab that slept), so under a busy machine's software drawing, a
+   * frame of half a second or more, the race fell behind the wall and a one-lap race ran on for
+   * minutes: the test ran out of time waiting. Never faster than the wall: a room's clock (online,
+   * or the computer karts' in this browser) is the wall's
+   */
+  readonly paced?: true
   /**
    * Set by the race: runs `steps` steps (a frame takes up to PER_FRAME of them), stopping early after
    * the first step where `until` holds. Resolves with how many ran. A new call replaces one waiting
@@ -32,6 +41,14 @@ export interface TestClock {
   take(): number
   /** After each step: true when the test's request is done (the frame then stops stepping) */
   stepped(state: KartState, input: KartInput): boolean
+}
+
+/** At most this long a frame is taken whole on a paced clock (seconds of wall) */
+export const PACED_FRAME_SECONDS = 2
+
+/** Whether a test asked the race to keep up with the wall (`paced`); never, outside tests */
+export function testPaced(): boolean {
+  return typeof window !== 'undefined' && window.__kartTest?.paced === true
 }
 
 /** The test's clock, when a test asked for it; null otherwise (always, outside tests) */
