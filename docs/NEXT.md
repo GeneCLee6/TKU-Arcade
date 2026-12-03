@@ -86,6 +86,7 @@
 ### 1.4 平台
 
 - 每 PR 預覽 Worker、CI、`main` 自動部署（#1）；視覺回歸與 axe 進 CI（#48）。
+- 陞官圖版面 e2e 進 CI（2026-12-03，`ci.yml` 的 `promotion` job，兩片平行）：`promotion-fit`、`promotion-steady`、`promotion-full` 除了整局對打與等決定的幾支（各要數分鐘，仍只在本機跑）都在 Playwright 容器跑。
 - **巡檢後續**（#178，`ARCHITECTURE.md` §4.96）：手機橫拿的駕訓班邀請放進 `/kart` 頂列（編輯器、重播檔連結收進選單）；陞官圖橫拿圖版佔滿操作列以上、頁面捲到圖版；全螢幕比賽中瀏覽器自己的 Esc 也打開暫停選單；卡丁車 e2e 的測試時鐘（`window.__kartTest`，只在測試開啟），4× CPU 節流下偶發的 5 支連跑 5 次都過。
 - 首屏預算：`npm run budget -- --chunks`，上限在 `scripts/check-budget.mjs`（#31、#80、#128）；卡丁車全部 chunk 合計只報不擋、擋「從選單進比賽」480（2026-11-23，`KART-PERF.md` §12）；陞官圖完整版的圖版元件與句子隨圖版資料載入，首屏 146.2 → 139.7 kB，離開警告區（#142）。lint 0 警告（#142）。
 - `check-i18n` 讀語法樹找裸字串（JSX 子節點與條件式裡的字串、各種寫法的可見屬性、`toast`／`alert`／`fillText`、`document.title`），豁免 `// i18n-ignore`／`// i18n-ignore-next-line`；規則在 `DESIGN.md` §5（#137）。
