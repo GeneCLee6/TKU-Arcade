@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { lazy, memo, Suspense, useEffect, useRef, useState, type CSSProperties } from 'react'
 import styled, { keyframes } from 'styled-components'
 import type { FullArt } from '../../../../shared/games/promotion/boardFull.ts'
 import type {
@@ -338,7 +338,7 @@ export default function FullScreen({ room, game }: GameScreenProps) {
               money={moneyOf(player)}
               turn={player.seat === activeSeat}
               pressed={selected === player.cell}
-              onClick={() => showSeat(player.cell)}
+              onShow={showSeat}
             />
           ))
         }
@@ -543,14 +543,16 @@ export default function FullScreen({ room, game }: GameScreenProps) {
  * A seat in the strip over the board: their colour, name, the hat of their office, silver, and what
  * they hold (degree, household). Retired and exiled seats are marked in words, not by colour alone
  */
-function SeatChip({
+// 2026-12-03 (docs/BOARD-PERF.md §10): memoised, so that a pick or a close renders again only the
+// chips it presses or lets go
+const SeatChip = memo(function SeatChip({
   art,
   player,
   name,
   money,
   turn,
   pressed,
-  onClick,
+  onShow,
 }: {
   /** The watermark of the seat's cell; null until the board's data is there */
   art: FullArt | null
@@ -559,7 +561,8 @@ function SeatChip({
   money: number
   turn: boolean
   pressed: boolean
-  onClick(): void
+  /** Shows the details of the seat's cell */
+  onShow(cell: string): void
 }) {
   const t = useT()
   const knob = fullKnob(player.rank)
@@ -584,7 +587,7 @@ function SeatChip({
       $turn={turn}
       $done={player.status !== 'active'}
       aria-pressed={pressed}
-      onClick={onClick}
+      onClick={() => onShow(player.cell)}
       data-seat-chip={player.seat}
       data-social-seat={player.seat}
       data-status={player.status}
@@ -613,7 +616,7 @@ function SeatChip({
       )}
     </Chip>
   )
-}
+})
 
 function SoundButton() {
   const t = useT()

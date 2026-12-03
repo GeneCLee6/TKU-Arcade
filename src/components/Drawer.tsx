@@ -43,12 +43,30 @@ export function Drawer({ open, onClose, title, children, modal = true }: DrawerP
   const [showing, setShowing] = useState(false)
   const opener = useRef<Element | null>(null)
   const focusFrame = useRef(0)
+  const closeFrame = useRef(0)
+  // 2026-12-03 (docs/BOARD-PERF.md §10): what a light sheet showed last, kept while it closes. The
+  // parent's content goes as it closes (a cell's sheet has nothing to say of no cell), and the sheet
+  // stays a frame longer than that (below): nothing in it changes with the tap
+  const [shown, setShown] = useState({ title, children })
+  if (open && (shown.title !== title || shown.children !== children)) setShown({ title, children })
 
-  useEffect(() => () => cancelAnimationFrame(focusFrame.current), [])
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(focusFrame.current)
+      cancelAnimationFrame(closeFrame.current)
+    },
+    [],
+  )
 
   useEffect(() => {
     const dialog = ref.current
     if (!dialog) return
+    // Opened again while closing: it is still open, and stays
+    if (open && closeFrame.current) {
+      cancelAnimationFrame(closeFrame.current)
+      closeFrame.current = 0
+      dialog.removeAttribute('data-closing')
+    }
     if (open && !dialog.open) {
       opener.current = document.activeElement
       if (modal) dialog.showModal()
@@ -68,12 +86,29 @@ export function Drawer({ open, onClose, title, children, modal = true }: DrawerP
     if (!open && dialog.open) {
       cancelAnimationFrame(focusFrame.current)
       focusFrame.current = 0
-      const inside = dialog.contains(document.activeElement)
-      dialog.close()
-      // What showModal's close does by itself: the focus back where it came from
-      const back = opener.current
-      if (!modal && inside && (back instanceof HTMLElement || back instanceof SVGElement)) {
-        back.focus({ preventScroll: true })
+      if (modal) dialog.close()
+      else {
+        // 2026-12-03 (docs/BOARD-PERF.md §10): first only out of sight (its own layer's opacity, as
+        // the backdrop's), and closed for real a frame after that has painted. Closed with the tap,
+        // the focus went back to the cell there and then (a style recalculation and a layout of the
+        // page React had just changed), its focus ring painted the whole board again, and the sheet
+        // out of the page laid all of its layers out again: some 30 to 60 ms of a slowed phone's Esc.
+        // Not close() then either, but the attribute, as it opened: close() works out the page's
+        // style on the spot (its toggle events)
+        if (!closeFrame.current) {
+          dialog.setAttribute('data-closing', '')
+          closeFrame.current = requestAnimationFrame(() => {
+            closeFrame.current = requestAnimationFrame(() => {
+              closeFrame.current = 0
+              // What showModal's close does by itself: the focus back where it came from
+              returnFocus(dialog, opener.current)
+              dialog.removeAttribute('open')
+              dialog.removeAttribute('data-closing')
+              setShowing(false)
+            })
+          })
+        }
+        return
       }
     }
     setShowing(open)
@@ -124,6 +159,8 @@ export function Drawer({ open, onClose, title, children, modal = true }: DrawerP
     if (event.target === event.currentTarget) onClose()
   }
 
+  const closing = !modal && !open
+
   return (
     <>
       {!modal && <Scrim aria-hidden="true" data-open={open ? '' : undefined} onClick={onClose} />}
@@ -137,17 +174,18 @@ export function Drawer({ open, onClose, title, children, modal = true }: DrawerP
         onClick={handleClick}
         onKeyDown={handleKeyDown}
       >
-        {/* A light sheet keeps its content until it has closed: the focus goes back from inside it,
-            not from a removed button (a forced style recalculation of the page) */}
+        {/* A light sheet keeps its content, as it last was, until its closing has painted: the
+            focus goes back from inside it, not from a removed button (a forced style recalculation
+            of the page), and nothing in it changes with the tap */}
         {(open || (!modal && showing)) && (
           <Content>
             <Header>
-              <Title id={titleId}>{title}</Title>
+              <Title id={titleId}>{closing ? shown.title : title}</Title>
               <Button $variant="ghost" $size="sm" onClick={onClose}>
                 {t('common.close')}
               </Button>
             </Header>
-            {showing && <Body>{children}</Body>}
+            {showing && <Body>{closing ? shown.children : children}</Body>}
           </Content>
         )}
       </Sheet>
@@ -157,6 +195,12 @@ export function Drawer({ open, onClose, title, children, modal = true }: DrawerP
 
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]'
+
+/** Back to what had it before the sheet, if it is still in the sheet */
+function returnFocus(dialog: HTMLDialogElement, back: Element | null): void {
+  if (!dialog.contains(document.activeElement)) return
+  if (back instanceof HTMLElement || back instanceof SVGElement) back.focus({ preventScroll: true })
+}
 
 /** Where show() puts the focus: the first control that takes it (here always at least Close) */
 function focusFirst(dialog: HTMLDialogElement): void {
@@ -220,6 +264,13 @@ const Sheet = styled.dialog`
     position: fixed;
     inset: auto 0 0;
     z-index: ${LIGHT_LAYER};
+    will-change: opacity;
+  }
+
+  /* Closing: out of sight for a frame before it closes, on the compositor alone (see Drawer) */
+  &[data-closing] {
+    opacity: 0;
+    pointer-events: none;
   }
 
   @media (prefers-reduced-motion: reduce) {
