@@ -231,7 +231,41 @@ const branchPads = [
   ...padsAlong(cyclePath, [[Math.min(cyclePath.length - 3, slotAt + 6), 0]], { length: 12, width: 6 }),
 ]
 
-const cleared = gatesClearOf(road, made.gates, made.respawns, branches)
+const branchCleared = gatesClearOf(road, made.gates, made.respawns, branches)
+
+/**
+ * No respawn point right beside a cart (2026-12-03): one a point or two past a cart is, the other way round
+ * (reverse.ts turns it round where it stands), a kart put back facing the cart from a few metres,
+ * the road's middle always under one of them, and the careful autopilot and the average driver sat
+ * there for good (`npm run kart:board-walls`). Moved three points past it along the straight (the
+ * promenade is straight there, so the gate keeps its direction): three points clear either way
+ */
+const NEAR_CART = 2
+const cleared = (() => {
+  const gates = [...branchCleared.gates]
+  const respawns = [...branchCleared.respawns]
+  respawns.forEach((spot, k) => {
+    if (k === 0) return
+    let index = 0
+    let best = Infinity
+    road.forEach((point, i) => {
+      const d = Math.hypot(point.x - spot.x, point.z - spot.z)
+      if (d < best) {
+        best = d
+        index = i
+      }
+    })
+    const cart = BALI_OBSTACLES.find((one) => Math.abs(index - one.at) <= NEAR_CART)
+    if (!cart) return
+    const to = road[cart.at + 3]!
+    const dx = to.x - road[index]!.x
+    const dz = to.z - road[index]!.z
+    const gate = gates[k]!
+    gates[k] = { ax: gate.ax + dx, az: gate.az + dz, bx: gate.bx + dx, bz: gate.bz + dz }
+    respawns[k] = { ...spot, x: to.x, z: to.z }
+  })
+  return { gates, respawns }
+})()
 
 export const BALI: TrackJson = {
   format: TRACK_FORMAT,

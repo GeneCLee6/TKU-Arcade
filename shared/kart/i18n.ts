@@ -18,9 +18,6 @@ import type { KartOnlineKey } from './i18n.online.ts'
 const en = {
   'kart.spike.title': 'Kart physics test',
   'kart.spike.course': 'Course',
-  // 2026-11-23 (docs/KART-WORLD.md §4.5): the season now, and what it brought
-  'kart.seasonNow': 'Season {season}',
-  'kart.newCourse': '{name} · NEW',
   'kart.spike.soundOn': 'Sound on',
   'kart.spike.soundOff': 'Sound off',
   'kart.sound.title': 'Sound',
@@ -401,8 +398,6 @@ export type KartMessageKey =
 const zhTW: Record<keyof typeof en, string> = {
   'kart.spike.title': '卡丁車物理測試',
   'kart.spike.course': '場地',
-  'kart.seasonNow': '第 {season} 季',
-  'kart.newCourse': '{name} · NEW',
   'kart.spike.soundOn': '聲音開',
   'kart.spike.soundOff': '聲音關',
   'kart.sound.title': '聲音',

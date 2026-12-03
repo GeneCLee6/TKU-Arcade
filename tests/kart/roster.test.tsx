@@ -4,7 +4,7 @@ import { KART_MESSAGES } from '../../shared/kart/i18n.ts'
 import type { RoomMember } from '../../shared/protocol.ts'
 import { registerMessages, translate } from '../../src/i18n/t.ts'
 import { loadBody, loadDriver } from '../../src/kart/bodies.ts'
-import { KART_IDS, KARTS, kartSpec } from '../../shared/kart/karts.ts'
+import { KART_IDS, KARTS } from '../../shared/kart/karts.ts'
 import RoomGarage from '../../src/kart/roster/RoomGarage.tsx'
 import { RosterPicker } from '../../src/kart/roster/RosterPicker.tsx'
 
@@ -74,8 +74,7 @@ describe('the garage (e10-t05)', () => {
     expect(onKart).toHaveBeenCalledWith('cormorant')
     fireEvent.click(screen.getByRole('tab', { name: 'Expert' }))
     // Karts first, then bikes
-    // 2026-11-23: as they stand this season (the kite, season 1's flagship, is an expert now)
-    const experts = KARTS.map((one) => kartSpec(one.id)).filter((one) => one.tier === 'expert')
+    const experts = KARTS.filter((one) => one.tier === 'expert')
     expect(ids()).toEqual([
       ...experts.filter((one) => one.kind === 'kart').map((one) => one.id),
       ...experts.filter((one) => one.kind === 'bike').map((one) => one.id),

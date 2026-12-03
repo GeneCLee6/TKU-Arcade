@@ -25,7 +25,6 @@ export const KART_IDS = [
   'otter',
   'cormorant',
   'kite',
-  'magpie',
 ] as const
 
 export const RACE_TRACK_IDS = [

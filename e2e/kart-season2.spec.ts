@@ -2,9 +2,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { trackLedges } from '../shared/kart/ledges.ts'
 import { raceTrack } from '../shared/kart/tracks/registry.ts'
 
-// 2026-11-23 (docs/KART-WORLD.md §4.5, docs/ARCHITECTURE.md §4.98): season 2. /kart's menu says the
-// season and marks its two tracks NEW; each opens from the course picker and draws; on the Bali Left
-// Bank the master driver (`?autopilot=master`) flies off the first ramp onto the observation deck.
+// Season 2's two tracks (docs/KART-WORLD.md §4.5): each opens from /kart's course picker and draws;
+// on the Bali Left Bank the master driver (`?autopilot=master`) flies off the first ramp onto the observation deck.
 // Headless Chromium draws with a software renderer (the flag lets it).
 test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader'] } })
 test.setTimeout(360_000)
@@ -24,18 +23,16 @@ const prepare = async (page: Page) => {
   })
 }
 
-test('the season and its two new tracks open from the course picker', async ({ page }) => {
+test('the two season 2 tracks open from the course picker', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   await prepare(page)
   await page.goto('/kart')
   await expect(page.locator('canvas')).toBeVisible()
-  await expect(page.getByTestId('kart-season-now')).toHaveText('Season 2')
   const picker = page.getByTestId('kart-course')
-  await expect(picker.locator('option[data-new]')).toHaveCount(4)
   for (const [id, name] of [
-    ['beitou', 'Beitou Hot Spring Climb · NEW'],
-    ['bali', 'Bali Left Bank · NEW'],
+    ['beitou', 'Beitou Hot Spring Climb'],
+    ['bali', 'Bali Left Bank'],
   ] as const) {
     await picker.selectOption(id)
     await expect(page).toHaveURL(new RegExp(`track=${id}`))

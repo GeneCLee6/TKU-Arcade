@@ -22,7 +22,6 @@ import {
   KART_SERIES,
   KART_STATS,
   KART_TIERS,
-  CURRENT_SEASON,
   KARTS,
   kartSpec,
   STAT_MAX,
@@ -35,7 +34,6 @@ import {
 } from '../../../shared/kart/karts.ts'
 import type { KartRosterKey } from '../../../shared/kart/i18n.roster.ts'
 import { trackMeta } from '../../../shared/kart/meta.ts'
-import { isNewKart } from '../../../shared/kart/season.ts'
 import type { MessageParams } from '../../i18n/t.ts'
 import { clippedFill, displayType, monoType, SLANT } from '../../styles/esports.ts'
 import { color, fontSize, space } from '../../styles/tokens.ts'
@@ -125,13 +123,7 @@ export function RosterPicker({
   )
   return (
     <Picker data-testid="kart-roster">
-      <Label id={`${ids}kart`}>
-        {t('kart.roster.kart')}
-        {/* 2026-11-23 (shared/kart/season.ts): the season now */}
-        <SeasonMark data-testid="kart-roster-season">
-          {t('kart.season', { season: CURRENT_SEASON })}
-        </SeasonMark>
-      </Label>
+      <Label id={`${ids}kart`}>{t('kart.roster.kart')}</Label>
       {preview}
       {meta && (
         <Meta data-testid="kart-meta" data-track={track}>
@@ -197,7 +189,6 @@ export function RosterPicker({
                 ? `${t('kart.kind.bike')} · ${t(`kart.tier.${one.tier}`)}`
                 : `${t(`kart.trait.${one.series}`)} · ${t(`kart.tier.${one.tier}`)}`}
               {picks.includes(one.id) && <PickMark>{` · ${t('kart.meta.pickShort')}`}</PickMark>}
-              {isNewKart(one.id) && <NewMark data-new="true">{` · ${t('kart.roster.new')}`}</NewMark>}
             </Tier>
           </Choice>
         ))}
@@ -211,11 +202,6 @@ export function RosterPicker({
           <Tag $flagship={spec.tier === 'flagship'}>{t(`kart.tier.${spec.tier}`)}</Tag>
           {spec.tier === 'flagship' && spec.season !== undefined && (
             <Tag data-testid="kart-season">{t('kart.season', { season: spec.season })}</Tag>
-          )}
-          {isNewKart(kart) && (
-            <Tag $flagship data-testid="kart-new">
-              {t('kart.roster.new')}
-            </Tag>
           )}
           {picks.includes(kart) && <Tag data-testid="kart-picked-meta">{t('kart.meta.pick')}</Tag>}
           {spec.kind === 'bike' && BIKE_TAGS.map((key) => <Tag key={key}>{t(key)}</Tag>)}
@@ -345,20 +331,6 @@ const Tags = styled.div`
   display: flex;
   flex-wrap: wrap;
   gap: ${space.xs}px;
-`
-
-const SeasonMark = styled.span`
-  margin-left: ${space.sm}px;
-  padding: 1px ${space.xs}px;
-  color: ${color.bg};
-  background: ${color.accent};
-  font-size: ${fontSize.sm}px;
-  font-weight: 800;
-`
-
-const NewMark = styled.span`
-  color: ${color.accent};
-  font-weight: 800;
 `
 
 const Tag = styled.span<{ $strong?: boolean; $flagship?: boolean }>`

@@ -33,7 +33,6 @@ export const BODY_FAMILY: Readonly<Record<KartId, BodyFamily>> = {
   cormorant: 'item',
   // 2026-11-21: the season flagships (flagshipBodies.ts)
   kite: 'flagship',
-  magpie: 'flagship',
 }
 
 const LOADERS: Readonly<
