@@ -118,7 +118,8 @@ export async function handleLobby(
 }
 
 /**
- * /ws/lobby?game=<id> (2026-11-23, shared/lobby-feed.ts): the game's room list, pushed by the LobbyDO.
+ * /ws/lobby?game=<id> (2026-11-23, shared/lobby-feed.ts): the game's room list, pushed by the LobbyDO;
+ * without `game` (2026-12-04) the home page's, the open rooms of every game.
  * Same origin only, a game this site has, and LOBBY_WATCHES_PER_ADDRESS upgrades a minute per
  * address in this instance (memory only: a page opens one and keeps it, so a shared limiter's extra
  * request is not worth it). The LobbyDO caps how many are open at once (worker/lobby-feed.ts)
@@ -137,8 +138,9 @@ export async function handleLobbySocket(
   if (origin !== null && origin !== url.origin) {
     return Response.json({ error: 'forbidden_origin' }, { status: 403, headers: noStore })
   }
+  // No game (2026-12-04): the home page's list, every game's open rooms
   const game = url.searchParams.get('game')
-  if (game === null || !getGame(game)) {
+  if (game !== null && !getGame(game)) {
     return Response.json({ error: 'unknown_game' }, { status: 400, headers: noStore })
   }
   const address = clientAddress(request)

@@ -1,6 +1,7 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, memo, Suspense, useState } from 'react'
 import styled, { keyframes } from 'styled-components'
 import { getGameCard } from '../../shared/games/lobby.ts'
+import type { RoomListing } from '../../shared/protocol.ts'
 import { useT } from '../i18n/useT.ts'
 import { gameTitle } from '../lib/gameTitle.ts'
 import {
@@ -23,7 +24,7 @@ const PublicRoomFilters = lazy(() => import('./PublicRoomFilters.tsx'))
 export function PublicRooms() {
   const t = useT()
   const navigate = useNavigate()
-  const { rooms, failed } = usePublicRooms()
+  const { rooms, failed, live } = usePublicRooms()
   // A game that is not on offer stays out even if someone made a room of it by hand
   const listed = (rooms ?? []).filter(({ gameId }) => getGameCard(gameId)?.meta.unlisted !== true)
   // e1-t15: which game, and room for how many of us
@@ -33,7 +34,7 @@ export function PublicRooms() {
   const most = Math.max(1, ...listed.map(freeSeatsOf))
 
   return (
-    <section>
+    <section data-testid="public-rooms" data-live={live}>
       <Heading>
         <Live aria-hidden="true" />
         {t('lobby.publicRooms.heading')}
@@ -58,25 +59,7 @@ export function PublicRooms() {
       {shown.length > 0 && (
         <List>
           {shown.map((room) => (
-            <Row key={room.id} $hue={gameHue(room.gameId)}>
-              <Facts>
-                <RoomGame>{gameTitle(t, room.gameId)}</RoomGame>
-                <Detail>
-                  {t('lobby.publicRooms.detail', {
-                    host: room.host,
-                    seated: room.seated,
-                    max: room.maxSeats,
-                  })}
-                </Detail>
-              </Facts>
-              <Button
-                $variant="secondary"
-                aria-label={t('lobby.publicRooms.joinNamed', { host: room.host })}
-                onClick={() => navigate(`/r/${room.id}`)}
-              >
-                {t('lobby.publicRooms.join')}
-              </Button>
-            </Row>
+            <RoomRow key={room.id} room={room} />
           ))}
         </List>
       )}
@@ -97,6 +80,45 @@ export function PublicRooms() {
     </section>
   )
 }
+
+/**
+ * One room (2026-12-04): its own memo, so a pushed change re-renders that room's row only. Compared
+ * by what it shows, since a poll's answer brings new objects for the same rooms
+ */
+const RoomRow = memo(
+  function RoomRow({ room }: { room: RoomListing }) {
+    const t = useT()
+    const navigate = useNavigate()
+    return (
+      <Row $hue={gameHue(room.gameId)}>
+        <Facts>
+          <RoomGame>{gameTitle(t, room.gameId)}</RoomGame>
+          <Detail>
+            {t('lobby.publicRooms.detail', {
+              host: room.host,
+              seated: room.seated,
+              max: room.maxSeats,
+            })}
+          </Detail>
+        </Facts>
+        <Button
+          $variant="secondary"
+          aria-label={t('lobby.publicRooms.joinNamed', { host: room.host })}
+          onClick={() => navigate(`/r/${room.id}`)}
+        >
+          {t('lobby.publicRooms.join')}
+        </Button>
+      </Row>
+    )
+  },
+  (a, b) =>
+    a.room === b.room ||
+    (a.room.id === b.room.id &&
+      a.room.gameId === b.room.gameId &&
+      a.room.host === b.room.host &&
+      a.room.seated === b.room.seated &&
+      a.room.maxSeats === b.room.maxSeats),
+)
 
 const Heading = styled.h2`
   display: flex;

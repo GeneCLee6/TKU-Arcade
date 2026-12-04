@@ -12,6 +12,7 @@
 | Worker | `worker/rooms.ts` `handleRoomSocket` | Origin 檢查、每位址升級限制（`LimiterDO`）、轉給 RoomDO |
 | RoomDO | `worker/room.ts`、`worker/room-host.ts` | hibernation、`ping`→`pong` 自動回應（不叫醒物件）、每 15 s 的 sweep 讀自動回應時間、45 s 離線→`absent`／轉房主、90 s 讓座（等待／結束時） |
 | 卡丁車房間列表（2026-11-23） | `src/lib/lobbyFeed.ts`、`worker/lobby.ts`、`worker/lobby-feed.ts` | `/ws/lobby?game=kart` 推送公開房的變化；同樣的心跳與退避，隱藏分頁放掉；推不了就退回 10 s 輪詢（§6） |
+| 大廳首頁公開房（2026-12-04） | `src/lib/usePublicRooms.ts`、`src/components/PublicRooms.tsx`，其餘同上 | `/ws/lobby`（不帶 game）推送可加入的房；首屏先 GET 一次、推送程式之後才載入；閒置 5 分鐘放掉；斷線之間與推不了時退回 15 s 輪詢（§7） |
 
 ## 2. 查到的斷線原因
 
@@ -138,9 +139,55 @@ LobbyDO 喚醒次數只跟「房間變化」有關（本來就有的回報 RPC�
 
 ### 6.3 還沒做
 
-- 大廳首頁的公開房列表**沒有**改（還是 15 秒輪詢，分頁隱藏時停）。首屏 102.2／103 kB，推送客戶端（約 1 kB gzip）只能首屏後 lazy 載入；首頁的列表只列「可以加入的房」，晚 15 秒的代價比卡丁車列表小，所以先不動。要做時：`watchLobby` 支援 `game` 為空（全部遊戲、只列可加入的）並在 LobbyDO 加一個 `game:*` 標籤。
+- ~~大廳首頁的公開房列表還是 15 秒輪詢~~：2026-12-04 改成推送，見 §7。
 - 「RoomDO 回報 LobbyDO 失敗」時只靠下一個事件或掃描重試（原本就這樣），那段時間推送也不會有。
 
 ### 6.4 測試
 
 `tests/lib/lobbyFeed.test.ts`（完整列表＋差異照順序、`pong` 與壞 frame 不理、心跳與沒聲音就重開、斷線退避重連、連 3 次失敗改輪詢、4429／版本不合立刻改輪詢、沒有 WebSocket、隱藏分頁放掉回來重開）、`tests/worker/lobby-feed.test.ts`（每站／每位址上限、`feedChange` 的新增／變化／心跳不送／移除／暫停、`LobbyBoard.changed` 跟著回報與逾時、頁面拼出的列表等於 `GET /api/lobby` 的、`/ws/lobby` 的位址雜湊、Origin、遊戲、426、超過額度 4429 不叫醒 LobbyDO）、`tests/kart/onlineView.test.tsx`（推送的列表即時出現與更新、不再定時輪詢；其他測試照舊走輪詢）、`e2e/kart-online.spec.ts`（Bob 先開列表，Ann 快速加入開房，Ann 進到等待室後 2 秒內 Bob 的列表出現那一列，不按重新整理）。
+
+## 7. 大廳首頁公開房改推送（2026-12-04，`feat/smooth-lobby-push`）
+
+擁有者第一優先是畫面順暢。首頁公開房原本每 15 秒 `GET /api/lobby`、每次整份列表重畫：手機上是週期性的小卡頓，也是一直在跑的流量。現在跟卡丁車列表（§6）共用 LobbyDO 的推送通道，只送差異、只重畫變了的那一列。
+
+### 7.1 怎麼運作
+
+- **路徑**：`/ws/lobby?v=1`，不帶 `game`（`lobbyFeedPath(null)`）。Worker 的檢查跟 §6 一樣（同站 `Origin`、每位址每分鐘 30 次升級）；帶了 `game` 但不是遊戲（包括空字串）照舊 400。
+- **LobbyDO**：沒有 `game` 的 socket 記成 `HOME_FEED`（`'*'`）、標籤 `game:*`，跟卡丁車列表共用同一個上限（全站 1,000、每位址 12）。第一個 frame 是 `feedFirst`：**每款沒暫停的遊戲裡可以加入的房，全部**（不先截 50 間：頁面自己用 `lobbyRooms(…, null)` 排序截斷，前面的房滿了，第 51 間才補得上來）。之後每次房間回報，`feedSends` 同時算出「那款遊戲的列表」與「首頁」各要送什麼：首頁的 `homeChange` 只看 `isOpenRoom`（等待中、沒密碼、有空位），所以房間滿了、上鎖、開賽在首頁是 `gone`，有人離開又空出位子時再以 `room` 回來；房間的 4 分鐘心跳回報兩邊都不送。
+- **頁面**（`usePublicRooms`）：
+  1. 首屏照舊先 `GET /api/lobby` 一次，畫面先有東西。
+  2. 那次回答之後才 `import('./lobbyFeed.ts')`（自己的 chunk，約 1.5 kB gzip），以 `watchLobby(null, …, { idleMs: 5 分鐘 })` 開推送。推送的完整列表到了之後就不再輪詢；之後才到的 GET 回答比較舊，丟掉。
+  3. `watchLobby` 多一個 `onState`：`live`（收到完整列表）、`retrying`（掉了、正在重連）、`resting`（隱藏分頁或閒置，刻意放掉）。`retrying` 期間照舊每 15 秒輪詢，重連時間再長列表也不會凍住；`resting` 不輪詢。推不了（沒有 `WebSocket`、連 3 次都在列表前斷、4429、版本不合、chunk 載不到）就一直輪詢，跟以前一樣。
+  4. 分頁隱藏：socket 放掉、不輪詢。回到前景：立刻 GET 一次，同時重開 socket，完整列表到了就接手。
+  5. **閒置**：頁面 5 分鐘沒有 `pointerdown`／`keydown`／`scroll`／`focusin`（document 上 capture、passive，只記時間；一個計時器，不是每個事件都重設）就放掉 socket，下一次碰頁面立刻重開並拿到完整列表。所以放著不動的分頁最多佔一條連線 5 分鐘。
+- **只重畫變了的**：一列是 `RoomRow`（`memo`，以顯示的欄位比較：id、遊戲、房主、人數、座位數；key 是房號）。推送時沒變的房間是同一個物件、輪詢時是內容相同的新物件，兩種都不重畫；整份列表內容沒變的輪詢回答連父元件都不重畫（`sameRooms`）。
+- 列表的 `<section>` 有 `data-live`（e2e 用，畫面上沒有字）。
+
+### 7.2 首屏預算
+
+大廳（入口＋語言）**102.3 kB → 102.3 kB／103 kB**，沒動：`PublicRooms` 本來就是首屏後的 lazy chunk，推送客戶端 `lobbyFeed` 又是另一個 chunk，等第一次 GET 回來才載入。
+
+### 7.3 成本與連線數（Cloudflare 免費方案）
+
+免費方案：Workers 每日 10 萬次請求；Durable Objects 每日 10 萬次請求、13,000 GB-s 執行時間；WebSocket 連上 DO 算 1 次請求，**收到的** WebSocket 訊息每 20 則算 1 次；休眠中的 DO 不計執行時間。下表以保守算法（把 `setWebSocketAutoResponse` 回答的 `ping` 也當成計費訊息）比較一位訪客開著首頁、分頁可見一小時：
+
+| | 輪詢（原本，15 s） | 推送 |
+| --- | --- | --- |
+| Worker 請求 | 240 | 2（開頭 GET＋升級）；斷線重連、回到前景、閒置後回來各再 1–2 |
+| LobbyDO 請求 | 最多 240（Worker 沿用 2 秒，同一 instance 的人才共用） | 1（連線）＋240 個 `ping` ÷ 20 = 12，約 13 |
+| D1 讀（暫停旗標） | 240 | 新連線時，LobbyDO 60 秒最多 1 次 |
+| LobbyDO 執行時間 | 每次 GET 叫醒 | 只在房間回報時醒（本來就會醒），跟看的人數無關；多的是對每條 socket `send` 的 CPU |
+| 看到變化 | 最晚 15 秒（＋2 秒快取） | 房間回報後立刻 |
+
+結論：每位可見訪客的 DO 請求約是輪詢的 1/18（10 萬次額度約 7,600 訪客小時／日，輪詢只有約 400），Worker 請求更少。所以推送**比輪詢便宜**，不是成本暴增；風險在「同時開著的連線數」而不是請求數，因此仍做了「頁面可見才連＋閒置 5 分鐘斷開」：
+
+- 隱藏分頁立刻放掉；閒置 5 分鐘放掉。忘在桌上的分頁最多 5 分鐘、約 1 次 DO 請求的心跳。
+- 全站 1,000 條、每位址 12 條（宿舍／校園 Wi-Fi 共用位址時第 13 個分頁起退回輪詢，也就是以前的成本），跟卡丁車列表共用。朋友圈規模遠低於此；滿了不是壞掉，只是那幾頁回到 15 秒輪詢。
+- 部署會讓所有 socket 同時斷：頁面 1–30 秒退避（往下抖 25%）重連，加上每位址每分鐘 30 次升級的限制。
+
+### 7.4 測試
+
+- `tests/worker/lobby-feed.test.ts`「the home page's feed」：`homeChange`（新增、變化、心跳不送、滿／上鎖／開賽變 `gone`、空出位子回來、暫停不送）、`feedSends`（一次變化同時送卡丁車列表與首頁、各送各的）、`feedFirst`（首頁只給可加入、排除暫停的遊戲；遊戲列表照舊）、60 間房經過一連串變化後頁面拼出的列表等於首頁 `GET /api/lobby` 的（含第 51 間補上）；`/ws/lobby` 不帶 game 會轉給 LobbyDO、`game=` 空字串 400。
+- `tests/lib/lobbyFeed.test.ts`：不帶 game 的路徑與排序；`onState` 依序 `live`→`retrying`→`live`→`resting`→`live`；閒置放掉、期間不重連、碰一下就重開、停掉後不再理事件。
+- `tests/pages/HomePage.test.tsx`：首屏是 GET 的結果；推送的完整列表、變化與 `gone` 即時出現，沒變的那列是同一個 DOM 節點；live 時不輪詢；socket 掉了退回 15 秒輪詢；隱藏時放掉、不問；回來立刻問一次並重開 socket。其他測試沒有 `WebSocket`，照舊走輪詢。
+- `e2e/lobby-push.spec.ts`：訪客先開首頁等到 `data-live`，有人開公開房、進房後 2 秒內出現在訪客的列表，第二個人入座後 2 秒內人數更新，都不重新整理。

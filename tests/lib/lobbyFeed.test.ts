@@ -146,4 +146,88 @@ describe('the pushed room list', () => {
     FakeWebSocket.last.receive(JSON.stringify({ t: 'rooms', rooms: [room('z')] }))
     expect(lists.at(-1)).toEqual(['z'])
   })
+
+  it("watches the home page's list with no game: open rooms of every game, newest first (2026-12-04)", () => {
+    const lists: string[][] = []
+    watchLobby(
+      null,
+      { onRooms: (rooms) => lists.push(rooms.map((one) => one.id)), onFallback: () => {} },
+      { createSocket: (url) => new FakeWebSocket(url) as unknown as WebSocket, doc: new FakeDoc() as unknown as Document },
+    )
+    const socket = FakeWebSocket.last
+    expect(socket.url).toMatch(/\/ws\/lobby\?v=1$/)
+    socket.open()
+    socket.receive(
+      JSON.stringify({
+        t: 'rooms',
+        rooms: [room('a', { createdAt: 1 }), room('b', { gameId: 'promotion', createdAt: 2 })],
+      }),
+    )
+    socket.receive(JSON.stringify({ t: 'room', room: room('c', { createdAt: 3 }) }))
+    socket.receive(JSON.stringify({ t: 'gone', id: 'a' }))
+    expect(lists).toEqual([['b', 'a'], ['c', 'b', 'a'], ['c', 'b']])
+  })
+
+  it('says where it stands: live, retrying between sockets, resting when hidden', () => {
+    const states: string[] = []
+    const doc = new FakeDoc()
+    watchLobby(
+      'kart',
+      { onRooms: () => {}, onFallback: () => {}, onState: (state) => states.push(state) },
+      { createSocket: (url) => new FakeWebSocket(url) as unknown as WebSocket, doc: doc as unknown as Document, random: () => 0 },
+    )
+    FakeWebSocket.last.open()
+    expect(states).toEqual([])
+    FakeWebSocket.last.receive(JSON.stringify({ t: 'rooms', rooms: [] }))
+    FakeWebSocket.last.serverClose(1006)
+    vi.advanceTimersByTime(1_000)
+    FakeWebSocket.last.open()
+    FakeWebSocket.last.receive(JSON.stringify({ t: 'rooms', rooms: [] }))
+    // A change on a live socket says nothing new
+    FakeWebSocket.last.receive(JSON.stringify({ t: 'room', room: room('a') }))
+    doc.flip(true)
+    doc.flip(false)
+    FakeWebSocket.last.open()
+    FakeWebSocket.last.receive(JSON.stringify({ t: 'rooms', rooms: [] }))
+    expect(states).toEqual(['live', 'retrying', 'live', 'resting', 'live'])
+  })
+
+  it('lets go after idleMs without a touch, and opens afresh on the next one', () => {
+    const states: string[] = []
+    const doc = new FakeDoc()
+    // Shorter than the silence that restarts a socket, which nobody answers here
+    const IDLE = 20_000
+    const stop = watchLobby(
+      null,
+      { onRooms: () => {}, onFallback: () => {}, onState: (state) => states.push(state) },
+      {
+        createSocket: (url) => new FakeWebSocket(url) as unknown as WebSocket,
+        doc: doc as unknown as Document,
+        idleMs: IDLE,
+      },
+    )
+    const live = () => {
+      FakeWebSocket.last.open()
+      FakeWebSocket.last.receive(JSON.stringify({ t: 'rooms', rooms: [] }))
+    }
+    live()
+    // A touch halfway puts it off
+    vi.advanceTimersByTime(IDLE / 2)
+    doc.dispatchEvent(new Event('pointerdown'))
+    vi.advanceTimersByTime(IDLE / 2 + 1_000)
+    expect(FakeWebSocket.last.closedByClient).toBe(false)
+    vi.advanceTimersByTime(IDLE)
+    expect(FakeWebSocket.last.closedByClient).toBe(true)
+    expect(states.at(-1)).toBe('resting')
+    // Resting: no reconnecting on its own
+    vi.advanceTimersByTime(IDLE * 5)
+    expect(FakeWebSocket.instances).toHaveLength(1)
+    doc.dispatchEvent(new Event('keydown'))
+    expect(FakeWebSocket.instances).toHaveLength(2)
+    live()
+    expect(states).toEqual(['live', 'resting', 'live'])
+    stop()
+    doc.dispatchEvent(new Event('keydown'))
+    expect(FakeWebSocket.instances).toHaveLength(2)
+  })
 })
