@@ -1,4 +1,15 @@
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import {
+  lazy,
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+} from 'react'
 import { setSoundOn, useSoundOn } from '../lib/sound.ts'
 import { loadQuality, QUALITIES, saveQuality, type Quality } from './quality.ts'
 import { KART_BODIES, loadBody, loadDriver, loadOutfit, saveBody, saveDriver, saveOutfit, type KartBody } from './bodies.ts'
@@ -33,6 +44,7 @@ import { LapSplitShow, RaceCenter, RaceClock, type RaceClockHandle } from './Rac
 import { RaceBackdropOff } from './ui/raceBackdrop.ts'
 import { SoundTap } from './ui/SoundTap.tsx'
 import type { BoardRunDone, SpikeHud, SpikeStats, SpikeTrial } from './spikeLoop.ts'
+import { createHudStore, createStore, sameButSpeed, useHud, useStore, type HudStore, type Store } from './hudStore.ts'
 import type { BoardChase } from './board/chase.ts'
 import { formatTime } from '../../shared/kart/timeTrial.ts'
 import { SPIKE_COURSES, spikeTrack, type SpikeCourse } from './courses.ts'
@@ -157,8 +169,11 @@ export function SpikePage({
   const [failure, setFailure] = useState<Failure | undefined>(() =>
     supportsWebGL2() ? undefined : 'noWebgl',
   )
-  const [stats, setStats] = useState<SpikeStats>()
-  const [hud, setHud] = useState<SpikeHud>(EMPTY_HUD)
+  // 2026-12-05 (docs/KART-PERF.md §30): what the loop hands over during the run (the HUD up to ten
+  // times a second, the numbers twice) kept outside this page's state, as the race keeps it
+  // (hudStore.ts): only the parts that show it draw again, not the whole page with its menu
+  const [statsStore] = useState(() => createStore<SpikeStats | undefined>(undefined))
+  const [hudStore] = useState(() => createHudStore(EMPTY_HUD))
   const [bindings, setBindings] = useState<Bindings>(loadBindings)
   const [rules, setRules] = useState<KartRules>(loadRules)
   const [tuning, setTuning] = useState<KartTuning>(() => loadTuning().tuning)
@@ -260,8 +275,8 @@ export function SpikePage({
     try {
       const stop = engine.startSpikeLoop(stage.current, {
         controls: () => controls.current,
-        onStats: setStats,
-        onHud: setHud,
+        onStats: statsStore.set,
+        onHud: hudStore.set,
         onCallout: (next) => setCallout((last) => ({ callout: next, id: (last?.id ?? 0) + 1 })),
         onContextLost: () => setFailure('contextLost'),
         ...(course === 'custom' ? { track: track ?? undefined } : { course }),
@@ -305,14 +320,14 @@ export function SpikePage({
       // The probe passed but three.js still could not start
       queueMicrotask(() => setFailure('noWebgl'))
     }
-  }, [course, track, autopiloted, asked, drivers, pilot, quality, body, driver, outfit, ghostPick, touchSource, coachStep, engine, hasBoard, chaseGhost])
+  }, [course, track, autopiloted, asked, drivers, pilot, quality, body, driver, outfit, ghostPick, touchSource, coachStep, engine, hasBoard, chaseGhost, statsStore, hudStore])
 
   const switchCourse = (next: PlayCourse) => {
     const url = new URL(window.location.href)
     if (next === 'arena' || next === 'custom') url.searchParams.delete('track')
     else url.searchParams.set('track', next)
     window.history.replaceState(null, '', url)
-    setHud(EMPTY_HUD)
+    hudStore.set(EMPTY_HUD)
     setTrial(undefined)
     setCourse(next)
   }
@@ -735,30 +750,8 @@ export function SpikePage({
           </Suspense>
         </Buttons>
       </TopRow>
-      {showNumbers && stats && (
-        <Numbers data-testid="kart-numbers">
-          <dt>{t('kart.spike.fps')}</dt>
-          <dd data-testid="kart-fps">{Math.round(stats.fps)}</dd>
-          <dt>{t('kart.spike.slowest')}</dt>
-          <dd>{t('kart.spike.ms', { ms: Math.round(stats.slowestMs) })}</dd>
-          <dt>{t('kart.spike.speed')}</dt>
-          <dd>{t('kart.spike.metresPerSecond', { speed: Math.round(stats.speed) })}</dd>
-          <dt>{t('kart.spike.slip')}</dt>
-          <dd>{t('kart.spike.degrees', { degrees: Math.round(stats.slipDegrees) || 0 })}</dd>
-          <dt>{t('kart.spike.drift')}</dt>
-          <dd>{t(stats.drifting ? 'kart.spike.yes' : 'kart.spike.no')}</dd>
-          <dt>{t('kart.spike.resolution')}</dt>
-          <dd>{stats.drawingBuffer}</dd>
-          <dt>{t('kart.spike.renderer')}</dt>
-          <dd>{stats.rendererName}</dd>
-          <dt>{t('kart.spike.gamepad')}</dt>
-          <dd data-testid="kart-gamepad">{stats.gamepad ?? t('kart.spike.noGamepad')}</dd>
-        </Numbers>
-      )}
-      {hud.boosting && <BoostVeil aria-hidden="true" data-testid="kart-boost-veil" />}
-      {hud.hits > 0 && (
-        <WallFlash key={`hit-${hud.hits}`} aria-hidden="true" data-testid="kart-wall-flash" />
-      )}
+      {showNumbers && <LiveNumbers t={t} store={statsStore} />}
+      <HudVeils store={hudStore} />
       {callout && <CalloutText key={`callout-${callout.id}`} t={t} callout={callout.callout} />}
       <CoachTip t={t} coach={coach} bindings={bindings} touch={touch.shown} />
       {track && (
@@ -807,7 +800,7 @@ export function SpikePage({
           />
         </MapCorner>
       )}
-      <TouchControls t={t} touch={touch} hud={hud} maxStored={tuning.maxStoredBoosts} />
+      <TouchControls t={t} touch={touch} hud={hudStore} maxStored={tuning.maxStoredBoosts} />
       {track && trial && <LapSplitShow t={t} lapTimes={trial.lapTimes} record={trial.bestLap} />}
       {track && trial && (
         <RaceCenter
@@ -825,7 +818,7 @@ export function SpikePage({
         />
       )}
       <Bottom $touch={touch.shown}>
-        <Hud t={t} hud={hud} maxStored={tuning.maxStoredBoosts} dense={touch.shown} />
+        <LiveHud t={t} store={hudStore} maxStored={tuning.maxStoredBoosts} dense={touch.shown} />
         <Hint $hidden={touch.shown}>
           <HintTitle>{t(play ? 'kart.play.title' : 'kart.spike.title')}</HintTitle>
           {touch.shown ? (
@@ -926,6 +919,60 @@ const Stage = styled.div`
   /* No double-tap zoom and no scrolling from a finger on the race */
   touch-action: none;
 `
+
+/** The HUD as the loop hands it over: draws again by itself, not the page (§30, as RaceView's) */
+const LiveHud = memo(function LiveHud({
+  store,
+  ...rest
+}: Omit<ComponentProps<typeof Hud>, 'hud'> & { readonly store: HudStore }) {
+  // The speed is read by the HUD's speed alone (§25): the rest draws again only for the rest
+  const hud = useHud(store, (one) => one, sameButSpeed) ?? store.get()
+  return <Hud {...rest} hud={hud} speedStore={store} />
+})
+
+/** The boost's veil while it burns, and the red edge after each crash */
+const HudVeils = memo(function HudVeils({ store }: { readonly store: HudStore }) {
+  const boosting = useHud(store, (one) => one.boosting)
+  const hits = useHud(store, (one) => one.hits) ?? 0
+  return (
+    <>
+      {boosting && <BoostVeil aria-hidden="true" data-testid="kart-boost-veil" />}
+      {hits > 0 && <WallFlash key={`hit-${hits}`} aria-hidden="true" data-testid="kart-wall-flash" />}
+    </>
+  )
+})
+
+/** `?fps` (or F): the loop's numbers, twice a second, drawn by this list alone */
+const LiveNumbers = memo(function LiveNumbers({
+  t,
+  store,
+}: {
+  readonly t: (key: KartMessageKey, params?: MessageParams) => string
+  readonly store: Store<SpikeStats | undefined>
+}) {
+  const stats = useStore(store, (one) => one)
+  if (!stats) return null
+  return (
+    <Numbers data-testid="kart-numbers">
+      <dt>{t('kart.spike.fps')}</dt>
+      <dd data-testid="kart-fps">{Math.round(stats.fps)}</dd>
+      <dt>{t('kart.spike.slowest')}</dt>
+      <dd>{t('kart.spike.ms', { ms: Math.round(stats.slowestMs) })}</dd>
+      <dt>{t('kart.spike.speed')}</dt>
+      <dd>{t('kart.spike.metresPerSecond', { speed: Math.round(stats.speed) })}</dd>
+      <dt>{t('kart.spike.slip')}</dt>
+      <dd>{t('kart.spike.degrees', { degrees: Math.round(stats.slipDegrees) || 0 })}</dd>
+      <dt>{t('kart.spike.drift')}</dt>
+      <dd>{t(stats.drifting ? 'kart.spike.yes' : 'kart.spike.no')}</dd>
+      <dt>{t('kart.spike.resolution')}</dt>
+      <dd>{stats.drawingBuffer}</dd>
+      <dt>{t('kart.spike.renderer')}</dt>
+      <dd>{stats.rendererName}</dd>
+      <dt>{t('kart.spike.gamepad')}</dt>
+      <dd data-testid="kart-gamepad">{stats.gamepad ?? t('kart.spike.noGamepad')}</dd>
+    </Numbers>
+  )
+})
 
 const flash = keyframes`
   from { opacity: 1; }
