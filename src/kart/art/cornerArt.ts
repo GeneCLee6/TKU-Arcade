@@ -294,7 +294,7 @@ export function buildCornerDressing(kit: ArtKit, heightAt: (index: number) => nu
   if (gates.length > 0) {
     const band = GATE_POST.height / GATE_POST.bands
     const bandGeometry = keep(new BoxGeometry(GATE_POST.width, band, GATE_POST.width))
-    // 2026-12-03 (docs/KART-PERF.md §25): both colours one mesh, each band coloured (they were two)
+    // 2026-12-03 (docs/KART-PERF.md §26): both colours one mesh, each band coloured (they were two)
     const instances = new InstancedMesh(bandGeometry, standard('#ffffff'), gates.length * GATE_POST.bands)
     const tint = new Color()
     let slot = 0

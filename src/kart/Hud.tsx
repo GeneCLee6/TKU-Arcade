@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import styled, { css, keyframes } from 'styled-components'
 import type { KartMessageKey } from '../../shared/kart/i18n.ts'
 import { GAUGE_FULL } from '../../shared/kart/physics.ts'
@@ -8,6 +8,8 @@ import { color, fontSize, space } from '../styles/tokens.ts'
 import type { Callout } from './callouts.ts'
 import { streak, ticker } from './ui/broadcast.ts'
 import { HUD_STEPS } from './hudSteps.ts'
+import type { HudStore } from './hudStore.ts'
+import { writeText } from './ui/domText.ts'
 import type { SpikeHud } from './spikeLoop.ts'
 
 type KartT = (key: KartMessageKey, params?: MessageParams) => string
@@ -24,6 +26,12 @@ interface HudProps {
    * sideways
    */
   readonly dense?: boolean
+  /**
+   * 2026-12-02 (docs/KART-PERF.md §25): the store the HUD comes from, when it does: the speed (its
+   * most frequent change, up to ten times a second) is then read from it by the speed alone, and the
+   * rest of the HUD need not draw again for it (see `sameButSpeed`)
+   */
+  readonly speedStore?: HudStore
 }
 
 /**
@@ -39,7 +47,7 @@ interface HudProps {
  * there is a red one and a blue one"): in a team race the charges the team's full gauge has turned
  * blue are drawn blue, first in the row since they fire first, and the rest in the team race's red.
  */
-export const Hud = memo(function Hud({ t, hud, maxStored, dense = false }: HudProps) {
+export const Hud = memo(function Hud({ t, hud, maxStored, dense = false, speedStore }: HudProps) {
   const lit = Math.floor((hud.gauge / GAUGE_FULL) * GAUGE_SEGMENTS)
   const dash = hud.dash ?? 0
   const depth = Math.min(HUD_STEPS, hud.depth ?? 0)
@@ -99,13 +107,7 @@ export const Hud = memo(function Hud({ t, hud, maxStored, dense = false }: HudPr
         </DashSlot>
       )}
       <SpeedPanel $boosting={hud.boosting}>
-        <SpeedNumber
-          data-testid="kart-speed"
-          role="img"
-          aria-label={t('kart.hud.speedValue', { speed: hud.speed })}
-        >
-          {hud.speed}
-        </SpeedNumber>
+        {speedStore ? <LiveSpeed t={t} store={speedStore} /> : <Speed t={t} speed={hud.speed} />}
         <Label aria-hidden="true">{t('kart.hud.speedUnit')}</Label>
       </SpeedPanel>
       <BoostPanel>
@@ -131,54 +133,16 @@ export const Hud = memo(function Hud({ t, hud, maxStored, dense = false }: HudPr
             {t('kart.hud.percent', { value: hud.gauge })}
           </Percent>
         </LabelRow>
-        <Segments
-          role="meter"
-          aria-label={t('kart.hud.gauge')}
-          aria-valuemin={0}
-          aria-valuemax={GAUGE_FULL}
-          aria-valuenow={hud.gauge}
-          data-testid="kart-gauge"
-        >
-          {Array.from({ length: GAUGE_SEGMENTS }, (_, index) => (
-            <Segment key={index} $on={index < lit} />
-          ))}
-          {gains > 0 && gain > 0 && (
-            <Jump key={gains} $perfect={hud.grade === 3} aria-hidden="true" />
-          )}
-        </Segments>
+        <Gauge t={t} gauge={hud.gauge} lit={lit} gains={gains} gain={gain} grade={hud.grade} />
         <LabelRow>
-          <Charges
-            role="img"
-            aria-label={
-              team
-                ? t(locked ? 'kart.hud.storedTeamLocked' : 'kart.hud.storedTeam', {
-                    red: hud.storedBoosts - blue,
-                    blue,
-                    max: maxStored,
-                  })
-                : t(locked ? 'kart.hud.storedLocked' : 'kart.hud.stored', {
-                    count: hud.storedBoosts,
-                    max: maxStored,
-                  })
-            }
-            data-testid="kart-stored"
-            data-locked={locked || undefined}
-            data-red={team ? hud.storedBoosts - blue : undefined}
-            data-blue={team ? blue : undefined}
-          >
-            <Label aria-hidden="true">{t('kart.hud.charges')}</Label>
-            {Array.from({ length: maxStored }, (_, index) => (
-              <Charge
-                key={index}
-                $on={index < hud.storedBoosts}
-                $locked={locked}
-                $tone={!team ? color.magenta : index < blue ? color.teamBoost : color.teamRed}
-                data-kind={
-                  !team || index >= hud.storedBoosts ? undefined : index < blue ? 'blue' : 'red'
-                }
-              />
-            ))}
-          </Charges>
+          <ChargeRow
+            t={t}
+            team={team}
+            locked={locked}
+            stored={hud.storedBoosts}
+            blue={blue}
+            maxStored={maxStored}
+          />
           {hud.boosting && (
             <Tag $chain={chained} data-testid="kart-boosting">
               {chained ? t('kart.hud.chain', { count: hud.chain }) : t('kart.hud.boosting')}
@@ -199,6 +163,142 @@ export const Hud = memo(function Hud({ t, hud, maxStored, dense = false }: HudPr
         )}
       </BoostPanel>
     </Box>
+  )
+})
+
+/** The speed in km/h */
+const Speed = memo(function Speed({ t, speed }: { readonly t: KartT; readonly speed: number }) {
+  return (
+    <SpeedNumber data-testid="kart-speed" role="img" aria-label={t('kart.hud.speedValue', { speed })}>
+      {speed}
+    </SpeedNumber>
+  )
+})
+
+/**
+ * The speed, read from the HUD's store by itself and written straight into its element: up to ten
+ * times a second, no React render (each one a task between two frames on a mid phone)
+ */
+const LiveSpeed = memo(function LiveSpeed({
+  t,
+  store,
+}: {
+  readonly t: KartT
+  readonly store: HudStore
+}) {
+  const element = useRef<HTMLSpanElement>(null)
+  const [first] = useState(() => store.get().speed)
+  useEffect(() => {
+    let shown: number | null = null
+    const write = () => {
+      const speed = store.get().speed
+      if (speed === shown || !element.current) return
+      shown = speed
+      writeText(element.current, String(speed))
+      element.current.setAttribute('aria-label', t('kart.hud.speedValue', { speed }))
+    }
+    write()
+    return store.subscribe(write)
+  }, [store, t])
+  return (
+    <SpeedNumber
+      ref={element}
+      data-testid="kart-speed"
+      role="img"
+      aria-label={t('kart.hud.speedValue', { speed: first })}
+    >
+      {first}
+    </SpeedNumber>
+  )
+})
+
+/**
+ * 2026-12-02 (docs/KART-PERF.md §25): the gauge's twenty segments and the stored charges draw again
+ * only when what they show changes, not each time the speed does (the HUD's most frequent change):
+ * each is a styled-components element React would otherwise go over again
+ */
+const Gauge = memo(function Gauge({
+  t,
+  gauge,
+  lit,
+  gains,
+  gain,
+  grade,
+}: {
+  readonly t: KartT
+  readonly gauge: number
+  readonly lit: number
+  readonly gains: number
+  readonly gain: number
+  readonly grade: SpikeHud['grade']
+}) {
+  return (
+    <Segments
+      role="meter"
+      aria-label={t('kart.hud.gauge')}
+      aria-valuemin={0}
+      aria-valuemax={GAUGE_FULL}
+      aria-valuenow={gauge}
+      data-testid="kart-gauge"
+    >
+      {Array.from({ length: GAUGE_SEGMENTS }, (_, index) => (
+        <Segment key={index} $on={index < lit} />
+      ))}
+      {gains > 0 && gain > 0 && (
+        <Jump key={gains} $perfect={grade === 3} aria-hidden="true" />
+      )}
+    </Segments>
+  )
+})
+
+const ChargeRow = memo(function ChargeRow({
+  t,
+  team,
+  locked,
+  stored,
+  blue,
+  maxStored,
+}: {
+  readonly t: KartT
+  readonly team: boolean
+  readonly locked: boolean
+  readonly stored: number
+  readonly blue: number
+  readonly maxStored: number
+}) {
+  return (
+    <Charges
+      role="img"
+      aria-label={
+        team
+          ? t(locked ? 'kart.hud.storedTeamLocked' : 'kart.hud.storedTeam', {
+              red: stored - blue,
+              blue,
+              max: maxStored,
+            })
+          : t(locked ? 'kart.hud.storedLocked' : 'kart.hud.stored', {
+              count: stored,
+              max: maxStored,
+            })
+      }
+      data-testid="kart-stored"
+      data-locked={locked || undefined}
+      data-red={team ? stored - blue : undefined}
+      data-blue={team ? blue : undefined}
+    >
+      <Label aria-hidden="true">{t('kart.hud.charges')}</Label>
+      {Array.from({ length: maxStored }, (_, index) => (
+        <Charge
+          key={index}
+          $on={index < stored}
+          $locked={locked}
+          $tone={!team ? color.magenta : index < blue ? color.teamBoost : color.teamRed}
+          data-kind={
+            !team || index >= stored ? undefined : index < blue ? 'blue' : 'red'
+          }
+        />
+      ))}
+    </Charges>
   )
 })
 

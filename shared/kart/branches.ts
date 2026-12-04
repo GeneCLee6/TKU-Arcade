@@ -114,7 +114,7 @@ export function roadDepth(
   x: number,
   z: number,
 ): number {
-  // 2026-12-03 (docs/KART-PERF.md §25): a road asked about often (the race's own, every step, for
+  // 2026-12-03 (docs/KART-PERF.md §26): a road asked about often (the race's own, every step, for
   // every kart: placeOnTrack, forkAt) measures only the segments near (x, z); see depthGrid
   const grid = depthGridFor(points, closed)
   if (grid) {

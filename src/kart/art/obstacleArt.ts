@@ -172,7 +172,7 @@ export function buildObstacleArt(track: Track, kit: ObstacleKit): ObstacleArt | 
     mesh.count = count
     mesh.castShadow = shadow && kit.shadows
     mesh.receiveShadow = kit.shadows
-    // 2026-12-03 (docs/KART-PERF.md §25): culled by a sphere round every obstacle's reach (its
+    // 2026-12-03 (docs/KART-PERF.md §26): culled by a sphere round every obstacle's reach (its
     // instances move, but never off the road there), not drawn from anywhere on the track
     mesh.userData.fixedSphere = reach
     kit.group.add(mesh)
@@ -187,7 +187,7 @@ export function buildObstacleArt(track: Track, kit: ObstacleKit): ObstacleArt | 
   }
 
   // ── Booms: posts and housings (still), arms and lamps (each frame), stop lines (still) ──
-  // 2026-12-03 (docs/KART-PERF.md §25): the posts and housings one mesh (posts first), coloured
+  // 2026-12-03 (docs/KART-PERF.md §26): the posts and housings one mesh (posts first), coloured
   // each; the red and green lamps one mesh (reds first); the rails and trolleys one mesh (rails
   // first): three draws fewer
   const posts = instanced(new BoxGeometry(1, 1, 1), standard('#ffffff'), arms.length * 2, true)

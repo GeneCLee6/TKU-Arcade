@@ -2117,7 +2117,7 @@ AC-11.3 原本排在帳號（F1）之後；擁有者 2026-11-22 要「電競化�
 2026-11-23 起做的 WIP，2026-12-03 和 main 的順暢工作（§4.100 之前的 Q1–Q5）合併後收尾。擁有者 2026-11-30：「只要畫面順暢，目前的功能就夠用」，所以只收內容，不擴張。
 
 - **賽道**：`shared/kart/tracks/beitou.ts`、`bali.ts`，用既有的積木（`lay.ts`、`circuit.ts`、`platform.ts` 的 `blockDetour`／`straightPlatform`、`branches.ts`、`obstacles.ts`、`levels.ts`）；登記在 `list.ts`、`registry.ts`、`src/kart/courses.ts`；導引 `guides.ts`；反向版由 `reverse.ts` 自動產生（`beitou-rev`、`bali-rev`）。配樂、環境音、獎牌、任務配速、每週輪替（`board.ts`）、成就清單、`kart:feel`／`kart-fps` 的賽道表都加了。設計與量測：`KART-FEEL.md` §29。
-- **場景與效能**：沒有各自的地標模組，走所有賽道共用的建法：`trackArtSteps` 切段、`warm.ts` 預熱、高台建築與障礙物照舊 instanced；八里的高台建築色在 `kartTokens.ts` 的 `ledgeScene`。為了不比大屯重：地面高度（`terrain.ts`）、離路距離（`branches.ts` `roadDepth`）、撞牆（`walls.ts`）改用格子索引只看附近的段（結果與全掃逐位元相同，有岔路／立體交叉的賽道都受惠）；立體交叉、岔路、高台、障礙物、彎道門柱的零件併成較少的 draw（instanced 加實例色、`mergeGeometries`），會動的障礙物改用整組範圍球剔除。數字見 `KART-PERF.md` §25。
+- **場景與效能**：沒有各自的地標模組，走所有賽道共用的建法：`trackArtSteps` 切段、`warm.ts` 預熱、高台建築與障礙物照舊 instanced；八里的高台建築色在 `kartTokens.ts` 的 `ledgeScene`。為了不比大屯重：地面高度（`terrain.ts`）、離路距離（`branches.ts` `roadDepth`）、撞牆（`walls.ts`）改用格子索引只看附近的段（結果與全掃逐位元相同，有岔路／立體交叉的賽道都受惠）；立體交叉、岔路、高台、障礙物、彎道門柱的零件併成較少的 draw（instanced 加實例色、`mergeGeometries`），會動的障礙物改用整組範圍球剔除。數字見 `KART-PERF.md` §26。
 - **八里左岸的復位點**：復位點跟著閘門（`course.ts` 的 `passGates`），只看牆不看會動的障礙物；反向時 `reverse.ts` 把復位點原地轉向，原本在推車後一點的復位點變成面對推車幾公尺，而推車輪流蓋住路中間，謹慎自動駕駛與一般腳本在那裡停住（`kart:board-walls` 抓到）。`bali.ts` 把離推車 2 點以內的復位點沿直線移到推車後 3 點（兩個方向都離推車 ≥ 3 點）。
 - **大獎賽與挑戰**：`cups.ts` 的 `season2`（北投 → 竹圍 → 廠區 → 八里）；`missions.ts` 多 `leftbank`（技巧，兩座高台）、`moongates`（大師，兩條直切）、`hotspring`（王者，一對一專家）。
 - **拿掉**：第二季旗艦、`CURRENT_SEASON` 2、`season.ts`（NEW 標記）、選單與車庫的「第 2 季」標籤——旗艦數值沒量過，留在 `wip/kart-season-2-flagship`（`KART-WORLD.md` §4.5）。

@@ -53,3 +53,12 @@ export function useHud<T>(
   }, [store])
   return value
 }
+
+/** Whether two HUDs differ in nothing but the speed (a HUD that reads its speed from the store) */
+export function sameButSpeed(a: SpikeHud, b: SpikeHud): boolean {
+  if (a === b) return true
+  const keys = Object.keys(a) as (keyof SpikeHud)[]
+  if (keys.length !== Object.keys(b).length) return false
+  for (const key of keys) if (key !== 'speed' && a[key] !== b[key]) return false
+  return true
+}

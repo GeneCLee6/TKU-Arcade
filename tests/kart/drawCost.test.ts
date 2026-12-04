@@ -227,7 +227,7 @@ describe('draw cost', () => {
     expect(puffs.mesh.geometry.getAttribute('puffOpacity').getX(1)).toBe(Math.fround(0.25))
   })
 
-  // 2026-12-03 (docs/KART-PERF.md §25, ROADMAP Q6): a new track draws no more of its own than the
+  // 2026-12-03 (docs/KART-PERF.md §26, ROADMAP Q6): a new track draws no more of its own than the
   // heaviest there was (Datun Hill): every visible mesh of the track's scene, an instanced one with
   // instances counted once
   it('season 2’s tracks draw no more meshes than Datun Hill', async () => {

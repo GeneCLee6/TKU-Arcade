@@ -547,7 +547,7 @@ function groundOfRoads(
 ): Ground {
   let bestDepth = -Infinity
   let nearest = Infinity
-  // 2026-12-03 (docs/KART-PERF.md §25): the best segment's numbers kept as found, the ground made
+  // 2026-12-03 (docs/KART-PERF.md §26): the best segment's numbers kept as found, the ground made
   // once at the end (it was a new object for every deeper segment), as groundAt's plain scan does
   let y = terrain.points[0]?.y ?? 0
   let gx = 0

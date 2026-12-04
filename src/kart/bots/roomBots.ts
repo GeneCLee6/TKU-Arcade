@@ -82,11 +82,15 @@ export function startRoomBots(options: RoomBotsOptions): () => void {
   const post = (message: ToRoomBots) => worker.postMessage(message)
   let posted = options.view()
   post({ t: 'start', bots: options.bots, view: posted, origin: performance.timeOrigin })
-  worker.onmessage = (event: MessageEvent<FromRoomBots>) => {
-    const message = event.data
+  const take = (message: FromRoomBot) => {
     if (message.t === 'ready') ready = true
     else if (message.t === 'send') realtime.send(message.data)
     else options.actFor(message.seat, message.action)
+  }
+  worker.onmessage = (event: MessageEvent<FromRoomBots>) => {
+    const message = event.data
+    if (message.t === 'batch') for (const one of message.messages) take(one)
+    else take(message)
   }
   // A worker that cannot load (an old browser, a blocked script): the bots run here instead
   worker.onerror = (event) => {
@@ -127,11 +131,18 @@ export type ToRoomBots =
   | { t: 'data'; data: Uint8Array }
   | { t: 'resume' }
 
-/** From the worker */
-export type FromRoomBots =
+/** One word from the worker */
+export type FromRoomBot =
   | { t: 'ready' }
   | { t: 'send'; data: Uint8Array }
   | { t: 'act'; seat: number; action: JsonValue }
+
+/**
+ * From the worker: a word, or (2026-12-02, docs/KART-PERF.md §25) all those of one of its tasks in
+ * order. Seven karts' frames a run were seven messages, each a task of its own on the page's main
+ * thread (some 140 a second, a mid phone's 100 ms and more a second between its frames)
+ */
+export type FromRoomBots = FromRoomBot | { t: 'batch'; messages: readonly FromRoomBot[] }
 
 /** Drives the bots on this page's own thread */
 function startHere(options: RoomBotsOptions): () => void {

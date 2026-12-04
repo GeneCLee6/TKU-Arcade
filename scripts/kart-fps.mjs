@@ -63,6 +63,7 @@
 // wrapped WebGL, and JS time from the DevTools protocol (`Performance.getMetrics`, ScriptDuration)
 import { writeFileSync } from 'node:fs'
 import { chromium } from '@playwright/test'
+import { countReact, printTrace, reactCounter, traceRace } from './kart-trace.mjs'
 
 const args = process.argv.slice(2)
 const option = (name, fallback) => {
@@ -98,7 +99,7 @@ const cpuRate = Number(option('cpu', '1'))
 // 2026-12-01 (docs/KART-PERF.md §24): the frame-rate setting for the race (settings.ts `frameRate`):
 // auto (the default), 60 (never paced) or 30 (always a steady 30)
 const frameRate = option('rate', 'auto')
-// 2026-12-03 (docs/KART-PERF.md §25): `--fixed` turns the race's own shedding off (settings
+// 2026-12-03 (docs/KART-PERF.md §26): `--fixed` turns the race's own shedding off (settings
 // `autoQuality`), so that two tracks are compared at the same picture, the quality's own
 const fixedQuality = args.includes('--fixed')
 const inRoom = args.includes('--room')
@@ -113,6 +114,10 @@ const callersOf = option('callers', '').split(',').filter(Boolean)
 // a CPU profile from the start button to 2 s after GO, cut to the load's longest frame and GO's frame
 const heapSeconds = Number(option('heap', '0'))
 const moments = args.includes('--moments')
+// 2026-12-02 (docs/KART-PERF.md §25): `--trace 10` counts React's commits and renders by component
+// and the DOM's changes for 10 s from 10 s after GO, then traces that many race seconds (CDP Tracing:
+// the main thread's tasks outside the frame's rAF callback, by source; kart-trace.mjs)
+const traceSeconds = Number(option('trace', '0'))
 // A stutter is a frame the screen waited for: counted with the frame rate locked to the screen
 const uncapped = (sceneName !== 'jank' && sceneName !== 'entry' && sceneName !== 'small') || args.includes('--uncapped')
 const entryOption = option('entry', 'menu')
@@ -325,6 +330,7 @@ async function newPage(screenName, quality) {
     locale: 'en-US',
   })
   await context.addInitScript(countWebGL)
+  if (traceSeconds > 0) await context.addInitScript(reactCounter)
   if (netRtt > 0 || netJitter > 0) await context.addInitScript(slowSocket, [netRtt, netJitter])
   await context.addInitScript(([level, jank, rate, fixed]) => {
     localStorage.setItem('tku-arcade.kart.quality', level)
@@ -901,6 +907,13 @@ async function measureJank(screenName, track, quality) {
     }
   })()
   const profile = profileSeconds > 0 ? await profileRace(page, cdp) : null
+  let reactCounts = null
+  let trace = null
+  if (traceSeconds > 0) {
+    await page.waitForTimeout(10_000)
+    reactCounts = await countReact(page, 10)
+    trace = await traceRace(cdp, traceSeconds)
+  }
   const heap = heapSeconds > 0 ? await heapRace(page, cdp) : null
   await waitPhase(page, 'finished', 900_000, 1000)
   pressing = false
@@ -1091,6 +1104,11 @@ async function measureJank(screenName, track, quality) {
     segments: segments.map(spread),
     samples: got.samples,
     outsideFrames,
+    // 2026-12-02 (§25): the browser's long tasks (> 50 ms, PerformanceObserver) from GO to the finish
+    longTasks: (() => {
+      const after = got.tasks.filter((task) => got.go !== null && task.start >= got.go)
+      return { count: after.length, ms: Math.round(after.reduce((sum, task) => sum + task.duration, 0)) }
+    })(),
     causes: [...causes]
       .sort((a, b) => b[1].excessMs - a[1].excessMs)
       .map(([cause, entry]) => ({ cause, ...entry, excessMs: Math.round(entry.excessMs) })),
@@ -1101,6 +1119,7 @@ async function measureJank(screenName, track, quality) {
     `  ${name.padEnd(10)} n ${String(one.frames).padStart(5)}  p50 ${one.p50}  p95 ${one.p95}  p99 ${one.p99}  max ${one.max}  >33 ${one.over33}  >50 ${one.over50}`
   const even = (one) => `sd ${one.sd} ms; 1/2/3/4+ vsyncs ${one.vsyncs.join(' / ')} %`
   console.log(`${label}  (${row.wallSeconds}s)  load: longest ${row.load.longest} ms, ${row.load.over50} over 50`)
+  console.log(`  long tasks from GO: ${row.longTasks.count} (${row.longTasks.ms} ms)`)
   console.log(`  from GO: ${outsideFrames.hudPerSecond} HUD changes/s, ${outsideFrames.rendersPerSecond} race-screen renders/s, JS ${outsideFrames.scriptMsPerSecond} ms/s all told, ${outsideFrames.frameJsMsPerSecond} ms/s in the frames, ${outsideFrames.callsPerFrame} draw calls a frame`)
   if (profile) {
     row.profile = profile
@@ -1112,6 +1131,11 @@ async function measureJank(screenName, track, quality) {
     for (const [name, ms] of profile.entries) console.log(`    ${String(ms).padStart(6)}  ${name}`)
     if (profile.callers.length > 0) console.log('  callers (ms a second of the callee self time):')
     for (const [name, ms] of profile.callers) console.log(`    ${String(ms).padStart(6)}  ${name}`)
+  }
+  if (trace || reactCounts) {
+    row.trace = trace
+    row.reactCounts = reactCounts
+    printTrace(trace, reactCounts)
   }
   const qs = (one, unit = 'ms') => `n ${one.n} p50 ${one.p50} p95 ${one.p95} p99 ${one.p99} max ${one.max} ${unit}`
   console.log(`  key to step: ${qs(keys.toStep)}; to drawn: ${qs(keys.toDrawn)}; waited a frame or more: ${keys.waited}`)

@@ -62,7 +62,7 @@ export function buildCrossings(kit: ArtKit): void {
   const roofMaterial = kartScene.concreteDark
   const box = new BoxGeometry(1, 1, 1)
   keep(box)
-  // 2026-12-03 (docs/KART-PERF.md §25): every piece an instance of one mesh, coloured each: a
+  // 2026-12-03 (docs/KART-PERF.md §26): every piece an instance of one mesh, coloured each: a
   // crossing was some 30 draws (a box each), now one
   const pieces: { matrix: Matrix4; colour: string }[] = []
   const piece = (

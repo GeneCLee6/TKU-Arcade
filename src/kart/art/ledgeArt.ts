@@ -106,7 +106,7 @@ export function buildLedges(
   const cueMarks: { x: number; y: number; z: number; turn: number }[] = []
   const lamps: { x: number; y: number; z: number }[] = []
   const posts: { x: number; y: number; z: number }[] = []
-  // 2026-12-03 (docs/KART-PERF.md §25): every building's walls one mesh (they were two a platform)
+  // 2026-12-03 (docs/KART-PERF.md §26): every building's walls one mesh (they were two a platform)
   const skirts: BufferGeometry[] = []
 
   for (const ledge of ledges) {
@@ -165,7 +165,7 @@ export function buildLedges(
   if (walls) group.add(shadowed(new Mesh(keep(walls), wall)))
   const drawn: (Mesh | InstancedMesh)[] = []
   const box = keep(new BoxGeometry(1, 1, 1))
-  // 2026-12-03 (docs/KART-PERF.md §25): the parapets, the face's stripes (both colours) and the
+  // 2026-12-03 (docs/KART-PERF.md §26): the parapets, the face's stripes (both colours) and the
   // windows and the cue posts, one mesh of instances coloured each (they were five; the windows lit
   // by the sun now, not glowing)
   // The cue posts go last: shown or hidden with the cues by how many instances are drawn

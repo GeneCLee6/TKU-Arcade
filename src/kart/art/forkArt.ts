@@ -168,7 +168,7 @@ export function buildForks(kit: ArtKit): void {
       )
     }
   }
-  // 2026-12-03 (docs/KART-PERF.md §25): every branch's road one mesh, every branch's kerbs another
+  // 2026-12-03 (docs/KART-PERF.md §26): every branch's road one mesh, every branch's kerbs another
   // (they were three a branch: some nine draws on a track with three)
   for (const [parts, material] of [
     [roads, asphalt],
