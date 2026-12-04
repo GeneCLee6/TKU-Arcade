@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
-import { LOBBY_FEED_VERSION, type LobbyFeedMessage } from '../shared/lobby-feed.ts'
+import { LOBBY_FEED_VERSION } from '../shared/lobby-feed.ts'
 import {
   CloseCode,
   HEARTBEAT_PING,
@@ -10,7 +10,14 @@ import { ADDRESS_HEADER } from './address.ts'
 import type { Env } from './app.ts'
 import { disabledGames } from './flags.ts'
 import { LobbyBoard, type LobbyEntry } from './lobby-board.ts'
-import { admitWatcher, feedChange, watcherTag, type LobbyWatcher } from './lobby-feed.ts'
+import {
+  HOME_FEED,
+  admitWatcher,
+  feedFirst,
+  feedSends,
+  watcherTag,
+  type LobbyWatcher,
+} from './lobby-feed.ts'
 import { QuickHolds } from './lobby-list.ts'
 
 /** How long the paused games (e12-t11) read from D1 are trusted by the pushed list */
@@ -108,14 +115,15 @@ export class LobbyDO extends DurableObject<Env> {
   /**
    * The pushed list (2026-11-23, shared/lobby-feed.ts): the upgrade from /ws/lobby, forwarded by the
    * Worker (worker/app.ts handleLobbySocket), which checked the origin, the game and the address's
-   * allowance. A hibernatable socket tagged with its game; the first frame is the game's whole list
+   * allowance. A hibernatable socket tagged with its game; the first frame is the game's whole list.
+   * No game (2026-12-04): the home page's list, tagged `game:*`, the open rooms of every game
    */
   override async fetch(request: Request): Promise<Response> {
     if (request.headers.get('Upgrade') !== 'websocket') {
       return new Response('Expected WebSocket', { status: 426 })
     }
     const url = new URL(request.url)
-    const game = url.searchParams.get('game') ?? ''
+    const game = url.searchParams.get('game') ?? HOME_FEED
     const address = request.headers.get(ADDRESS_HEADER)
     const { 0: client, 1: server } = new WebSocketPair()
     const watchers = this.ctx
@@ -136,11 +144,7 @@ export class LobbyDO extends DurableObject<Env> {
     this.ctx.acceptWebSocket(server, [watcherTag(game)])
     server.serializeAttachment(watcher)
     const paused = await this.pausedGames()
-    const rooms = paused.has(game)
-      ? []
-      : this.board.list().filter((room) => room.gameId === game)
-    const first: LobbyFeedMessage = { t: 'rooms', rooms }
-    server.send(JSON.stringify(first))
+    server.send(JSON.stringify(feedFirst(this.board.list(), game, paused)))
     return new Response(null, { status: 101, webSocket: client })
   }
 
@@ -169,20 +173,22 @@ export class LobbyDO extends DurableObject<Env> {
     await this.webSocketClose(ws)
   }
 
-  /** Tells the watchers of the room's game what changed, if anything worth telling */
+  /**
+   * Tells the watchers of the room's game, and the home page's (2026-12-04), what changed, if
+   * anything worth telling
+   */
   private pushChange(before: RoomListing | null, after: RoomListing | null): void {
-    const gameId = after?.gameId ?? before?.gameId
-    if (gameId === undefined) return
-    const sockets = this.ctx.getWebSockets(watcherTag(gameId))
-    if (sockets.length === 0) return
-    const message = feedChange(before, after, this.paused?.games.has(gameId) === true)
-    if (!message) return
-    const payload = JSON.stringify(message)
-    for (const ws of sockets) {
-      try {
-        ws.send(payload)
-      } catch {
-        // Closing; webSocketClose follows
+    const paused = this.paused?.games
+    for (const { tag, message } of feedSends(before, after, (id) => paused?.has(id) === true)) {
+      const sockets = this.ctx.getWebSockets(tag)
+      if (sockets.length === 0) continue
+      const payload = JSON.stringify(message)
+      for (const ws of sockets) {
+        try {
+          ws.send(payload)
+        } catch {
+          // Closing; webSocketClose follows
+        }
       }
     }
   }

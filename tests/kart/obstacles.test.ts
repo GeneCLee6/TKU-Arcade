@@ -110,13 +110,16 @@ describe('an obstacle is a pure function of the race clock', () => {
 })
 
 describe('the track format', () => {
-  it('Lock Gate Lane and the harbour have theirs; no other race track has any', () => {
+  it('Lock Gate Lane, the harbour and season 2’s two have theirs; no other race track has any', () => {
     expect(lock.obstacles).toHaveLength(4)
     expect(harbour.obstacles).toHaveLength(4)
+    // Season 2 (docs/KART-FEEL.md §29): the hot spring climb's two park booms, the left bank's two carts
+    expect(raceTrack('beitou')!.obstacles).toHaveLength(2)
+    expect(raceTrack('bali')!.obstacles).toHaveLength(2)
     // 14 since the wall slide and the timed landing (#145), 15 with the step (#146)
     expect(harbour.revision).toBe(15)
     for (const id of RACE_TRACK_IDS) {
-      if (id === 'harbour') continue
+      if (id === 'harbour' || id === 'beitou' || id === 'bali') continue
       expect(raceTrack(id)!.obstacles).toBeUndefined()
       expect(courseOf(raceTrack(id)!).obstacles).toBeUndefined()
     }

@@ -13,10 +13,14 @@ import { ADDRESS_HEADER, addressKey } from '../../worker/address.ts'
 import { handleLobbySocket, type Env } from '../../worker/app.ts'
 import { LobbyBoard } from '../../worker/lobby-board.ts'
 import {
+  HOME_FEED,
   MAX_LOBBY_WATCHERS,
   MAX_LOBBY_WATCHERS_PER_ADDRESS,
   admitWatcher,
   feedChange,
+  feedFirst,
+  feedSends,
+  homeChange,
   watcherTag,
   type LobbyWatcher,
 } from '../../worker/lobby-feed.ts'
@@ -46,6 +50,9 @@ describe('watchers', () => {
     expect(admitWatcher(site, 'b')).toMatchObject({ ok: false, code: CloseCode.tooManyConnections })
     expect(watcherTag('kart')).toBe('game:kart')
     expect(lobbyFeedPath('kart')).toBe('/ws/lobby?game=kart&v=1')
+    // 2026-12-04: the home page's
+    expect(lobbyFeedPath(null)).toBe('/ws/lobby?v=1')
+    expect(watcherTag(HOME_FEED)).toBe('game:*')
   })
 })
 
@@ -108,6 +115,99 @@ describe('what a change sends', () => {
   })
 })
 
+describe('the home page\'s feed (2026-12-04)', () => {
+  const promo = (id: string, over: Partial<RoomListing> = {}) =>
+    room(id, { gameId: 'promotion', maxSeats: 6, ...over })
+
+  it('sends only rooms one may walk into: full, locked or started is gone there, open again is back', () => {
+    expect(homeChange(null, promo('a'), false)).toEqual({ t: 'room', room: promo('a') })
+    expect(homeChange(promo('a'), promo('a', { seated: 2 }), false)).toEqual({
+      t: 'room',
+      room: promo('a', { seated: 2 }),
+    })
+    expect(homeChange(promo('a'), promo('a'), false)).toBeNull()
+    expect(homeChange(promo('a'), promo('a', { seated: 6 }), false)).toEqual({ t: 'gone', id: 'a' })
+    expect(homeChange(promo('a', { seated: 6 }), promo('a', { seated: 6, host: 'x' }), false)).toBeNull()
+    expect(homeChange(promo('a', { seated: 6 }), promo('a', { seated: 5 }), false)).toEqual({
+      t: 'room',
+      room: promo('a', { seated: 5 }),
+    })
+    expect(homeChange(promo('a'), promo('a', { locked: true }), false)).toEqual({ t: 'gone', id: 'a' })
+    expect(homeChange(promo('a'), promo('a', { status: 'playing' }), false)).toEqual({
+      t: 'gone',
+      id: 'a',
+    })
+    expect(homeChange(null, promo('a', { status: 'playing' }), false)).toBeNull()
+    expect(homeChange(promo('a'), null, false)).toEqual({ t: 'gone', id: 'a' })
+    expect(homeChange(null, promo('a'), true)).toBeNull()
+  })
+
+  it('one change goes to the game\'s watchers and the home page\'s, each its own', () => {
+    const never = () => false
+    expect(feedSends(null, room('k'), never)).toEqual([
+      { tag: 'game:kart', message: { t: 'room', room: room('k') } },
+      { tag: 'game:*', message: { t: 'room', room: room('k') } },
+    ])
+    // A kart race starting: still on the kart's list, gone from the home page
+    expect(feedSends(room('k'), room('k', { status: 'playing' }), never)).toEqual([
+      { tag: 'game:kart', message: { t: 'room', room: room('k', { status: 'playing' }) } },
+      { tag: 'game:*', message: { t: 'gone', id: 'k' } },
+    ])
+    // A heartbeat sends nothing to anyone
+    expect(feedSends(room('k'), room('k'), never)).toEqual([])
+    expect(feedSends(null, null, never)).toEqual([])
+    // A paused game is shown to nobody
+    expect(feedSends(null, promo('p'), (id) => id === 'promotion')).toEqual([])
+  })
+
+  it('starts with every open room of a game that is not paused; a game\'s feed as before', () => {
+    const rooms = [
+      promo('a'),
+      promo('b', { status: 'playing' }),
+      room('k'),
+      room('l', { locked: true }),
+      room('s', { gameId: 'spectrum' }),
+    ]
+    expect(feedFirst(rooms, HOME_FEED, new Set())).toEqual({
+      t: 'rooms',
+      rooms: [promo('a'), room('k'), room('s', { gameId: 'spectrum' })],
+    })
+    expect(feedFirst(rooms, HOME_FEED, new Set(['kart']))).toEqual({
+      t: 'rooms',
+      rooms: [promo('a'), room('s', { gameId: 'spectrum' })],
+    })
+    expect(feedFirst(rooms, 'kart', new Set())).toEqual({
+      t: 'rooms',
+      rooms: [room('k'), room('l', { locked: true })],
+    })
+    expect(feedFirst(rooms, 'kart', new Set(['kart']))).toEqual({ t: 'rooms', rooms: [] })
+  })
+
+  it('adds up, on the page, to the home page\'s GET /api/lobby, past the list\'s cut too', () => {
+    const rooms = Array.from({ length: 60 }, (_, i) => promo(`r${i}`, { createdAt: i }))
+    const sent: LobbyFeedMessage[] = []
+    const board = new LobbyBoard({
+      storage: { save: () => {}, drop: () => {} },
+      now: () => 10_000,
+      changed: (before, after) => {
+        const message = homeChange(before, after, false)
+        if (message) sent.push(message)
+      },
+    })
+    for (const one of rooms) board.report(one.id, one)
+    let known = applyLobbyFeed(new Map(), feedFirst(board.list(), HOME_FEED, new Set()))
+    sent.length = 0
+    // The newest fills up, another starts, one leaves, a new one opens
+    board.report('r59', promo('r59', { createdAt: 59, seated: 6 }))
+    board.report('r58', promo('r58', { createdAt: 58, status: 'playing' }))
+    board.report('r57', null)
+    board.report('n', promo('n', { createdAt: 100 }))
+    for (const message of sent) known = applyLobbyFeed(known, message)
+    expect(lobbyRooms([...known.values()], null)).toEqual(lobbyRooms(board.list(), null))
+    expect(lobbyRooms([...known.values()], null)).toHaveLength(50)
+  })
+})
+
 describe('/ws/lobby', () => {
   let closed: { code: number; reason: string }[]
 
@@ -153,10 +253,17 @@ describe('/ws/lobby', () => {
     const { env, fetch } = setup()
     expect((await ask(env, upgrade(undefined, { Origin: 'https://evil.example' })))?.status).toBe(403)
     expect((await ask(env, upgrade('/ws/lobby?game=nope&v=1')))?.status).toBe(400)
-    expect((await ask(env, upgrade('/ws/lobby?v=1')))?.status).toBe(400)
+    expect((await ask(env, upgrade('/ws/lobby?game=&v=1')))?.status).toBe(400)
     const plain = new Request('https://x/ws/lobby?game=kart&v=1')
     expect((await ask(env, plain))?.status).toBe(426)
     expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('takes the home page\'s feed, with no game (2026-12-04)', async () => {
+    const { env, fetch } = setup()
+    expect(await ask(env, upgrade('/ws/lobby?v=1', { Origin: 'https://x' }))).not.toBeNull()
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(new URL(fetch.mock.calls[0]![0].url).searchParams.has('game')).toBe(false)
   })
 
   it('closes with tooManyConnections past the address allowance, without waking the lobby', async () => {

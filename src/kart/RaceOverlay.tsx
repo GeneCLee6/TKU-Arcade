@@ -10,6 +10,7 @@ import { color, fontSize, space } from '../styles/tokens.ts'
 import type { SpikeTrial } from './spikeLoop.ts'
 import { Celebration, LapSplitCard } from './ui/RaceShow.tsx'
 import { formatDelta, useLapSplit } from './ui/lapSplit.ts'
+import { writeText } from './ui/domText.ts'
 
 type KartT = (key: KartMessageKey, params?: MessageParams) => string
 
@@ -28,8 +29,8 @@ export const RaceClock = forwardRef<RaceClockHandle, { t: KartT; trial: SpikeTri
     const lap = useRef<HTMLSpanElement>(null)
     useImperativeHandle(ref, () => ({
       set(totalSeconds, lapSeconds) {
-        if (total.current) total.current.textContent = formatTime(totalSeconds)
-        if (lap.current) lap.current.textContent = formatTime(lapSeconds)
+        writeText(total.current, formatTime(totalSeconds))
+        writeText(lap.current, formatTime(lapSeconds))
       },
     }))
     const best = trial.lapTimes.length > 0 ? Math.min(...trial.lapTimes) : null

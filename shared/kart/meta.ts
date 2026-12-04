@@ -37,6 +37,10 @@ export const TRACK_META: Readonly<Record<string, TrackMeta>> = {
   zhuwei: { podium: ['heron', 'dolphin', 'marlin'], character: ['fast'] },
   // 2026-11-23: three high platforms; the fastest kart (the egret, speed +2) on top
   breakwater: { podium: ['heron', 'ray', 'dolphin'], character: ['fast'] },
+  // 2026-12-03, season 2 (`npm run kart:meta -- --tracks beitou,bali,beitou-rev,bali-rev`): the hot
+  // spring climb, long arms up a hill; the left bank, tight bends and two platforms
+  beitou: { podium: ['heron', 'shrimp', 'marlin'], character: ['fast', 'climb'] },
+  bali: { podium: ['ray', 'dolphin', 'comet'], character: ['technical'] },
   // 2026-11-23 (#131, `npm run kart:meta -- --tracks <id>-rev,...`, two batches): the reversed
   // tracks (shared/kart/tracks/reverse.ts; wharf, lanes, works and zhuwei again with their guides,
   // reverseGuides.ts, 2026-11-23); their character is the original's, a climb now a descent
@@ -55,6 +59,8 @@ export const TRACK_META: Readonly<Record<string, TrackMeta>> = {
   'works-rev': { podium: ['comet', 'crab', 'hermit'], character: ['technical'] },
   'zhuwei-rev': { podium: ['heron', 'shrimp', 'squid'], character: ['fast'] },
   'breakwater-rev': { podium: ['hermit', 'comet', 'crab'], character: ['fast'] },
+  'beitou-rev': { podium: ['heron', 'dolphin', 'marlin'], character: ['fast', 'climb'] },
+  'bali-rev': { podium: ['hornet', 'marlin', 'tide'], character: ['technical'] },
 }
 
 /** A track's recommendations, or null for one without (a custom track, the test oval) */

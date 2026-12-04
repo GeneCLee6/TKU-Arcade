@@ -69,7 +69,7 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
   )
   const obstacleLayer = useRef<SVGGElement>(null)
   const box = useMemo(() => trackBounds({ road, forks }), [road, forks])
-  const car = useRef<SVGGElement>(null)
+  const car = useRef<HTMLDivElement>(null)
   const next = useRef<SVGLineElement>(null)
   const nextOnForks = useRef<SVGPathElement>(null)
   const forkPaths = useMemo(
@@ -81,6 +81,8 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
     [forks],
   )
   const dotLayer = useRef<SVGGElement>(null)
+  // What `place` last wrote (it writes only what changed: each write is SVG layout and a repaint)
+  const written = useRef<{ pose: string; gate: number }>({ pose: '', gate: -1 })
   const path = useMemo(
     () => `M${road.map((point) => `${point.x.toFixed(1)} ${point.z.toFixed(1)}`).join('L')}Z`,
     [road],
@@ -105,15 +107,32 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
     })
   }, [road])
 
-  useImperativeHandle(
-    ref,
-    () => ({
+  const viewBox = useMemo(
+    () => [
+      box.minX - MARGIN,
+      box.minZ - MARGIN,
+      box.maxX - box.minX + 2 * MARGIN,
+      box.maxZ - box.minZ + 2 * MARGIN,
+    ],
+    [box],
+  )
+  useImperativeHandle(ref, () => {
+    // A new handle (new gates or forks) writes everything once again
+    written.current = { pose: '', gate: -1 }
+    return {
       place(x, z, heading, nextGate, tick) {
         if (tick !== undefined && obstacleLayer.current) drawObstacles(obstacleLayer.current, obstacles, tick)
-        car.current?.setAttribute(
-          'transform',
-          `translate(${x.toFixed(1)} ${z.toFixed(1)}) rotate(${((heading * 180) / Math.PI).toFixed(0)})`,
-        )
+        // Where the map's square box shows (x, z), as shares of its side (the viewBox fitted in it,
+        // centred, as `preserveAspectRatio="xMidYMid meet"` does), the car's layer moved there
+        const across = ACROSS(viewBox)
+        const left = (1 - viewBox[2]! / across) / 2 + (Number(x.toFixed(1)) - viewBox[0]!) / across
+        const top = (1 - viewBox[3]! / across) / 2 + (Number(z.toFixed(1)) - viewBox[1]!) / across
+        const pose = `translate(${(left * 100).toFixed(3)}%, ${(top * 100).toFixed(3)}%) rotate(${((heading * 180) / Math.PI).toFixed(0)}deg)`
+        if (pose !== written.current.pose && car.current) car.current.style.transform = pose
+        written.current.pose = pose
+        // The next gate only changes as one is passed
+        if (nextGate === written.current.gate) return
+        written.current.gate = nextGate
         const gate = gates[nextGate]
         if (gate && next.current) {
           next.current.setAttribute('x1', String(gate.ax))
@@ -136,22 +155,17 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
         for (const kart of karts) {
           const dot = layer.querySelector(`[data-dot="${kart.seat}"]`)
           if (!dot) continue
-          dot.setAttribute('cx', kart.x.toFixed(1))
-          dot.setAttribute('cy', kart.z.toFixed(1))
-          dot.setAttribute('visibility', 'visible')
+          const cx = kart.x.toFixed(1)
+          const cy = kart.z.toFixed(1)
+          if (dot.getAttribute('cx') !== cx) dot.setAttribute('cx', cx)
+          if (dot.getAttribute('cy') !== cy) dot.setAttribute('cy', cy)
+          if (dot.getAttribute('visibility') !== 'visible') dot.setAttribute('visibility', 'visible')
         }
       },
-    }),
-    [gates, forks, obstacles],
-  )
+    }
+  }, [gates, forks, obstacles, viewBox])
 
   const finish = gates[0]
-  const viewBox = [
-    box.minX - MARGIN,
-    box.minZ - MARGIN,
-    box.maxX - box.minX + 2 * MARGIN,
-    box.maxZ - box.minZ + 2 * MARGIN,
-  ]
   return (
     <Frame role="img" aria-label={t('kart.hud.minimap')} data-testid="kart-minimap">
       <svg viewBox={viewBox.join(' ')} preserveAspectRatio="xMidYMid meet">
@@ -245,6 +259,13 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
             strokeWidth={3}
           />
         )}
+      </svg>
+      {/*
+        2026-12-02 (docs/KART-PERF.md §25): what moves (the next gate, the other karts) over the
+        rest in a layer of its own, so that a move repaints these few shapes and not the whole road,
+        dashed line and all
+      */}
+      <svg viewBox={viewBox.join(' ')} preserveAspectRatio="xMidYMid meet" data-moving>
         <line ref={next} stroke={kartScene.nextGate} strokeWidth={2.5} />
         {forks && <path ref={nextOnForks} stroke={kartScene.nextGate} strokeWidth={2.5} />}
         <g ref={dotLayer}>
@@ -260,19 +281,39 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
             />
           ))}
         </g>
-        <g ref={car}>
-          {/* An arrow pointing -z (heading 0) */}
-          <path
-            d="M0 -7L5 5L0 2L-5 5Z"
-            fill={kartScene.body}
-            stroke={kartScene.nose}
-            strokeWidth={1.2}
-          />
-        </g>
       </svg>
+      {/*
+        The car, moved every frame: a layer of its own moved by the compositor (a CSS transform in
+        shares of the box), not an SVG attribute (SVG layout and a repaint each frame). Its own
+        viewBox is the arrow's, drawn at the map's scale
+      */}
+      <CarClip aria-hidden="true">
+        <CarLayer ref={car} data-testid="kart-minimap-car">
+          <svg
+            viewBox="-8 -8 16 16"
+            style={{
+              left: `${(-800 / ACROSS(viewBox)).toFixed(4)}%`,
+              top: `${(-800 / ACROSS(viewBox)).toFixed(4)}%`,
+              width: `${(1600 / ACROSS(viewBox)).toFixed(4)}%`,
+              height: `${(1600 / ACROSS(viewBox)).toFixed(4)}%`,
+            }}
+          >
+            {/* An arrow pointing -z (heading 0) */}
+            <path
+              d="M0 -7L5 5L0 2L-5 5Z"
+              fill={kartScene.body}
+              stroke={kartScene.nose}
+              strokeWidth={1.2}
+            />
+          </svg>
+        </CarLayer>
+      </CarClip>
     </Frame>
   )
 })
+
+/** The longer side of a viewBox: the map's box is square, so that side fills it */
+const ACROSS = (viewBox: readonly number[]) => Math.max(viewBox[2]!, viewBox[3]!)
 
 /** What an obstacle is doing at `tick`, as the map shows it: a state name, a colour and a width */
 function obstacleLook(
@@ -336,9 +377,48 @@ const Frame = styled.div`
   background: color-mix(in srgb, ${color.bg} 55%, transparent);
   box-shadow: 0 0 0 1px ${color.line};
 
+  position: relative;
+
   & > svg {
     display: block;
     width: 100%;
     height: 100%;
+  }
+
+  /* Exactly over the one beneath (inside the padding) */
+  & > svg[data-moving] {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    width: calc(100% - 8px);
+    height: calc(100% - 8px);
+    pointer-events: none;
+    /* The other karts' dots move every frame in a team race: repainted apart from the road */
+    will-change: transform;
+  }
+`
+
+/** Over the map's square (inside the padding), clipped to it as the map's own SVG is */
+const CarClip = styled.div`
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: calc(100% - 8px);
+  height: calc(100% - 8px);
+  overflow: hidden;
+  pointer-events: none;
+`
+
+/** As big as the square, its top left corner moved to the car (the arrow's centre) and turned */
+const CarLayer = styled.div`
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+
+  & > svg {
+    position: absolute;
+    display: block;
+    overflow: visible;
   }
 `
