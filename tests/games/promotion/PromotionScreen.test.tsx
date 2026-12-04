@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GameProjection } from '../../../shared/games/types.ts'
 import type { PromotionView } from '../../../shared/games/promotion/types.ts'
@@ -157,7 +157,7 @@ describe('the board', () => {
     expect(container.querySelector('[data-seat="1"]')).toHaveTextContent('2')
   })
 
-  it('tells about a cell in a sheet when it is tapped, and closing it goes back to the game', () => {
+  it('tells about a cell in a sheet when it is tapped, and closing it goes back to the game', async () => {
     const { container } = render(screenOf(parts(), projection(state())))
     const juren = container.querySelector('[data-cell="juren"]') as Element
     fireEvent.click(juren)
@@ -167,8 +167,9 @@ describe('the board', () => {
     ).toBeTruthy()
     expect(juren).toHaveAttribute('aria-pressed', 'true')
     fireEvent.click(within(sheet).getByRole('button', { name: en['common.close'] }))
-    expect(screen.queryByRole('dialog')).toBeNull()
+    // The selection goes with the tap; the sheet itself a frame after (docs/BOARD-PERF.md §10)
     expect(juren).toHaveAttribute('aria-pressed', 'false')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     // Back to marking your own cell
     expect(container.querySelector('[data-cell="baiding"]')).toHaveAttribute('aria-pressed', 'true')
   })
