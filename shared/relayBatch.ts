@@ -10,8 +10,11 @@
 export const RELAY_BATCH = 253
 /** The socket's query parameter that asks for merged relays */
 export const BATCH_PARAM = 'batch'
-/** How long the room holds a relayed frame for others to join it: well under a frame's 50 ms */
-export const RELAY_BATCH_MS = 4
+/**
+ * How long the room holds a relayed frame for others to join it. The host's computer karts' frames
+ * come in back to back and all make it; 4 ms (tried first) cost 7 ms on the relay's p50 locally
+ */
+export const RELAY_BATCH_MS = 1
 
 /** `relayed` frames as one message; a single one as it is */
 export function batchRelayed(relayed: readonly Uint8Array[]): Uint8Array {

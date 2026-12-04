@@ -20,6 +20,8 @@
 | §20 | 同一條起跑線、等待室的「準備」（`feat/kart-room-lobby`） |
 | §26 | 道具看高度：投射物的 `y`、房間記每台車的高度（`feat/kart-gaps`） |
 | §27 | **多人延遲**：量按鍵到畫面、別人的車的延遲／抖動／跳動、房主的畫面外工作；插值緩衝自己學、修正用緩和的、房間電腦車搬進 worker（ROADMAP Q4，`feat/smooth-q4-net-latency`） |
+| §28 | 預熱之後的多人房開場（`feat/smooth-q4-room-start`） |
+| §29 | **轉送合併**：房間把短時間內要給同一個人的多台車的 frame 合成一則（協定 22.，`feat/smooth-net-batch`） |
 
 ## 1. 模型一句話
 
@@ -30,7 +32,7 @@
 | 方向 | 格式 | 內容 |
 | --- | --- | --- |
 | 瀏覽器 → 房間 | 二進位 32 bytes（`shared/kart/net.ts`） | kind、旗標（重置、甩尾、噴射、側滑、自己算完賽、甩尾方向）、車與角色（低 4 bit 車、高 4 bit 角色，N3）、方向盤、**賽道 tick**（GO 起算的 1/60 秒步數，GO 前是負的）、x、z、朝向、vx、vz、穿過起終點線次數、下一個 gate、序號 |
-| 房間 → 其他人 | 二進位 33 bytes | 前面加一個 byte 的座位，後面原封不動 |
+| 房間 → 其他人 | 二進位 33 bytes | 前面加一個 byte 的座位，後面原封不動；2026-12-04 起說要合併的頁面收 `RELAY_BATCH` 一則多台（§29） |
 | 瀏覽器 ↔ 房間 | 二進位 9 bytes → 17 bytes（`CLOCK_FRAME` 255 開頭，`shared/protocol.ts`） | 對時：float64 的瀏覽器 `performance.now()`，回來時後面多一個 float64 的伺服器 `Date.now()`。用二進位是因為 JSON 的解析程式會進每個人的首屏 |
 | 其他（裝好了、倒數、每一圈、完賽、退賽、結果） | 照舊的 JSON patch（協定 v2 起陣列也只送差異，§15） | `kart` 這款 GameModule 的 state，存在 DO，走 `reduce`，可以重播 |
 
@@ -618,3 +620,47 @@ CPU 12× 一次：Bob 預熱 9.4 s、18.2 s 送 `loaded`，`goAt` 一樣在它�
 ### 28.4 鎖住的行為
 
 `e2e/kart-intro-sync.spec.ts` 多了：Bob 載入時 CDP CPU 3×（送出 `loaded` 後恢復），所以他最後一個上格；斷言房間的開場（`goAt − countdownMs()`）在 Bob 的 `loaded` 之後、1.5 s 內開始，兩頁讀到同一個 `goAt`，兩頁的載入畫面在開場開始前都已拿掉（Bob 容許 0.5 s）。本機兩次：開場在 Bob 的 `loaded` 後 3–4 ms 開始（他的 socket 本來就晚 20 ms 送），載入畫面在開場前 0.19–5.8 s 拿掉；原本的 3、2、1 差 23–73 ms。
+
+## 29. 轉送合併：一則訊息帶多台車（2026-12-04，ROADMAP Q3 補充，`feat/smooth-net-batch`）
+
+`KART-PERF.md` §25：多人房每台車的每個 frame 一則 socket 訊息（142–187 次/秒），每則一個 task（一半是反序列化），CPU 4× 時 70–95 ms/秒，是多人房幀外最大一塊。這一節把房間轉給同一個人的 frame 合成一則。**物理、伺服器裁定、插值都沒動**（`flatGolden`、`branchGolden`、`tests/kart` 照舊過）。
+
+### 29.1 協定（`shared/protocol.ts` 22.、`shared/relayBatch.ts`）
+
+| 方向 | 格式 | 內容 |
+| --- | --- | --- |
+| 瀏覽器 → 房間 | socket 網址多一個 `&batch=1`（`BATCH_PARAM`，`roomSocketPath`） | 宣告「我看得懂合併的」；存在 socket 的 attachment（`OpenSocket.batch`），休眠後照樣認得 |
+| 房間 → 說要合併的人 | 二進位：`253`（`RELAY_BATCH`），然後每台車「1 byte 長度＋原本的轉送 frame（座位＋32 bytes）」 | 7 台：1 + 7 × 34 = 239 bytes（原本 7 則 × 33）。只有一個 frame 時照舊送 33 bytes 那一則 |
+| 房間 → 沒說的人（舊頁面、舊的壓測機器人） | 照舊一則一個 frame | 相容：協定版本不升（`PROTOCOL_VERSION` 還是 2），舊分頁不用重新載入 |
+
+- **怎麼合**（`worker/relay-batch.ts` 的 `RelayBatcher`，RoomDO 一個）：`RoomHost` 轉送時改呼叫 `sockets.relayBinary`；說要合併的 socket 先放著，房間第一個放著的 frame 起 **`RELAY_BATCH_MS` = 1 ms** 一個計時器，到了每個 socket 各送一則。房主代跑的電腦車的 frame 是同一個 task 一連串送上來的（§27 的 worker 一次說完），1 ms 內全部進同一則；真人各自的 20 Hz 相位不同，碰在一起的才合。
+- **順序**：送 JSON 給某個 socket 前先把它放著的 frame 送出（`RoomDO.send` 先 `flush(conn)`），所以每個人收到的順序和房間送的一樣；對時的回答不放著；socket 關了就丟掉它的。
+- **第一個 byte 分得開**：座位 0–63、`253` 合併、`254` 代送（只有上行）、`255` 對時。
+- **客戶端**：`eachRelayed(data, visit)` 依序給出每個轉送 frame（不複製，`subarray`），單則就是它自己。`netRace.ts`（同一則的 frame 用同一個到達時間交給 `remotes.ts`）、觀戰 `SpectateView.tsx`、重播錄製 `raceTape.ts`、房間電腦車（`botRace.ts`，在 worker 裡；頁面照舊一則 postMessage 一次）、壓測機器人都用它。
+- **裁定、反作弊、重播、觀戰照常**：合併只在 `module.realtime.frame` 判完之後、送出去的那一段；速度檢查（`speedCapFor`）、判圈、20 秒退賽都沒動，重播的資料來源不變。
+- **試過 4 ms**：壓測轉送 p50 從 4.7 變 12.2 ms（本機 workerd 的計時器比要的晚），改成 1 ms：5.9 ms（+1.2 ms），訊息仍少 77 %。
+
+### 29.2 量到的（本機 `vite build --minify false`＋`vite preview`；前＝`c8354ab`，後＝這個分支；可用記憶體 4–5.5 GB，機器上另有 agent）
+
+`node scripts/kart-fps.mjs --scene jank --room --cpu 4 --profile 15 --qualities medium --mobile`（河濱、房主＋7 台困難電腦車、道具賽；`kart-fps.mjs` 多記每秒 socket 訊息數）：
+
+| | 前（2 次） | 後（1 ms，2 次） |
+| --- | --- | --- |
+| 房主每秒 socket 訊息（二進位） | 139–141（138–140） | **21（20）** |
+| `socket.onmessage` 的 JS（ms/秒，取樣） | 18–19 | **8–10** |
+| 別人的車：frame 間隔 p50 | 44–47 ms | 42–44 ms |
+| 抖動（late）p50 / p95 | 43–81 / 138–333 ms | 56–73 / 147–191 ms |
+| 落後（behind）p50 / p95 | 123–137 / 185–266 ms | 149–157 / 226–237 ms |
+| 外推 | 3.4–7.8 % | 3.3–4.6 % |
+| 比賽中幀 p50（參考） | 16.7 / 16.7 ms | 33.3 / 33.4 ms |
+
+讀法：訊息數與 onmessage 的時間是確定的（7 台電腦車一則）。落後與抖動在 CPU 4× 的房主上主要看房主自己忙不忙（§27.4：frame 在幀與幀之間才處理）：「後」那兩次機器比較忙（比賽中幀 p50 33 ms，「前」16.7 ms），落後多 20–30 ms 落在這個雜訊裡；房間端實際多出的延遲看下面的壓測（同一個錶）。另外先量的 4 ms 版本兩次：訊息 20–21 次/秒、落後 p50 115–165 ms。
+
+壓測（`npm run kart:loadtest -- --bots 8 --track riverside`，3 圈道具賽，同一個「後」的 preview；`--single` 是舊頁面的收法）：
+
+| | 舊收法（`--single`） | 合併 4 ms | **合併 1 ms** |
+| --- | --- | --- | --- |
+| 房間出去的 frame／訊息（每秒） | 1 120 / 1 120 | 1 120 / 180 | 1 120 / **258** |
+| 轉送 p50 / p95 / p99（同一個錶） | 4.7 / 15.8 / 51.8 ms | 12.2 / 18.3 / 32.3 ms | **5.9 / 16.5 / 18.1 ms** |
+| 丟 frame、圈數、完賽 | 0／22 656、一致、8/8 | 0／22 553、一致、8/8 | 0／22 757、一致、8/8 |
+| 每人下行 | 5.12 kB/s | 5.06 kB/s | 5.13 kB/s |
