@@ -12,6 +12,7 @@ import type { Translate } from '../../i18n/t.ts'
 import { useLanguage, useT } from '../../i18n/useT.ts'
 import { initialOf } from '../../lib/avatar.ts'
 import { playCue, setSoundOn, useSoundOn, useSoundUnlock } from '../../lib/sound.ts'
+import { useMainFlag } from '../../lib/pageFlags.ts'
 import { useReducedMotion } from '../../lib/useMediaQuery.ts'
 import {
   color,
@@ -65,6 +66,8 @@ export default function PromotionScreen({ room, game }: GameScreenProps) {
   const immersive = useImmersive(frame)
   const immersed = immersive.mode !== 'off'
   const { stage: stageHeight, box, stageRef, boxRef } = useBoardFit(turnPanel, !immersed)
+  // The room as wide as the screen for the board (data-fit-screen; RoomPage's Main, pageFlags.ts)
+  useMainFlag('fit')
   // Until the box is measured (and in tests, where nothing is) the board on its side, as wide as it may
   const fit = box
     ? fitBoard(box.width - 2 * BOARD_MARGIN, box.height - 2 * BOARD_MARGIN)

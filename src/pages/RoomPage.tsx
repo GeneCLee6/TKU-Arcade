@@ -25,6 +25,7 @@ import { useCompact } from '../lib/useMediaQuery.ts'
 import { useRoom } from '../lib/useRoom.ts'
 import { withBotNames } from '../lib/memberName.ts'
 import { useParams } from '../lib/useRouter.ts'
+import { mainFlags, MainFlagsProvider, useGameHue } from '../lib/pageFlags.ts'
 import { clippedFill, displayType, monoType, SLANT, slantClip } from '../styles/esports.ts'
 import { color, fontSize, space } from '../styles/tokens.ts'
 import { RoomWatch } from '../achievements/RoomWatch.tsx'
@@ -64,11 +65,17 @@ export function ReplayEntry() {
 // The key gives each room its own state when the address changes without leaving this page
 export function RoomPage() {
   const { id = '' } = useParams()
+  // What the room's parts hold, for Main's width (pageFlags.ts)
+  const [{ raise, attach }] = useState(mainFlags)
   return (
     <>
       <AppShell />
       <TopBar />
-      <Main>{isRoomId(id) ? <RoomEntry key={id} id={id} /> : <NotFound />}</Main>
+      <Main ref={attach}>
+        <MainFlagsProvider value={raise}>
+          {isRoomId(id) ? <RoomEntry key={id} id={id} /> : <NotFound />}
+        </MainFlagsProvider>
+      </Main>
     </>
   )
 }
@@ -381,8 +388,9 @@ function RoomHeading({
   status?: RoomStatus
 }) {
   const t = useT()
+  // The game's hue spreads to the whole page from here (GlobalStyle)
+  useGameHue(gameId)
   return (
-    // The game's hue spreads to the whole page from here (GlobalStyle)
     <HeadingRow data-game={gameId}>
       {back}
       <Title>{title}</Title>
@@ -453,6 +461,7 @@ function LobbyLink({ onLeave, compact }: { onLeave?: () => void; compact?: boole
 // The waiting room's two columns; a wide screen gives the seats its width (2026-11-23)
 // A game needs the width its board can use, and on a phone every pixel of it
 // A board that fits itself to the screen (the promotion board, e3-t10) can use all of a big one
+// What it holds comes from the parts themselves (useMainFlag), not :has(): see pageFlags.ts
 const Main = styled.main`
   display: grid;
   gap: ${space.lg}px;
@@ -464,7 +473,7 @@ const Main = styled.main`
     margin: 0;
   }
 
-  &:has([data-room-columns]) {
+  &[data-has-columns] {
     width: min(1120px, 100%);
 
     @media (min-width: 1280px) {
@@ -472,16 +481,16 @@ const Main = styled.main`
     }
   }
 
-  &:has([data-wide-room]) {
+  &[data-has-wide] {
     width: min(1280px, 100%);
   }
 
-  &:has([data-fit-screen]) {
+  &[data-has-fit] {
     width: min(2200px, 100%);
   }
 
   @media (max-width: 899px) {
-    &:has([data-wide-room]) {
+    &[data-has-wide] {
       padding: ${space.md}px ${space.sm}px ${space.sm}px;
     }
   }
@@ -506,7 +515,7 @@ const Main = styled.main`
       min-height: 0;
     }
 
-    &:has([data-room-body]) {
+    &[data-has-body] {
       overflow: hidden;
     }
 

@@ -31,6 +31,7 @@
     "perf:board": "node --experimental-strip-types --disable-warning=ExperimentalWarning e2e/board-inp.ts",
     "perf:idle": "node --experimental-strip-types --disable-warning=ExperimentalWarning e2e/board-idle.ts",
     "perf:taps": "node --experimental-strip-types --disable-warning=ExperimentalWarning e2e/board-taps.ts",
+    "perf:style": "node --experimental-strip-types --disable-warning=ExperimentalWarning e2e/room-style.ts",
     "kart:board-walls": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/kart-board-walls.ts",
     "preview": "vite preview",
     "deploy": "npm run build && wrangler deploy"

@@ -4,6 +4,7 @@ import { TopBar } from '../components/TopBar.tsx'
 import { useT } from '../i18n/useT.ts'
 import { gameTitle } from '../lib/gameTitle.ts'
 import { Link } from '../lib/router.tsx'
+import { useGameHue } from '../lib/pageFlags.ts'
 import { hasRules, type RulesEdition } from '../lib/rulesList.ts'
 import { useLocation, useParams } from '../lib/useRouter.ts'
 import { displayType, glass } from '../styles/esports.ts'
@@ -18,13 +19,14 @@ export function RulesPage() {
   const t = useT()
   const { id = '' } = useParams()
   const { search } = useLocation()
+  // The game's hue for the whole page (GlobalStyle)
+  useGameHue(hasRules(id) ? id : undefined)
   if (!hasRules(id)) return <NotFoundPage />
   const two = hasRules(id, 'full')
   const edition: RulesEdition = two && new URLSearchParams(search).get('edition') === 'full' ? 'full' : 'simple'
   return (
     <>
       <TopBar />
-      {/* The game's hue for the whole page (GlobalStyle) */}
       <Main data-game={id}>
         <Title>{t('rules.pageTitle', { game: gameTitle(t, id) })}</Title>
         {two && (
