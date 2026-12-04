@@ -94,8 +94,13 @@ export function FullBoard({
   // their props and sit out a move, a roll's playback or a chat message. New objects every render
   // had all of the board's cells drawn again each time
   const { ids, paints } = useMemo(() => paintIds(prefix), [prefix])
-  const points = piecePoints(pieces, layout)
-  const flown = flight && !reducedMotion ? flightPath(flight, pieces, layout) : null
+  // 2026-12-03 (docs/BOARD-PERF.md §10): kept, and what draws them memoised, so that a pick or a
+  // close renders again only the cells and the marks, not the pieces, the ladder and the ring
+  const points = useMemo(() => piecePoints(pieces, layout), [pieces, layout])
+  const flown = useMemo(
+    () => (flight && !reducedMotion ? flightPath(flight, pieces, layout) : null),
+    [flight, reducedMotion, pieces, layout],
+  )
   const here = pieces.find((piece) => piece.seat === activeSeat)?.cell ?? null
 
   return (
@@ -339,7 +344,15 @@ const rectPath = ({ x, y, width, height }: Box) =>
   `M ${x} ${y} h ${width} v ${height} h ${-width} Z`
 
 /** The centre of the square board: the pot's medallion, the silver in it written large */
-function Centre({ square, gold, bank }: { square: SquareParts; gold: string; bank: number | undefined }) {
+const Centre = memo(function Centre({
+  square,
+  gold,
+  bank,
+}: {
+  square: SquareParts
+  gold: string
+  bank: number | undefined
+}) {
   const t = useT()
   const { pot } = square
   const middle = centre(pot)
@@ -359,7 +372,7 @@ function Centre({ square, gold, bank }: { square: SquareParts; gold: string; ban
       </Ink>
     </g>
   )
-}
+})
 
 function Plaque({ block, name, upright }: { block: FullBlockBox; name: string; upright: boolean }) {
   const { plaque } = block
@@ -775,7 +788,7 @@ function Markers({ box, cell, t }: { box: FullCellBox; cell: FullCell; t: Transl
 }
 
 /** The ladder of grades the end compares (品級考): a rung each, with the seats now at it */
-function Ladder({
+const Ladder = memo(function Ladder({
   rungs,
   grades,
 }: {
@@ -822,10 +835,10 @@ function Ladder({
       })}
     </g>
   )
-}
+})
 
 /** The cell a decision is about, outlined dashed in the deciding seat's colour */
-function PendingRing({ box, seat }: { box: FullCellBox; seat: number }) {
+const PendingRing = memo(function PendingRing({ box, seat }: { box: FullCellBox; seat: number }) {
   return (
     <PendingRect
       x={box.x - 3}
@@ -841,7 +854,7 @@ function PendingRing({ box, seat }: { box: FullCellBox; seat: number }) {
       aria-hidden="true"
     />
   )
-}
+})
 
 const BADGE = 13
 
@@ -862,54 +875,70 @@ const Marks = memo(function Marks({
   selected: string | null
 }) {
   const t = useT()
-  const leadsTo = useMemo(() => destinations(board, selected), [board, selected])
+  const spots = useMemo(() => stampSpots(destinations(board, selected), layout), [board, selected, layout])
   const box = selected ? layout.byId.get(selected) : undefined
+  // 2026-12-03 (docs/BOARD-PERF.md §10): the outline and a stamp for each result always there,
+  // hidden or moved, never added or taken out. A node in or out of the room is a recalculation of
+  // the page's :has() rules (the room's width, the game's hue), each a walk of all of the board's
+  // nodes: 8 to 18 ms of a slowed phone's pick or close, for a few marks
   return (
     <MarksLayer viewBox={`0 0 ${layout.width} ${layout.height}`} aria-hidden="true" data-board-marks="">
-      {box && (
-        <rect
-          x={box.x + 1.5}
-          y={box.y + 1.5}
-          width={box.width - 3}
-          height={box.height - 3}
-          rx={3}
-          fill="none"
-          stroke={paint.select}
-          strokeWidth={3.5}
-          data-selected-outline={box.id}
-        />
-      )}
-      {[...leadsTo].map(([id, faces]) => {
-        const to = layout.byId.get(id)
-        return to ? <Badges key={id} box={to} faces={faces} t={t} /> : null
-      })}
+      <rect
+        x={box ? box.x + 1.5 : 0}
+        y={box ? box.y + 1.5 : 0}
+        width={box ? box.width - 3 : 0}
+        height={box ? box.height - 3 : 0}
+        rx={3}
+        fill="none"
+        stroke={paint.select}
+        strokeWidth={3.5}
+        visibility={box ? undefined : 'hidden'}
+        data-selected-outline={box?.id}
+      />
+      {FULL_FACES.map((face) => (
+        <Stamp key={face} face={face} spot={spots.get(face)} t={t} />
+      ))}
     </MarksLayer>
   )
 })
 
-/** Where the selected cell leads: a coloured stamp of each result that goes here, along the top */
-function Badges({ box, faces, t }: { box: FullCellBox; faces: FullFace[] | undefined; t: Translate }) {
-  if (!faces) return null
-  const left = box.x + (box.width - faces.length * (BADGE + 2)) / 2
-  const top = box.y - BADGE / 2
+interface StampSpot {
+  cell: string
+  x: number
+  y: number
+}
+
+/** Where each result's stamp goes: along the top of the cell it leads to, side by side */
+function stampSpots(leadsTo: Map<string, FullFace[]>, layout: FullLayout): Map<FullFace, StampSpot> {
+  const spots = new Map<FullFace, StampSpot>()
+  for (const [id, faces] of leadsTo) {
+    const box = layout.byId.get(id)
+    if (!box) continue
+    const left = box.x + (box.width - faces.length * (BADGE + 2)) / 2
+    faces.forEach((face, at) => spots.set(face, { cell: id, x: left + at * (BADGE + 2), y: box.y - BADGE / 2 }))
+  }
+  return spots
+}
+
+/** One result's coloured stamp on where it leads, hidden while nothing is picked */
+function Stamp({ face, spot, t }: { face: FullFace; spot: StampSpot | undefined; t: Translate }) {
+  const x = spot?.x ?? 0
+  const y = spot?.y ?? 0
   return (
-    <g aria-hidden="true">
-      {faces.map((face, at) => {
-        const x = left + at * (BADGE + 2)
-        return (
-          <g key={face} data-badge={face} data-badge-cell={box.id}>
-            <rect x={x} y={top} width={BADGE} height={BADGE} rx={2} fill={paint.face[face]} stroke={paint.ink} strokeOpacity={0.6} />
-            <Ink x={x + BADGE / 2} y={top + BADGE / 2 + 0.5} fill={paint.onFace} style={{ fontSize: 10 }}>
-              {t(`games.promotion.full.glyph.${face}`)}
-            </Ink>
-          </g>
-        )
-      })}
+    <g
+      visibility={spot ? undefined : 'hidden'}
+      data-badge={spot ? face : undefined}
+      data-badge-cell={spot?.cell}
+    >
+      <rect x={x} y={y} width={BADGE} height={BADGE} rx={2} fill={paint.face[face]} stroke={paint.ink} strokeOpacity={0.6} />
+      <Ink x={x + BADGE / 2} y={y + BADGE / 2 + 0.5} fill={paint.onFace} style={{ fontSize: 10 }}>
+        {t(`games.promotion.full.glyph.${face}`)}
+      </Ink>
     </g>
   )
 }
 
-function Piece({
+const Piece = memo(function Piece({
   piece,
   point,
   trail,
@@ -940,7 +969,7 @@ function Piece({
       <Ink style={{ fill: color.onSeat, fontSize: 13, fontFamily: 'inherit' }}>{piece.mark}</Ink>
     </PieceGroup>
   )
-}
+})
 
 /**
  * A piece's flight along `trail`, on the element `ref` holds, each point as `to` makes it a transform.
@@ -972,7 +1001,7 @@ const RING_HALF = RING_RADIUS + 2
  * ring wide, moved by a transform in its own size (a percentage of it), so that it scales with the
  * board without measuring it
  */
-function Ring({
+const Ring = memo(function Ring({
   point,
   boardWidth,
   trail,
@@ -1001,7 +1030,7 @@ function Ring({
       </RingPulse>
     </RingSpot>
   )
-}
+})
 
 /** The board and the ring over it, one box */
 const BoardFrame = styled.div`

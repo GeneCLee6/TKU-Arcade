@@ -604,59 +604,75 @@ const BADGE = 20
  */
 const Marks = memo(function Marks({ layout, selected }: { layout: BoardLayout; selected: string | null }) {
   const t = useT()
-  const leadsTo = useMemo(() => destinations(selected), [selected])
+  const spots = useMemo(() => stampSpots(destinations(selected), layout), [selected, layout])
   const box = selected ? layout.byId.get(selected) : undefined
+  // 2026-12-03 (docs/BOARD-PERF.md §10): the outline and a stamp for each result always there,
+  // hidden or moved, never added or taken out: a node in or out of the room is a recalculation of
+  // the page's :has() rules, each a walk of the board's nodes
   return (
     <MarksLayer viewBox={`0 0 ${layout.width} ${layout.height}`} aria-hidden="true" data-board-marks="">
-      {box && (
-        <rect
-          x={box.x + 1.5}
-          y={box.y + 1.5}
-          width={box.width - 3}
-          height={box.height - 3}
-          rx={3}
-          fill="none"
-          stroke={paint.select}
-          strokeWidth={4}
-          data-selected-outline={box.id}
-        />
-      )}
-      {[...leadsTo].map(([id, faces]) => {
-        const to = layout.byId.get(id)
-        return to ? <Badges key={id} box={to} faces={faces} t={t} /> : null
-      })}
+      <rect
+        x={box ? box.x + 1.5 : 0}
+        y={box ? box.y + 1.5 : 0}
+        width={box ? box.width - 3 : 0}
+        height={box ? box.height - 3 : 0}
+        rx={3}
+        fill="none"
+        stroke={paint.select}
+        strokeWidth={4}
+        visibility={box ? undefined : 'hidden'}
+        data-selected-outline={box?.id}
+      />
+      {FACES.map((face) => (
+        <Stamp key={face} face={face} spot={spots.get(face)} t={t} />
+      ))}
     </MarksLayer>
   )
 })
 
-/** Where the selected cell leads: a small coloured stamp of each result that goes here */
-function Badges({ box, faces, t }: { box: CellBox; faces: Face[] | undefined; t: Translate }) {
-  if (!faces) return null
-  const end = box.id === END_CELL
-  const left = end ? box.x + (box.width - faces.length * (BADGE + 3)) / 2 : box.x + 6
-  const top = box.y + box.height - BADGE - (end ? 30 : 5)
+interface StampSpot {
+  cell: string
+  x: number
+  y: number
+}
+
+/** Where each result's small coloured stamp goes on the cell it leads to, side by side */
+function stampSpots(leadsTo: Map<string, Face[]>, layout: BoardLayout): Map<Face, StampSpot> {
+  const spots = new Map<Face, StampSpot>()
+  for (const [id, faces] of leadsTo) {
+    const box = layout.byId.get(id)
+    if (!box) continue
+    const end = box.id === END_CELL
+    const left = end ? box.x + (box.width - faces.length * (BADGE + 3)) / 2 : box.x + 6
+    const y = box.y + box.height - BADGE - (end ? 30 : 5)
+    faces.forEach((face, at) => spots.set(face, { cell: id, x: left + at * (BADGE + 3), y }))
+  }
+  return spots
+}
+
+/** One result's stamp on where it leads, hidden while nothing is picked */
+function Stamp({ face, spot, t }: { face: Face; spot: StampSpot | undefined; t: Translate }) {
+  const x = spot?.x ?? 0
+  const y = spot?.y ?? 0
   return (
-    <g aria-hidden="true">
-      {faces.map((face, at) => {
-        const x = left + at * (BADGE + 3)
-        return (
-          <g key={face} data-badge={face} data-badge-cell={box.id}>
-            <rect
-              x={x}
-              y={top}
-              width={BADGE}
-              height={BADGE}
-              rx={2}
-              fill={paint.face[face]}
-              stroke={paint.ink}
-              strokeOpacity={0.5}
-            />
-            <Ink x={x + BADGE / 2} y={top + BADGE / 2 + 0.5} fill={paint.onFace} style={{ fontSize: 14 }}>
-              {t(`games.promotion.glyph.${face}`)}
-            </Ink>
-          </g>
-        )
-      })}
+    <g
+      visibility={spot ? undefined : 'hidden'}
+      data-badge={spot ? face : undefined}
+      data-badge-cell={spot?.cell}
+    >
+      <rect
+        x={x}
+        y={y}
+        width={BADGE}
+        height={BADGE}
+        rx={2}
+        fill={paint.face[face]}
+        stroke={paint.ink}
+        strokeOpacity={0.5}
+      />
+      <Ink x={x + BADGE / 2} y={y + BADGE / 2 + 0.5} fill={paint.onFace} style={{ fontSize: 14 }}>
+        {t(`games.promotion.glyph.${face}`)}
+      </Ink>
     </g>
   )
 }
