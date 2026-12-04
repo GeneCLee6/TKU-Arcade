@@ -38,7 +38,7 @@ import { useKartAudioUnlock } from '../audio/unlock.ts'
 import { SoundTap } from '../ui/SoundTap.tsx'
 import { supportsWebGL2 } from '../webgl.ts'
 import type { SpikeHud, SpikeStep, SpikeTrial } from '../spikeLoop.ts'
-import { createHudStore, useHud, type HudStore } from '../hudStore.ts'
+import { createHudStore, sameButSpeed, useHud, type HudStore } from '../hudStore.ts'
 import { jankRender } from '../jank.ts'
 import { RACE_ENGINE } from '../load/kartLoad.ts'
 import { KartLoading } from '../load/KartLoading.tsx'
@@ -810,8 +810,9 @@ const LiveHud = memo(function LiveHud({
   store,
   ...rest
 }: Omit<ComponentProps<typeof Hud>, 'hud'> & { readonly store: HudStore }) {
-  const hud = useHud(store, (one) => one) ?? store.get()
-  return <Hud {...rest} hud={hud} />
+  // The speed is read by the HUD's speed alone (§25): the rest draws again only for the rest
+  const hud = useHud(store, (one) => one, sameButSpeed) ?? store.get()
+  return <Hud {...rest} hud={hud} speedStore={store} />
 })
 
 /** The boost's veils over the view, each while it burns */
@@ -835,20 +836,42 @@ const LiveTeamPanel = memo(function LiveTeamPanel({
   return <TeamPanel {...rest} burning={burning} />
 })
 
-/** Moves each name tag over its kart, outside React: called every frame */
+/** What each name tag was last given (placeTags writes only what changed) */
+const tagWritten = new WeakMap<HTMLElement, { shown: boolean; transform: string }>()
+
+/**
+ * Moves each name tag over its kart, outside React: called every frame. 2026-12-02 (docs/KART-PERF.md
+ * §25): writes a tag's style only when it changed (each write is a style recalculation the frame
+ * pays after its own work). Not a layer of its own (`will-change`): seven more layers cost the frame
+ * more to sort out than repainting the small tags saved
+ */
 function placeTags(layer: HTMLDivElement | null, tags: readonly NameTag[]): void {
   if (!layer) return
-  const shown = new Set<number>()
-  for (const tag of tags) {
-    const element = layer.querySelector<HTMLElement>(`[data-tag="${tag.seat}"]`)
-    if (!element) continue
-    if (!tag.at) continue
-    shown.add(tag.seat)
-    element.style.display = ''
-    element.style.transform = `translate(${Math.round(tag.at.x)}px, ${Math.round(tag.at.y)}px) translate(-50%, -100%)`
-  }
-  for (const element of layer.querySelectorAll<HTMLElement>('[data-tag]')) {
-    if (!shown.has(Number(element.dataset.tag))) element.style.display = 'none'
+  for (const element of layer.children as HTMLCollectionOf<HTMLElement>) {
+    if (element.dataset.tag === undefined) continue
+    const seat = Number(element.dataset.tag)
+    let tag: NameTag | undefined
+    for (const one of tags) {
+      if (one.seat === seat) {
+        tag = one
+        break
+      }
+    }
+    let written = tagWritten.get(element)
+    if (!written) {
+      written = { shown: element.style.display !== 'none', transform: element.style.transform }
+      tagWritten.set(element, written)
+    }
+    if (!tag?.at) {
+      if (written.shown) element.style.display = 'none'
+      written.shown = false
+      continue
+    }
+    const transform = `translate(${Math.round(tag.at.x)}px, ${Math.round(tag.at.y)}px) translate(-50%, -100%)`
+    if (!written.shown) element.style.display = ''
+    written.shown = true
+    if (transform !== written.transform) element.style.transform = transform
+    written.transform = transform
   }
 }
 

@@ -861,9 +861,10 @@ test('drives the test oval: a countdown, then the minimap follows and the line i
   // That the car is held still during it is tests/kart/timeTrial.test.ts's: here the countdown can
   // be over before the key goes down, on a slow software renderer
   await expect(page.getByTestId('kart-countdown')).toHaveCount(0, { timeout: 6000 })
-  // The last group: the car's (the first holds the other karts' dots, since the team race)
-  const marker = minimap.locator('g').last()
-  const before = await marker.getAttribute('transform')
+  // The car's own layer, moved by a CSS transform (2026-12-02, docs/KART-PERF.md §25)
+  const marker = page.getByTestId('kart-minimap-car')
+  const pose = () => marker.evaluate((element) => (element as HTMLElement).style.transform)
+  const before = await pose()
   const crossings = () =>
     page.evaluate(
       () => (window as unknown as { __kartSpike: { crossings: number } }).__kartSpike.crossings,
@@ -871,7 +872,7 @@ test('drives the test oval: a countdown, then the minimap follows and the line i
   // The grid is 8 m behind the line: a second of throttle takes the car over it
   await expect.poll(crossings, { timeout: 5000 }).toBe(1)
   await page.keyboard.up('ArrowUp')
-  expect(await marker.getAttribute('transform')).not.toBe(before)
+  expect(await pose()).not.toBe(before)
   await expect(page.getByTestId('kart-race-clock')).not.toContainText('Time0:00.000')
   // And back to the yard: no minimap, no clock
   await page.getByTestId('kart-course').selectOption('arena')

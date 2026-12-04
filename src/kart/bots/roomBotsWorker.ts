@@ -7,7 +7,7 @@
 import type { KartView } from '../../../shared/games/kart/types.ts'
 import type { RoomRealtime } from '../../lib/useRoom.ts'
 import { createServerClock } from '../watch/serverClock.ts'
-import { driveRoomBots, type FromRoomBots, type ToRoomBots } from './roomBots.ts'
+import { driveRoomBots, type FromRoomBot, type FromRoomBots, type ToRoomBots } from './roomBots.ts'
 
 /** How often the bots are run up to the clock, ms */
 const EVERY_MS = 16
@@ -15,6 +15,23 @@ const EVERY_MS = 16
 const scope = self as unknown as {
   postMessage(message: FromRoomBots): void
   onmessage: ((event: MessageEvent<ToRoomBots>) => void) | null
+}
+
+/**
+ * 2026-12-02 (docs/KART-PERF.md §25): what this worker says in one task (a run of the bots: each
+ * kart's frame, an action) goes to the page as one message, in order, when the task is done: one
+ * task on the page's main thread rather than one a kart
+ */
+let outbox: FromRoomBot[] = []
+const flush = () => {
+  const messages = outbox
+  outbox = []
+  if (messages.length === 1) scope.postMessage(messages[0]!)
+  else if (messages.length > 1) scope.postMessage({ t: 'batch', messages })
+}
+const say = (message: FromRoomBot) => {
+  if (outbox.length === 0) queueMicrotask(flush)
+  outbox.push(message)
 }
 
 let view: KartView | null = null
@@ -34,7 +51,7 @@ scope.onmessage = (event) => {
       const now = () => performance.now() + shift
       const realtime: RoomRealtime = {
         send(data) {
-          scope.postMessage({ t: 'send', data })
+          say({ t: 'send', data })
           return true
         },
         listen(listener) {
@@ -50,7 +67,7 @@ scope.onmessage = (event) => {
         {
           realtime,
           actFor(seat, action) {
-            scope.postMessage({ t: 'act', seat, action })
+            say({ t: 'act', seat, action })
             return true
           },
           view: () => view as KartView,
@@ -67,7 +84,7 @@ scope.onmessage = (event) => {
           busy: () => false,
         },
       )
-      scope.postMessage({ t: 'ready' })
+      say({ t: 'ready' })
       return
     }
     case 'view':
