@@ -103,6 +103,9 @@ const frameRate = option('rate', 'auto')
 // `autoQuality`), so that two tracks are compared at the same picture, the quality's own
 const fixedQuality = args.includes('--fixed')
 const inRoom = args.includes('--room')
+// 2026-12-04 (docs/KART-PERF.md §28): `--trial` races the time trial alone (/kart?track=…, the free
+// run's own trial, driven by the autopilot) instead of a race against the computer
+const trialRun = args.includes('--trial')
 const verbose = args.includes('--verbose')
 const profileSeconds = Number(option('profile', '0'))
 // A network between the page and the room: round trip and jitter, ms
@@ -867,7 +870,10 @@ async function measureJank(screenName, track, quality) {
     loadProfile = (await cdp.send('Profiler.stop')).profile
   }
   if (inRoom) await startRoomRace(page, { track, laps: lapsOption })
-  else await startBotRace(page, { track, laps: lapsOption, wait: false, beforeStart, beforeLoad, afterLoad })
+  else if (trialRun) {
+    await page.goto(`${base}/kart?track=${track}&autopilot`)
+    await page.getByTestId('kart-race-clock').waitFor({ timeout: 60_000 })
+  } else await startBotRace(page, { track, laps: lapsOption, wait: false, beforeStart, beforeLoad, afterLoad })
   // (Not the free run's behind the menu, which can reach its own GO first on a quick load)
   await page.waitForFunction(
     () => window.__kartSpike?.jank && (window.__kartSpikeBefore === undefined || window.__kartSpike !== window.__kartSpikeBefore),

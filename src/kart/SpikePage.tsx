@@ -30,6 +30,7 @@ import { BoostVeil, CalloutText, Hud } from './Hud.tsx'
 import { supportsWebGL2 } from './webgl.ts'
 import { Minimap, type MinimapHandle } from './Minimap.tsx'
 import { LapSplitShow, RaceCenter, RaceClock, type RaceClockHandle } from './RaceOverlay.tsx'
+import { RaceBackdropOff } from './ui/raceBackdrop.ts'
 import { SoundTap } from './ui/SoundTap.tsx'
 import type { BoardRunDone, SpikeHud, SpikeStats, SpikeTrial } from './spikeLoop.ts'
 import type { BoardChase } from './board/chase.ts'
@@ -763,6 +764,8 @@ export function SpikePage({
       {track && (
         <MapCorner $touch={touch.shown ? (touch.settings.leftHanded ? 'right' : 'left') : null}>
           {trial && <RaceClock ref={clock} t={t} trial={trial} />}
+          {/* §28: a time trial's picture covers the screen (not before: the load shows the page) */}
+          {trial && <RaceBackdropOff />}
           {chasing && (
             <ChaseBanner data-testid="kart-board-chasing">
               <span>
