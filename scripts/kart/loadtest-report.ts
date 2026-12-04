@@ -9,6 +9,8 @@ export interface Traffic {
   bytes: number
   /** On the wire: the payload with its WebSocket header (and mask, from a browser) */
   wire: number
+  /** 2026-12-04: relayed frames, when a message may carry several (shared/protocol.ts 22.) */
+  frames?: number
 }
 
 export const emptyTraffic = (): Traffic => ({ messages: 0, bytes: 0, wire: 0 })
@@ -22,8 +24,9 @@ export function wireBytes(payload: number, fromClient: boolean): number {
   return payload + 2 + length + (fromClient ? 4 : 0)
 }
 
-/** Adds one message of `payload` bytes */
-export function count(traffic: Traffic, payload: number, fromClient: boolean): void {
+/** Adds one message of `payload` bytes; `frames`: the relayed frames in it */
+export function count(traffic: Traffic, payload: number, fromClient: boolean, frames?: number): void {
+  if (frames !== undefined) traffic.frames = (traffic.frames ?? 0) + frames
   traffic.messages++
   traffic.bytes += payload
   traffic.wire += wireBytes(payload, fromClient)
@@ -197,6 +200,7 @@ export function since<T extends Record<string, Traffic>>(later: T, earlier: T): 
       messages: one.messages - before.messages,
       bytes: one.bytes - before.bytes,
       wire: one.wire - before.wire,
+      ...(one.frames === undefined ? {} : { frames: one.frames - (before.frames ?? 0) }),
     }
   }
   return out as T
@@ -314,6 +318,8 @@ export interface Report {
     /** Frames the room took in, and sent out, a second from GO to the race's end */
     roomInPerSecond: number
     roomOutPerSecond: number
+    /** The binary messages those went out in (fewer when merged, shared/protocol.ts 22.) */
+    roomOutMessagesPerSecond: number
     lapsAgree: boolean
     allFinished: boolean
     items: ItemSummary
@@ -347,7 +353,7 @@ export function buildReport(run: RunInfo, tallies: readonly BotTally[]): Report 
         Object.entries(bot.raceDown).map(([kind, one]) => [kind, perSecond(one.bytes, seconds)]),
       ),
       framesSent: bot.up.frame.messages,
-      framesReceived: bot.down.relay.messages,
+      framesReceived: bot.down.relay.frames ?? bot.down.relay.messages,
       relayMs: distribution(bot.relayMs),
       tickMs: distribution(bot.tickMs),
       rttMs: distribution(bot.rttMs),
@@ -370,7 +376,11 @@ export function buildReport(run: RunInfo, tallies: readonly BotTally[]): Report 
     for (const [why, n] of Object.entries(bot.droppedWhy)) droppedWhy[why] = (droppedWhy[why] ?? 0) + n
   }
   const framesIn = tallies.reduce((sum, bot) => sum + bot.raceUp.frame.messages, 0)
-  const framesOut = tallies.reduce((sum, bot) => sum + bot.raceDown.relay.messages, 0)
+  const framesOut = tallies.reduce(
+    (sum, bot) => sum + (bot.raceDown.relay.frames ?? bot.raceDown.relay.messages),
+    0,
+  )
+  const messagesOut = tallies.reduce((sum, bot) => sum + bot.raceDown.relay.messages, 0)
   return {
     run,
     bots,
@@ -390,6 +400,7 @@ export function buildReport(run: RunInfo, tallies: readonly BotTally[]): Report 
       droppedWhy,
       roomInPerSecond: seconds > 0 ? Math.round(framesIn / seconds) : 0,
       roomOutPerSecond: seconds > 0 ? Math.round(framesOut / seconds) : 0,
+      roomOutMessagesPerSecond: seconds > 0 ? Math.round(messagesOut / seconds) : 0,
       lapsAgree: bots.every((bot) => bot.laps.agree),
       allFinished: bots.every((bot) => bot.finishMs !== null && !bot.out),
       items: itemSummary(run.events),
@@ -436,7 +447,7 @@ export function formatReport(report: Report): string {
     '',
     `- Per bot, on the wire: up ${kB(summary.upPerSecond.mean ?? 0)} kB/s, down ${kB(summary.downPerSecond.mean ?? 0)} kB/s (mean; max ${kB(summary.downPerSecond.max ?? 0)})`,
     `- Down payload by kind (bot-1): ${counts(report.bots[0]?.downByKind ?? {})} B/s; up: ${counts(report.bots[0]?.upByKind ?? {})} B/s`,
-    `- Room: ${summary.roomInPerSecond} frames/s in, ${summary.roomOutPerSecond} out`,
+    `- Room: ${summary.roomInPerSecond} frames/s in, ${summary.roomOutPerSecond} out in ${summary.roomOutMessagesPerSecond} messages/s`,
     `- Relay (same clock) ms p50/p95/p99/max: ${pcts(summary.relayMs)} / ${show(summary.relayMs.max)}`,
     `- Relay by synced clock (tick) ms p50/p95/p99: ${pcts(summary.tickMs)}`,
     `- Clock round trip ms p50/p95: ${show(summary.rttMs.p50)} / ${show(summary.rttMs.p95)}; offsets spread ${show(summary.offsetSpreadMs)} ms`,

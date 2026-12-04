@@ -47,7 +47,12 @@ import type { Trial } from '../../../shared/kart/timeTrial.ts'
 import { createHeightKeeper } from '../../../shared/kart/terrain.ts'
 import { courseOf, type Track } from '../../../shared/kart/track.ts'
 import type { KartRacer, KartView } from '../../../shared/games/kart/types.ts'
-import { CLOCK_ANSWER_BYTES, CLOCK_FRAME, CLOCK_PING_BYTES } from '../../../shared/protocol.ts'
+import {
+  CLOCK_ANSWER_BYTES,
+  CLOCK_FRAME,
+  CLOCK_PING_BYTES,
+} from '../../../shared/protocol.ts'
+import { eachRelayed } from '../../../shared/relayBatch.ts'
 import type { RoomRealtime } from '../../lib/useRoom.ts'
 import {
   kartMass,
@@ -334,10 +339,14 @@ export function createRaceNet(options: RaceNetOptions): RaceNet {
       }
       return
     }
-    const relayed = readRelayed(data)
-    if (!relayed || relayed.seat === seat) return
-    debug.received++
-    remotes.add(relayed.seat, relayed.frame, raceNow() / 1000)
+    // One message may carry several karts' frames (shared/protocol.ts 22.): all arrived now
+    const at = raceNow() / 1000
+    eachRelayed(data, (one) => {
+      const relayed = readRelayed(one)
+      if (!relayed || relayed.seat === seat) return
+      debug.received++
+      remotes.add(relayed.seat, relayed.frame, at)
+    })
   })
   // Quick pings until the clock is settled, then the slow beat; each ping sets the next
   let pinger: ReturnType<typeof setTimeout> | null = null

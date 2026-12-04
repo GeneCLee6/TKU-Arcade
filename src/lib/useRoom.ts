@@ -71,7 +71,8 @@ export type RoomHandle = {
 
 /**
  * A real-time game's channel (e2-t11): binary frames both ways, the race loop's own, outside React.
- * What comes in is a relayed frame (the sender's seat first) or a clock answer (CLOCK_FRAME first)
+ * What comes in is a relayed frame (the sender's seat first), several merged (RELAY_BATCH first,
+ * 2026-12-04: read with `eachRelayed`) or a clock answer (CLOCK_FRAME first)
  */
 export type RoomRealtime = {
   /** False when it could not go out (reconnecting) */

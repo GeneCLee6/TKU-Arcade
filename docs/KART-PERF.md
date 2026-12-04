@@ -1097,7 +1097,7 @@ CPU profile（大屯 中、單機，GO 後 20 秒起 15 秒，各一次）：
 
 1. 機器空的時候補 25.5 的 60／30 輪流（`--rate 60`、`--rate 30`，單機與多人房各兩輪，不加 `--trace`）。
 2. 幀的 rendering 剩下的：兩個時間的文字每幀觸發整頁 layout（可以把時間的格子做成固定寬的 layout 邊界，但要確認外觀一樣）；layerize／合成器交接每幀約 1.5–2 ms（CPU 4×），要看 three.js 畫布那一層。
-3. 多人房的 socket 訊息（每台車每格一則，142–187 次/秒、70–95 ms/秒）：合併要改協定（房間一次送多台車的 frame）。
+3. ~~多人房的 socket 訊息（每台車每格一則，142–187 次/秒、70–95 ms/秒）：合併要改協定（房間一次送多台車的 frame）。~~ 2026-12-04 做了，§28。
 
 ## 26. 第二季兩張新圖不比大屯重：地面與牆的格子索引、合併 draw（2026-12-03，ROADMAP Q6，`feat/kart-season-2`）
 
@@ -1172,3 +1172,17 @@ CPU profile（大屯 中、單機，GO 後 20 秒起 15 秒，各一次）：
 
 - 動畫本來就只動 `opacity`（`pulse` keyframes，`1.2s steps(2)`），不是 box-shadow／背景／尺寸；`steps(2)` 一秒只變 1.7 次。比賽 trace 的 invalidation 裡這類 `P (Animation)` 每秒約 1 次，§25.2 說的「每幀一次 style recalc」在 §25 之後的版本看不到。
 - `perf:idle`（陞官圖，400 幀，ms 主執行緒忙碌）：照舊 1272、1090；關掉這個點 1846、1243；全部動畫關掉 835、343。關掉點沒有變少（差異在雜訊裡），估計 < 1 ms／秒，遠低於 2 ms／秒的門檻；改成 transform 或比賽中暫停反而要動房間元件或加條件，不值得。
+
+## 28. 多人房的 socket 訊息合成一則（2026-12-04，ROADMAP Q3 補充，`feat/smooth-net-batch`）
+
+§25.6 第 3 點。房間把 1 ms 內要給同一個人的轉送 frame 合成一則（協定 22.，`RELAY_BATCH`；頁面在 socket 網址宣告 `batch=1`，舊頁面照舊一則一個）。協定、相容與量法在 [`KART-NETCODE.md`](KART-NETCODE.md) §29。
+
+| CPU 4×，手機 844×390@3，中畫質，房主＋7 台困難電腦車（`--scene jank --room --profile 15`，各 2 次） | 前 | 後 |
+| --- | --- | --- |
+| 房主每秒 socket 訊息 | 139–141 | **20–21** |
+| `socket.onmessage`（ms/秒，CPU profile） | 18–19 | **8–10** |
+| `worker.onmessage`（房間電腦車，參考） | 10–11 | 14–15 |
+
+- 每秒 task 少約 120 個；§25 的 trace 量到每則訊息另有約一半時間在 JS 以外（反序列化、mojo），profile 看不到，那部分也跟著次數少。
+- 房間端多出的延遲：壓測轉送 p50 +1.2 ms（4.7 → 5.9 ms）、p99 反而少（52 → 18 ms）；8 人 0 個 frame 丟失。別人的車的落後與抖動在這台忙碌的機器上前後差在雜訊裡（KART-NETCODE §29.2）。
+- `kart-fps.mjs` 每列多印「socket messages/s（binary）」。

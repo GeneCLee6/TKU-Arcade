@@ -22,6 +22,7 @@ import {
   SEND_EVERY_STEPS,
   type KartFrame,
 } from '../../../shared/kart/net.ts'
+import { eachRelayed } from '../../../shared/relayBatch.ts'
 import {
   DEFAULT_RULES,
   KART_TUNING,
@@ -219,8 +220,10 @@ export function createBotRace(options: BotRaceOptions): BotRace {
   // The people's karts, as their frames go through the room: to bump into, and for the rubber band
   const people = new Map<number, KartFrame>()
   const stopListening = room.listen((data) => {
-    const relayed = readRelayed(data)
-    if (relayed && players.includes(relayed.seat)) people.set(relayed.seat, relayed.frame)
+    eachRelayed(data, (one) => {
+      const relayed = readRelayed(one)
+      if (relayed && players.includes(relayed.seat)) people.set(relayed.seat, relayed.frame)
+    })
   })
 
   // Every bot is on the grid at once (not again, should the race have gone on without them)

@@ -171,7 +171,14 @@ export type MemberRecord = {
  * session was signed in to when it opened (e1-t13), from the Worker, never from the browser
  */
 /** `address`: the hashed address the Worker saw (worker/address.ts, e12-t06); absent in old sockets */
-export type OpenSocket = { conn: string; openedAt: number; account?: Account; address?: string }
+export type OpenSocket = {
+  conn: string
+  openedAt: number
+  account?: Account
+  address?: string
+  /** 2026-12-04: takes merged relays (shared/protocol.ts 22.); only RoomDO reads it */
+  batch?: true
+}
 
 /**
  * What the room has handled from a member's page (shared/protocol.ts 20.): that page load's
@@ -208,6 +215,11 @@ export type RoomHostDeps = {
     send(conn: string, message: ServerMessage): void
     /** A binary frame (a real-time game's, e2-t11): without waiting, and lost if the socket is closing */
     sendBinary?(conn: string, data: Uint8Array): void
+    /**
+     * A relayed frame (2026-12-04, shared/protocol.ts 22.): may be held a moment and merged with
+     * others for a socket that takes them so. Absent: `sendBinary`
+     */
+    relayBinary?(conn: string, data: Uint8Array): void
     close(conn: string, code: number, reason: string): void
   }
   /**
@@ -842,14 +854,13 @@ export class RoomHost {
       console.error(`game ${game.gameId}: realtime frame threw`, error)
       return
     }
-    if (answer.relay && this.deps.sockets.sendBinary) {
+    const relay = this.deps.sockets.relayBinary ?? this.deps.sockets.sendBinary
+    if (answer.relay && relay) {
       const relayed = new Uint8Array(answer.relay.byteLength + 1)
       relayed[0] = seat
       relayed.set(answer.relay, 1)
       for (const [other, { member: joined }] of this.conns) {
-        if ((proxied || other !== conn) && joined !== null) {
-          this.deps.sockets.sendBinary(other, relayed)
-        }
+        if ((proxied || other !== conn) && joined !== null) relay(other, relayed)
       }
     }
     for (const action of answer.actions) this.systemAction(action, now)

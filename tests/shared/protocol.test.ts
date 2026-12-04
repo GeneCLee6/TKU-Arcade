@@ -255,7 +255,7 @@ describe('parseServerMessage', () => {
 
 describe('roomSocketPath', () => {
   it('carries the version in the query string', () => {
-    expect(roomSocketPath('abc')).toBe(`/ws/abc?v=${PROTOCOL_VERSION}`)
+    expect(roomSocketPath('abc')).toBe(`/ws/abc?v=${PROTOCOL_VERSION}&batch=1`)
   })
 })
 
