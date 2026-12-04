@@ -282,6 +282,26 @@ const browser = await chromium.launch({
  * Runs in the page: every WebSocket's messages each way half the round trip late, plus up to `jitter`
  * more, never overtaking one another (a TCP stream holds the later ones back behind a slow one)
  */
+/**
+ * 2026-12-04 (docs/KART-NETCODE.md §29): every message the page's WebSockets take, and the binary
+ * ones, as they come off the network (before `--net` holds them)
+ */
+function countSockets() {
+  const Native = window.WebSocket
+  const count = { messages: 0, binary: 0 }
+  window.__socketCount = count
+  class Counted extends Native {
+    constructor(...args) {
+      super(...args)
+      this.addEventListener('message', (event) => {
+        count.messages++
+        if (typeof event.data !== 'string') count.binary++
+      })
+    }
+  }
+  window.WebSocket = Counted
+}
+
 function slowSocket([rtt, jitter]) {
   const Native = window.WebSocket
   const later = () => {
@@ -328,6 +348,7 @@ async function newPage(screenName, quality) {
   })
   await context.addInitScript(countWebGL)
   if (traceSeconds > 0) await context.addInitScript(reactCounter)
+  await context.addInitScript(countSockets)
   if (netRtt > 0 || netJitter > 0) await context.addInitScript(slowSocket, [netRtt, netJitter])
   await context.addInitScript(([level, jank, rate]) => {
     localStorage.setItem('tku-arcade.kart.quality', level)
@@ -880,7 +901,8 @@ async function measureJank(screenName, track, quality) {
       const one = window.__kartSpike.jank
       let work = 0
       for (let i = 0; i < Math.min(one.count, one.works.length); i++) work += one.works[i]
-      return { hud: one.hud, renders: one.renders ?? 0, work, count: one.count, gl: window.__webgl() }
+      const sockets = window.__socketCount ?? { messages: 0, binary: 0 }
+      return { hud: one.hud, renders: one.renders ?? 0, work, count: one.count, gl: window.__webgl(), sockets: { ...sockets } }
     })
     return { ...log, script: await script(), wall: Date.now() }
   }
@@ -927,6 +949,9 @@ async function measureJank(screenName, track, quality) {
     frameJsMsPerSecond: Math.round((end.work - go.work) / raceSeconds),
     // 2026-11-30 (§17): every pass's draw calls (shadow, scene, post), a frame
     callsPerFrame: Math.round((end.gl.calls - go.gl.calls) / Math.max(1, end.gl.frames - go.gl.frames)),
+    // 2026-12-04 (docs/KART-NETCODE.md §29): socket messages a second, and the binary ones
+    socketPerSecond: Math.round((end.sockets.messages - go.sockets.messages) / raceSeconds),
+    binaryPerSecond: Math.round((end.sockets.binary - go.sockets.binary) / raceSeconds),
   }
   const got = await page.evaluate(() => {
     const log = window.__kartSpike.jank
@@ -1116,7 +1141,7 @@ async function measureJank(screenName, track, quality) {
   const even = (one) => `sd ${one.sd} ms; 1/2/3/4+ vsyncs ${one.vsyncs.join(' / ')} %`
   console.log(`${label}  (${row.wallSeconds}s)  load: longest ${row.load.longest} ms, ${row.load.over50} over 50`)
   console.log(`  long tasks from GO: ${row.longTasks.count} (${row.longTasks.ms} ms)`)
-  console.log(`  from GO: ${outsideFrames.hudPerSecond} HUD changes/s, ${outsideFrames.rendersPerSecond} race-screen renders/s, JS ${outsideFrames.scriptMsPerSecond} ms/s all told, ${outsideFrames.frameJsMsPerSecond} ms/s in the frames, ${outsideFrames.callsPerFrame} draw calls a frame`)
+  console.log(`  from GO: ${outsideFrames.hudPerSecond} HUD changes/s, ${outsideFrames.rendersPerSecond} race-screen renders/s, JS ${outsideFrames.scriptMsPerSecond} ms/s all told, ${outsideFrames.frameJsMsPerSecond} ms/s in the frames, ${outsideFrames.callsPerFrame} draw calls a frame, ${outsideFrames.socketPerSecond} socket messages/s (${outsideFrames.binaryPerSecond} binary)`)
   if (profile) {
     row.profile = profile
     console.log(`  profile over ${profile.seconds.toFixed(1)} s (ms a second, inclusive):`)

@@ -8,6 +8,7 @@ import { buildReplay, type ReplayResponse } from '../shared/games/replay.ts'
 import type { OptionValues } from '../shared/games/types.ts'
 import type { JsonValue } from '../shared/patch.ts'
 import {
+  BATCH_PARAM,
   HEARTBEAT_PING,
   HEARTBEAT_PONG,
   newSeatToken,
@@ -31,6 +32,7 @@ import {
 } from './room-host.ts'
 import type { StoredGame } from './room-turn.ts'
 import { hashRoomPassword } from './room-password.ts'
+import { RelayBatcher } from './relay-batch.ts'
 
 const ROOM_KEY = 'room'
 const MEMBERS_KEY = 'members'
@@ -85,21 +87,37 @@ export class RoomDO extends DurableObject<Env> {
   private reported: LobbyReport | null = null
   /** The paused games (e12-t11) as last read from D1, and when; re-read before a game may start */
   private paused: { games: Set<string>; at: number } | null = null
+  /** 2026-12-04: the sockets that take merged relays (`OpenSocket.batch`), and what is held for them */
+  private readonly batching = new Set<string>()
+  private readonly batcher: RelayBatcher
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     const storage = ctx.storage
+    const sendBinary = (conn: string, data: Uint8Array) => {
+      for (const ws of ctx.getWebSockets(conn)) {
+        try {
+          ws.send(data)
+        } catch {
+          // The socket is closing; webSocketClose cleans up
+        }
+      }
+    }
+    this.batcher = new RelayBatcher({
+      send: sendBinary,
+      later: (flush, ms) => void setTimeout(flush, ms),
+    })
+    for (const ws of ctx.getWebSockets()) {
+      const open = ws.deserializeAttachment() as OpenSocket | null
+      if (open?.batch) this.batching.add(open.conn)
+    }
     this.host = new RoomHost({
       sockets: {
         send: (conn, message) => this.send(conn, message),
-        sendBinary: (conn, data) => {
-          for (const ws of ctx.getWebSockets(conn)) {
-            try {
-              ws.send(data)
-            } catch {
-              // The socket is closing; webSocketClose cleans up
-            }
-          }
+        sendBinary,
+        relayBinary: (conn, data) => {
+          if (this.batching.has(conn)) this.batcher.add(conn, data)
+          else sendBinary(conn, data)
         },
         close: (conn, code, reason) => {
           for (const ws of ctx.getWebSockets(conn)) {
@@ -241,7 +259,8 @@ export class RoomDO extends DurableObject<Env> {
     const { 0: client, 1: server } = new WebSocketPair()
     // The Worker hashed the address and put it here (worker/rooms.ts); a browser's own is dropped there
     const address = request.headers.get(ADDRESS_HEADER)
-    const admission = this.host.admit(new URL(request.url).searchParams.get('v'), address)
+    const query = new URL(request.url).searchParams
+    const admission = this.host.admit(query.get('v'), address)
     if (!admission.ok) {
       // A hibernatable socket closed before the 101 goes out stays open in workerd, so a refused
       // one is a plain socket, closed once the upgrade is done
@@ -257,7 +276,9 @@ export class RoomDO extends DurableObject<Env> {
       openedAt: Date.now(),
       ...(account ? { account } : {}),
       ...(address ? { address } : {}),
+      ...(query.get(BATCH_PARAM) === '1' ? { batch: true as const } : {}),
     }
+    if (attachment.batch) this.batching.add(attachment.conn)
     this.ctx.acceptWebSocket(server, [attachment.conn])
     server.serializeAttachment(attachment)
     this.host.opened(attachment.conn, attachment.openedAt, account, address)
@@ -286,6 +307,8 @@ export class RoomDO extends DurableObject<Env> {
 
   override async webSocketClose(ws: WebSocket): Promise<void> {
     const { conn } = ws.deserializeAttachment() as OpenSocket
+    this.batcher.drop(conn)
+    this.batching.delete(conn)
     try {
       ws.close()
     } catch {
@@ -365,6 +388,8 @@ export class RoomDO extends DurableObject<Env> {
   }
 
   private send(conn: string, message: ServerMessage): void {
+    // The frames held for this socket go first: it gets everything in the order the room sent it
+    this.batcher.flush(conn)
     const payload = JSON.stringify(message)
     for (const ws of this.ctx.getWebSockets(conn)) {
       try {
