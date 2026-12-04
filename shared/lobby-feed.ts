@@ -7,15 +7,20 @@ import { LOBBY_LIST_LIMIT, type RoomListing } from './protocol.ts'
 /** The feed's own version, in its path: a page and a Worker that disagree close with versionMismatch */
 export const LOBBY_FEED_VERSION = 1
 
-/** The feed's WebSocket path for `gameId` (relative to the site's origin) */
-export function lobbyFeedPath(gameId: string): string {
+/**
+ * The feed's WebSocket path for `gameId` (relative to the site's origin). Null (2026-12-04): the home
+ * page's list, the open rooms of every game (`lobbyRooms(rooms, null)`)
+ */
+export function lobbyFeedPath(gameId: string | null): string {
+  if (gameId === null) return `/ws/lobby?v=${LOBBY_FEED_VERSION}`
   return `/ws/lobby?game=${encodeURIComponent(gameId)}&v=${LOBBY_FEED_VERSION}`
 }
 
 /**
  * What the LobbyDO sends on the feed; the page sends nothing but the heartbeat `ping` (answered by
  * the runtime without waking the object), and anything else closes the socket.
- * - `rooms`: every listed room of the game, now (on opening, and again after the page comes back)
+ * - `rooms`: every listed room of the game, now (on opening, and again after the page comes back);
+ *   for the home page's feed, every open room of every game
  * - `room`: one room is listed, or what it shows changed (people, status, password, name, options)
  * - `gone`: a room is no longer listed (closed, ended, made private, or its host left)
  */
