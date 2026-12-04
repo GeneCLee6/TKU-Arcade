@@ -5,6 +5,7 @@
 import type { KartView } from '../../../shared/games/kart/types.ts'
 import { decodeFrame, readRelayed } from '../../../shared/kart/net.ts'
 import { createReplayRecorder, type Replay } from '../../../shared/kart/replay.ts'
+import { eachRelayed } from '../../../shared/relayBatch.ts'
 
 export interface RaceTape {
   /** Something that came in on the room's channel: a relayed frame is kept, anything else is not */
@@ -20,8 +21,10 @@ export function createRaceTape(first: KartView): RaceTape {
   const recorder = createReplayRecorder(first)
   return {
     heard(data) {
-      const relayed = readRelayed(data)
-      if (relayed) recorder.frame(relayed.seat, relayed.frame)
+      eachRelayed(data, (one) => {
+        const relayed = readRelayed(one)
+        if (relayed) recorder.frame(relayed.seat, relayed.frame)
+      })
     },
     sent(seat, data) {
       const frame = decodeFrame(data)

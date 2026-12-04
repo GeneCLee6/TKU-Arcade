@@ -1097,7 +1097,7 @@ CPU profile（大屯 中、單機，GO 後 20 秒起 15 秒，各一次）：
 
 1. 機器空的時候補 25.5 的 60／30 輪流（`--rate 60`、`--rate 30`，單機與多人房各兩輪，不加 `--trace`）。
 2. 幀的 rendering 剩下的：兩個時間的文字每幀觸發整頁 layout（可以把時間的格子做成固定寬的 layout 邊界，但要確認外觀一樣）；layerize／合成器交接每幀約 1.5–2 ms（CPU 4×），要看 three.js 畫布那一層。
-3. 多人房的 socket 訊息（每台車每格一則，142–187 次/秒、70–95 ms/秒）：合併要改協定（房間一次送多台車的 frame）。
+3. ~~多人房的 socket 訊息（每台車每格一則，142–187 次/秒、70–95 ms/秒）：合併要改協定（房間一次送多台車的 frame）。~~ 2026-12-04 做了，§28。
 
 ## 26. 第二季兩張新圖不比大屯重：地面與牆的格子索引、合併 draw（2026-12-03，ROADMAP Q6，`feat/kart-season-2`）
 
@@ -1172,11 +1172,26 @@ CPU profile（大屯 中、單機，GO 後 20 秒起 15 秒，各一次）：
 
 - 動畫本來就只動 `opacity`（`pulse` keyframes，`1.2s steps(2)`），不是 box-shadow／背景／尺寸；`steps(2)` 一秒只變 1.7 次。比賽 trace 的 invalidation 裡這類 `P (Animation)` 每秒約 1 次，§25.2 說的「每幀一次 style recalc」在 §25 之後的版本看不到。
 - `perf:idle`（陞官圖，400 幀，ms 主執行緒忙碌）：照舊 1272、1090；關掉這個點 1846、1243；全部動畫關掉 835、343。關掉點沒有變少（差異在雜訊裡），估計 < 1 ms／秒，遠低於 2 ms／秒的門檻；改成 transform 或比賽中暫停反而要動房間元件或加條件，不值得。
-## 28. 每幀的時間文字不再整頁 layout；畫布底下的兩層背景不畫（2026-12-04，§25.6 第 2 項，`feat/smooth-hud-text-layout`）
+
+## 28. 多人房的 socket 訊息合成一則（2026-12-04，ROADMAP Q3 補充，`feat/smooth-net-batch`）
+
+§25.6 第 3 點。房間把 1 ms 內要給同一個人的轉送 frame 合成一則（協定 22.，`RELAY_BATCH`；頁面在 socket 網址宣告 `batch=1`，舊頁面照舊一則一個）。協定、相容與量法在 [`KART-NETCODE.md`](KART-NETCODE.md) §29。
+
+| CPU 4×，手機 844×390@3，中畫質，房主＋7 台困難電腦車（`--scene jank --room --profile 15`，各 2 次） | 前 | 後 |
+| --- | --- | --- |
+| 房主每秒 socket 訊息 | 139–141 | **20–21** |
+| `socket.onmessage`（ms/秒，CPU profile） | 18–19 | **8–10** |
+| `worker.onmessage`（房間電腦車，參考） | 10–11 | 14–15 |
+
+- 每秒 task 少約 120 個；§25 的 trace 量到每則訊息另有約一半時間在 JS 以外（反序列化、mojo），profile 看不到，那部分也跟著次數少。
+- 房間端多出的延遲：壓測轉送 p50 +1.2 ms（4.7 → 5.9 ms）、p99 反而少（52 → 18 ms）；8 人 0 個 frame 丟失。別人的車的落後與抖動在這台忙碌的機器上前後差在雜訊裡（KART-NETCODE §29.2）。
+- `kart-fps.mjs` 每列多印「socket messages/s（binary）」。
+
+## 29. 每幀的時間文字不再整頁 layout；畫布底下的兩層背景不畫（2026-12-04，§25.6 第 2 項，`feat/smooth-hud-text-layout`）
 
 §25 之後，比賽每幀回呼後的 rendering 還有：計時的兩個時間（總時間、這一圈）每幀改字，每次 layout 都從 `#document` 開始（`Layout: #text (Text changed)` 每幀 2 次，layout root 一律 `#document`、每次 11–15 個物件要重排）；layerize 與畫布交接每幀約 1.5–2 ms。物理不動（`tests/kart` 全過），外觀不變。
 
-### 28.1 做了什麼
+### 29.1 做了什麼
 
 1. **時間各自是自己的 layout 邊界**（`src/kart/ui/domText.ts` 的 `holdBox`、`writeHeldText`；`RaceOverlay.tsx` 的 `RaceClock`）。時間的字放進列裡那格內的一個 block（`Held`），掛上時讀它現在的大小（`getBoundingClientRect`，到 layout 的 1/64 px；computed width 只到 1/100 px，試過會讓字偏 0.01 px），寫成 `width`／`height` 加 `contain: size layout`。之後改字只重排這個 block。字數變了（過 10 分鐘）、視窗改大小時放開重讀。
    - 為什麼要多一層：Chrome 的 flex item、grid item 不管有沒有 containment 都不當 layout 邊界（跟著容器排）。第一次直接加在列的格子（flex item）上，trace 的 layout root 還是 `#document`。
@@ -1191,11 +1206,11 @@ layerize 與畫布交接（第 2 個問題）**沒有減少**，原因：
 - 「未標記」的 `ThreadControllerImpl::RunTask` 自己的時間（每幀約 0.8–1 ms，前後一樣）看起來是 WebGL 畫布交給合成器（主執行緒上的 flush 與資源交接），JS 的取樣看不到內容。能動的只有畫布建立的參數（`desynchronized` 之類），會改變畫面送出的方式，這一輪不動。
 - 要真的少掉這段，得讓 HUD 每幀不重畫（時間只到 1/10 秒、名牌畫進 WebGL），那會改外觀，留給擁有者決定。
 
-### 28.2 外觀
+### 29.2 外觀
 
 本機 Playwright（844×390@2，停掉 rAF、時間與速度改成同一個字、藏起畫布與名牌、關動畫），前後各截計時賽、一般賽（3 台電腦車）、多人房（房主＋3 台房間電腦車）：HUD 每個元素的位置大小前後完全相同（多一個 `Held` 與外面那格一樣大）；多人房 0 個像素不同；計時賽只差「Menu」按鈕的掃光（動畫停在不同相位）、一般賽只差名次（那一刻的名次不同）。時鐘那塊逐像素相同。
 
-### 28.3 數字（手機 844×390@3、河濱中畫質、CPU 4×，一般賽＝困難 7 台道具賽 2 圈，計時賽＝3 圈；`--trace 10`；前＝`origin/main` `c038eee`，後＝這個分支；前後輪流各 2 次，同一台機器、一次一個 preview）
+### 29.3 數字（手機 844×390@3、河濱中畫質、CPU 4×，一般賽＝困難 7 台道具賽 2 圈，計時賽＝3 圈；`--trace 10`；前＝`origin/main` `c038eee`，後＝這個分支；前後輪流各 2 次，同一台機器、一次一個 preview）
 
 | | 一般賽 前 | 一般賽 後 | 計時賽 前 | 計時賽 後 |
 | --- | --- | --- | --- | --- |
@@ -1215,8 +1230,8 @@ layerize 與畫布交接（第 2 個問題）**沒有減少**，原因：
 - 每幀 layout 約少 0.5–0.7 ms、style 少約 0.5 ms（CPU 4×）；rendering 每幀約少 1–1.5 ms。layerize 與畫布交接不變（上面的原因）。
 - 幀間隔：一般賽兩次「後」都比兩次「前」好（p50 50 → 33、> 50 ms 幀少約一半），但在 CPU 4× 時一般賽本來就在 30 上下擺，雜訊大；計時賽第二次「後」是四場裡最好的一場。
 
-### 28.4 之後
+### 29.4 之後
 
 1. 速度的整頁 layout（約 10 次/秒）：要把「KM/H」改成不靠 baseline 對齊，才能同樣處理；要先確認外觀。
-2. 每幀的 layerize 與畫布交接：見 28.1；要省得先讓 HUD 每幀不重畫。
+2. 每幀的 layerize 與畫布交接：見 29.1；要省得先讓 HUD 每幀不重畫。
 3. 計時賽（`/kart` 的自由跑）幀外的 React：選單上的整頁 `SpikePage` 每秒重畫約 9 次（`performWorkUntilDeadline` 60–75 ms/秒，CPU 4×），是 HUD 的 state 還在頁面上（`RaceView` 已在 §25 改成 HUD store）。可以照 `RaceView` 的做法改。

@@ -764,7 +764,7 @@ export function SpikePage({
       {track && (
         <MapCorner $touch={touch.shown ? (touch.settings.leftHanded ? 'right' : 'left') : null}>
           {trial && <RaceClock ref={clock} t={t} trial={trial} />}
-          {/* §28: a time trial's picture covers the screen (not before: the load shows the page) */}
+          {/* §29: a time trial's picture covers the screen (not before: the load shows the page) */}
           {trial && <RaceBackdropOff />}
           {chasing && (
             <ChaseBanner data-testid="kart-board-chasing">

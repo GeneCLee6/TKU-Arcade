@@ -21,6 +21,8 @@ import {
   type ServerMessage,
 } from '../../shared/protocol.ts'
 import { RoomHost } from '../../worker/room-host.ts'
+import { RelayBatcher } from '../../worker/relay-batch.ts'
+import { eachRelayed, RELAY_BATCH } from '../../shared/relayBatch.ts'
 import { bytes, driveFrames } from '../kart/raceDriver.ts'
 
 class Client {
@@ -59,13 +61,21 @@ class World {
   clock = 1_000_000
   clients = new Map<string, Client>()
   host: RoomHost
+  /** 2026-12-04: with `merged`, every socket takes merged relays; held until `flush` */
+  readonly batcher: RelayBatcher | null
   private next = 0
-  constructor(modules: Record<string, AnyGameModule>) {
+  constructor(modules: Record<string, AnyGameModule>, merged = false) {
+    const sendBinary = (conn: string, data: Uint8Array) => this.clients.get(conn)?.frames.push(data)
+    const batcher = merged ? new RelayBatcher({ send: sendBinary, later: () => {} }) : null
+    this.batcher = batcher
     this.host = new RoomHost({
       sockets: {
-        send: (conn, message) =>
-          this.clients.get(conn)?.receive(JSON.parse(JSON.stringify(message))),
-        sendBinary: (conn, data) => this.clients.get(conn)?.frames.push(data),
+        send: (conn, message) => {
+          batcher?.flush(conn)
+          this.clients.get(conn)?.receive(JSON.parse(JSON.stringify(message)))
+        },
+        sendBinary,
+        ...(batcher ? { relayBinary: (conn: string, data: Uint8Array) => batcher.add(conn, data) } : {}),
         close: (conn, code) => {
           const client = this.clients.get(conn)
           if (client) client.closed = code
@@ -100,8 +110,8 @@ class World {
   }
 }
 
-function kartRoom(laps = 1) {
-  const world = new World({ kart: kart as unknown as AnyGameModule })
+function kartRoom(laps = 1, merged = false) {
+  const world = new World({ kart: kart as unknown as AnyGameModule }, merged)
   expect(world.host.create('abcdefghij', 'kart', { track: 'riverside', laps }, false)).toBe(true)
   const ann = world.join('Ann')
   const bob = world.join('Bob')
@@ -254,5 +264,62 @@ describe('a race on a track made in the editor (e10-t08)', () => {
     expect(ann.view?.room.options).toMatchObject({ track: 'custom', custom: '' })
     ann.send({ t: 'start' })
     expect(ann.race.track).toBe('riverside')
+  })
+})
+
+describe('merged relays (2026-12-04, shared/protocol.ts 22.)', () => {
+  /** Ann and Bob race; `flushEvery` pairs of frames, the merged room lets its held frames go */
+  function race(merged: boolean, flushEvery = 3) {
+    const { world, ann, bob } = kartRoom(1, merged)
+    ann.send({ t: 'action', action: { t: 'loaded' } })
+    bob.send({ t: 'action', action: { t: 'loaded' } })
+    const goAt = ann.race.goAt as number
+    world.clock = goAt
+    world.host.sweep()
+    const track = raceTrack('riverside')!
+    const annFrames = driveFrames(track, 0)
+    const bobFrames = driveFrames(track, 1, 2.4)
+    for (let i = 0; i < 3000 && !ann.view?.game?.over; i++) {
+      const a = annFrames.next().value as KartFrame
+      world.clock = goAt + (a.tick / 60) * 1000
+      ann.frame(a)
+      bob.frame(bobFrames.next().value as KartFrame)
+      if (i % flushEvery === flushEvery - 1) world.batcher?.flush()
+    }
+    world.batcher?.flush()
+    const heard = (client: Client) => {
+      const out: string[] = []
+      for (const data of client.frames) eachRelayed(data, (one) => out.push(JSON.stringify(readRelayed(one))))
+      return out
+    }
+    return {
+      bobMessages: bob.frames.length,
+      bobBatches: bob.frames.filter((data) => data[0] === RELAY_BATCH).length,
+      annHeard: heard(ann),
+      bobHeard: heard(bob),
+      standings: ann.view?.game?.result?.standings,
+      laps: ann.race.racers.map((racer) => racer.lapMs),
+    }
+  }
+
+  it('gives a page that asks the same frames in fewer messages, and the same race', () => {
+    const single = race(false)
+    const merged = race(true)
+    expect(merged.bobHeard.length).toBeGreaterThan(100)
+    expect(merged.bobHeard).toEqual(single.bobHeard)
+    expect(merged.annHeard).toEqual(single.annHeard)
+    expect(merged.standings).toEqual(single.standings)
+    expect(merged.laps).toEqual(single.laps)
+    expect(single.bobBatches).toBe(0)
+    expect(merged.bobMessages).toBeLessThan(single.bobMessages / 2)
+    expect(merged.bobBatches).toBeGreaterThan(0)
+  })
+
+  it('never holds back a clock answer', () => {
+    const { world, ann } = kartRoom(1, true)
+    const ping = new Uint8Array(CLOCK_PING_BYTES)
+    ping[0] = CLOCK_FRAME
+    world.host.binary(ann.conn, ping.buffer)
+    expect(ann.frames.at(-1)?.byteLength).toBe(CLOCK_ANSWER_BYTES)
   })
 })

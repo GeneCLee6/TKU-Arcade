@@ -9,6 +9,7 @@ import type { KartView } from '../../../shared/games/kart/types.ts'
 import { itemBoxes } from '../../../shared/kart/items.ts'
 import type { OutfitId } from '../../../shared/kart/outfits.ts'
 import { readRelayed, type KartFrame } from '../../../shared/kart/net.ts'
+import { eachRelayed } from '../../../shared/relayBatch.ts'
 import { shotHeight, shotLive, shotPosition } from '../../../shared/kart/shots.ts'
 import { courseOf } from '../../../shared/kart/track.ts'
 import { runningScore } from '../../../shared/kart/team.ts'
@@ -162,10 +163,13 @@ export default function SpectateView({ view, realtime, nameOf, onClose, outfitOf
     const clock = createServerClock(realtime)
     roomClock.current = clock
     const stopListening = realtime.listen((data) => {
-      const relayed = readRelayed(data)
-      if (!relayed) return
-      frames.current.set(relayed.seat, relayed.frame)
-      remotes.add(relayed.seat, relayed.frame, performance.now() / 1000)
+      const at = performance.now() / 1000
+      eachRelayed(data, (one) => {
+        const relayed = readRelayed(one)
+        if (!relayed) return
+        frames.current.set(relayed.seat, relayed.frame)
+        remotes.add(relayed.seat, relayed.frame, at)
+      })
     })
     const boxes = itemBoxes(track)
     // 2026-11-23: the shots' heights, on a track with terrain

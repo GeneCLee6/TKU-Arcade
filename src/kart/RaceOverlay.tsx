@@ -33,7 +33,7 @@ export const RaceClock = forwardRef<RaceClockHandle, { t: KartT; trial: SpikeTri
         writeHeldText(lap.current, formatTime(lapSeconds))
       },
     }))
-    // 2026-12-04 (docs/KART-PERF.md §28): the two running times, each the root of its own layout
+    // 2026-12-04 (docs/KART-PERF.md §29): the two running times, each the root of its own layout
     useLayoutEffect(() => {
       const hold = () => {
         holdBox(total.current)

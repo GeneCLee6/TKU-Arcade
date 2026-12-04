@@ -1,5 +1,5 @@
 // e9-t11: `npm run kart:loadtest -- [--url <site>] [--bots 6] [--track oldstreet] [--laps 3]
-// [--mode items|race] [--teams] [--karts petrel,swift,whale] [--json <file>]`. Opens a kart room on a site (the local dev server by
+// [--mode items|race] [--teams] [--karts petrel,swift,whale] [--single] [--json <file>]`. Opens a kart room on a site (the local dev server by
 // default), lets N bots (`bot-1`, `bot-2`, ...) join it over the real protocol, sit, pick karts and
 // race it to the end with the game's physics and the autopilot (scripts/kart/loadtest-bot.ts), then
 // dissolves the room and prints what they measured: bytes a second each way, how long a frame took
@@ -29,7 +29,7 @@ const PRODUCTION_HOST = 'tku-arcade.genelee-pro.workers.dev'
 /** Frames sent this close before the race was seen to end may reach a room that has stopped judging */
 const CLOSE_MARGIN_MS = 1_000
 
-const USAGE = `Usage: npm run kart:loadtest -- [--url http://localhost:5175] [--bots 6] [--track oldstreet] [--laps 3] [--mode items|race] [--teams] [--karts petrel,swift,whale] [--json out.json] [--quiet]`
+const USAGE = `Usage: npm run kart:loadtest -- [--url http://localhost:5175] [--bots 6] [--track oldstreet] [--laps 3] [--mode items|race] [--teams] [--karts petrel,swift,whale] [--single] [--json out.json] [--quiet]`
 
 function usage(problem: string): never {
   console.error(`${problem}\n${USAGE}`)
@@ -49,6 +49,9 @@ const { values } = parseArgs({
     // 2026-11-19: the vehicles the bots take turns in (shared/kart/karts.ts); left out, all of them
     // in the table's order, so six bots drive the first six
     karts: { type: 'string' },
+    // 2026-12-04: the bots take one message per relayed frame, as a page from before; left out, they
+    // ask for them merged (shared/protocol.ts 22.)
+    single: { type: 'boolean', default: false },
     json: { type: 'string' },
     quiet: { type: 'boolean', default: false },
     'allow-production': { type: 'boolean', default: false },
@@ -126,7 +129,7 @@ async function main(): Promise<number> {
     for (let i = 0; i < bots; i++) {
       const kart = picks[i % picks.length]!
       const driver = DRIVER_IDS[i % DRIVER_IDS.length]!
-      const bot = new Bot({ name: `bot-${i + 1}`, url: url.origin, room: room.id, kart, driver, ledger, log })
+      const bot = new Bot({ name: `bot-${i + 1}`, url: url.origin, room: room.id, kart, driver, ledger, log, single: values.single })
       await bot.connect()
       bot.sendJson({ t: 'set_look', look: bot.look })
       racers.push(bot)

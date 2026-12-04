@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { readRelayed, type KartFrame } from '../../shared/kart/net.ts'
+import { encodeFrame, readRelayed, relayFrame, type KartFrame } from '../../shared/kart/net.ts'
+import { batchRelayed } from '../../shared/relayBatch.ts'
 import { gridSpot } from '../../shared/kart/race.ts'
 import { raceTrack } from '../../shared/kart/tracks/registry.ts'
 import type { Track } from '../../shared/kart/track.ts'
@@ -131,6 +132,40 @@ describe('the grid before GO', () => {
       view: () => room.view(player),
     })
     expect(net.net.others()).toHaveLength(0)
+    net.stop()
+  })
+
+  it('draws every kart of a merged message (2026-12-04, shared/protocol.ts 22.)', () => {
+    const { room, player, wait, at } = botRoom(2)
+    for (let seat = 0; seat <= player; seat++) room.act({ t: 'loaded' }, seat)
+    wait(10_000)
+    room.tick(at())
+    const inner = room.realtimeFor(player)
+    const listeners: ((data: Uint8Array) => void)[] = []
+    const net = createRaceNet({
+      realtime: { send: inner.send, listen: (listener) => (listeners.push(listener), () => {}) },
+      track,
+      seat: player,
+      slot: player,
+      body: 'tide',
+      driver: 'spade',
+      goAt: () => room.view(player).goAt,
+      laps: 1,
+      view: () => room.view(player),
+    })
+    const frameAt = (seat: number): Uint8Array => {
+      const spot = gridSpot(track, seat)
+      return relayFrame(
+        seat,
+        encodeFrame({
+          tick: 60, x: spot.x, z: spot.z, heading: spot.heading, vx: 0, vz: 0, reset: false,
+          drifting: false, boosting: false, skidding: false, finished: false, driftDirection: 0,
+          steer: 0, body: 0, crossings: 0, nextGate: 0, seq: 1,
+        }),
+      )
+    }
+    for (const listener of listeners) listener(batchRelayed([frameAt(0), frameAt(1)]))
+    expect(net.net.others().map((kart) => kart.id).sort()).toEqual([0, 1])
     net.stop()
   })
 

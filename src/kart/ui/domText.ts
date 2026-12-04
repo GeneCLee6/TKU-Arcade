@@ -13,7 +13,7 @@ export function writeText(element: HTMLElement | null, text: string): void {
   } else if (element.textContent !== text) element.textContent = text
 }
 
-// 2026-12-04 (docs/KART-PERF.md §28): a running time changed every frame, and each change laid the
+// 2026-12-04 (docs/KART-PERF.md §29): a running time changed every frame, and each change laid the
 // whole page out again from the document (a text's box can change its line, its parent's size, the
 // page's). A box held at the size it has, with `contain: size layout`, is the root of its own layout:
 // the browser lays out only the box. Its size is read from the page once (and again when the text's

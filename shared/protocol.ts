@@ -118,6 +118,13 @@
 //    numbers from the sender's own achievements (parseProfileSummary), kept as RoomMember.profile;
 //    null takes it away (a hidden card). Neither is part of a game, nor changes one. A page from
 //    before draws only the reactions it knows and ignores `profile`.
+// 22. Merged relays (2026-12-04, docs/KART-NETCODE.md §29). A page that opens its socket with
+//    `&batch=1` (BATCH_PARAM, roomSocketPath) takes the relayed frames of a real-time game merged:
+//    those the room relays to it within RELAY_BATCH_MS go out as one binary message, RELAY_BATCH
+//    first (`batchRelayed`, read with `eachRelayed`); a lone one still goes out as it is. A page
+//    that does not say so (one from before) gets one message per frame, as before. Clock answers are
+//    never held back, and a socket's held frames go out before any JSON message to it, so each
+//    socket still gets everything in the order the room sent it.
 //
 // A browser of another version is refused at the upgrade with CloseCode.versionMismatch and told to
 // reload. View types are `type` aliases, not interfaces, so they stay assignable to JsonValue.
@@ -126,6 +133,9 @@ import { acceptableName } from './nickname.ts'
 import { parseProfileSummary, SOCIAL_REACTION_COUNT, type ProfileSummary } from './social.ts'
 import type { GameError, GameProjection, OptionValues, SeatId } from './games/types.ts'
 import type { JsonValue, PatchOp } from './patch.ts'
+import { BATCH_PARAM } from './relayBatch.ts'
+
+export { BATCH_PARAM, RELAY_BATCH, RELAY_BATCH_MS, batchRelayed, eachRelayed } from './relayBatch.ts'
 
 /**
  * Bumped on any change a browser of the previous version could not understand.
@@ -1037,7 +1047,7 @@ export function parseServerMessage(raw: string): ServerMessage | null {
   }
 }
 
-/** The WebSocket path for a room (relative to the site's origin) */
+/** The WebSocket path for a room (relative to the site's origin); this page takes merged relays (22.) */
 export function roomSocketPath(roomId: string): string {
-  return `/ws/${roomId}?v=${PROTOCOL_VERSION}`
+  return `/ws/${roomId}?v=${PROTOCOL_VERSION}&${BATCH_PARAM}=1`
 }

@@ -12,6 +12,8 @@ import {
   HEARTBEAT_INTERVAL_MS,
   HEARTBEAT_PING,
   HEARTBEAT_PONG,
+  BATCH_PARAM,
+  eachRelayed,
   PROTOCOL_VERSION,
   type ClientMessage,
   type RoomView,
@@ -115,6 +117,8 @@ export interface BotOptions {
   readonly driver: DriverId
   readonly ledger: Ledger
   readonly log?: (line: string) => void
+  /** 2026-12-04: one message per relayed frame, as a page from before (no `batch=1`) */
+  readonly single?: boolean
 }
 
 export class Bot {
@@ -200,7 +204,7 @@ export class Bot {
     const base = new URL(this.options.url)
     base.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:'
     base.pathname = `/ws/${this.options.room}`
-    base.search = `?v=${PROTOCOL_VERSION}`
+    base.search = `?v=${PROTOCOL_VERSION}${this.options.single ? '' : `&${BATCH_PARAM}=1`}`
     const ws = new WebSocket(base.toString())
     ws.binaryType = 'arraybuffer'
     this.ws = ws
@@ -302,9 +306,17 @@ export class Bot {
       this.offset = clockOffset(this.samples)
       return
     }
-    const relayed = readRelayed(bytes)
-    if (!relayed) return
-    this.count(this.down.relay, bytes.byteLength, false)
+    const frames: { seat: number; frame: KartFrame }[] = []
+    eachRelayed(bytes, (one) => {
+      const relayed = readRelayed(one)
+      if (relayed) frames.push(relayed)
+    })
+    if (frames.length === 0) return
+    count(this.down.relay, bytes.byteLength, false, frames.length)
+    for (const relayed of frames) this.heard(relayed, now)
+  }
+
+  private heard(relayed: { seat: number; frame: KartFrame }, now: number): void {
     this.others.set(relayed.seat, relayed.frame)
     const entry = this.options.ledger.frames.get(key(relayed.seat, relayed.frame.seq))
     if (entry) {
