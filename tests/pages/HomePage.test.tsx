@@ -10,6 +10,7 @@ import { HomePage } from '../../src/pages/HomePage.tsx'
 import { LOBBY_GAMES } from '../../shared/games/catalog.ts'
 import { getGame } from '../../shared/games/index.ts'
 import { LOBBY_POLL_MS } from '../../shared/protocol.ts'
+import { FakeWebSocket } from '../lib/fakeWebSocket.ts'
 
 const ROOM = 'abcdefghij'
 const NICKNAME_KEY = 'tku-arcade.nickname'
@@ -80,6 +81,9 @@ beforeAll(() => {
 beforeEach(() => {
   localStorage.clear()
   initLanguage()
+  // 2026-12-04: the public rooms' feed; without WebSocket the list polls as before ('public rooms'
+  // installs a fake one where it tests the push)
+  vi.stubGlobal('WebSocket', undefined)
 })
 
 afterEach(() => {
@@ -497,6 +501,79 @@ describe('public rooms', () => {
         await vi.advanceTimersByTimeAsync(0)
       })
       expect(lobby).toHaveBeenCalledTimes(3)
+    } finally {
+      hidden.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('then takes pushed changes, polls only while the feed is down, and asks at once on coming back (2026-12-04)', async () => {
+    FakeWebSocket.install()
+    const lobby = vi.fn(lobbyWith(LISTING))
+    stubFetch(created, lobby)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const push = (message: unknown) =>
+      act(() => {
+        FakeWebSocket.last.receive(JSON.stringify(message))
+      })
+    try {
+      renderLobby()
+      // The first paint is the GET's answer; the feed opens after it, with no game
+      // (vi.waitFor, not findBy: it runs the fake clock)
+      await vi.waitFor(() => expect(screen.getByText('Host: Mei · 2/6 seated')).toBeInTheDocument())
+      await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1))
+      expect(FakeWebSocket.last.url).toMatch(/\/ws\/lobby\?v=1$/)
+      act(() => FakeWebSocket.last.open())
+      const other = { ...LISTING, id: 'bbbbbbbbbb', host: 'Ann', createdAt: 2 }
+      push({ t: 'rooms', rooms: [LISTING, other] })
+      expect(screen.getByText('Host: Ann · 2/6 seated')).toBeInTheDocument()
+      expect(screen.getByTestId('public-rooms')).toHaveAttribute('data-live', 'true')
+      const meiRow = screen.getByText('Host: Mei · 2/6 seated').closest('li')
+      push({ t: 'room', room: { ...other, seated: 3 } })
+      expect(screen.getByText('Host: Ann · 3/6 seated')).toBeInTheDocument()
+      // The same row, kept by its key
+      expect(screen.getByText('Host: Mei · 2/6 seated').closest('li')).toBe(meiRow)
+      push({ t: 'gone', id: LISTING.id })
+      expect(screen.queryByText('Host: Mei · 2/6 seated')).not.toBeInTheDocument()
+      // Live: no polling
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LOBBY_POLL_MS * 2)
+      })
+      expect(lobby).toHaveBeenCalledTimes(1)
+
+      // The socket drops: polled as before until the next one is live
+      act(() => FakeWebSocket.last.serverClose(1006))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LOBBY_POLL_MS)
+      })
+      expect(lobby).toHaveBeenCalledTimes(2)
+      expect(screen.getByText('Host: Mei · 2/6 seated')).toBeInTheDocument()
+      act(() => FakeWebSocket.last.open())
+      push({ t: 'rooms', rooms: [other] })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LOBBY_POLL_MS * 2)
+      })
+      expect(lobby).toHaveBeenCalledTimes(2)
+
+      // Hidden: the socket is let go and nothing is asked; back: asked at once, and a new socket
+      hidden.mockReturnValue(true)
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      expect(FakeWebSocket.last.closedByClient).toBe(true)
+      const sockets = FakeWebSocket.instances.length
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LOBBY_POLL_MS * 4)
+      })
+      expect(lobby).toHaveBeenCalledTimes(2)
+      hidden.mockReturnValue(false)
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'))
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(lobby).toHaveBeenCalledTimes(3)
+      expect(FakeWebSocket.instances).toHaveLength(sockets + 1)
     } finally {
       hidden.mockRestore()
       vi.useRealTimers()

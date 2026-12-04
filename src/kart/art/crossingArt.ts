@@ -4,7 +4,7 @@
 // deck. The ground beside the underpass lies at its level (hillArt.ts), so the viaduct is on its
 // deck there and on a bank of earth beyond. A track without crossings never comes here. Built in
 // code like the rest; original.
-import { BoxGeometry, Mesh } from 'three'
+import { BoxGeometry, Color, Euler, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three'
 import { pathDirection } from '../../../shared/kart/branches.ts'
 import type { Crossing } from '../../../shared/kart/levels.ts'
 import type { RoadPoint } from '../../../shared/kart/track.ts'
@@ -57,26 +57,33 @@ export function buildCrossings(kit: ArtKit): void {
   if (crossings.length === 0) return
   const { road } = track
   const count = road.length
-  const deckMaterial = standard(kartScene.concrete)
-  const roofMaterial = standard(kartScene.concreteDark)
+  // Each piece's colour (2026-12-03): one mesh of instances in a white material, coloured each
+  const deckMaterial: string = kartScene.concrete
+  const roofMaterial = kartScene.concreteDark
   const box = new BoxGeometry(1, 1, 1)
   keep(box)
+  // 2026-12-03 (docs/KART-PERF.md §26): every piece an instance of one mesh, coloured each: a
+  // crossing was some 30 draws (a box each), now one
+  const pieces: { matrix: Matrix4; colour: string }[] = []
   const piece = (
     a: { x: number; z: number },
     b: { x: number; z: number },
     bottom: number,
     top: number,
     width: number,
-    material: typeof deckMaterial,
+    material: string,
   ) => {
     const length = Math.hypot(b.x - a.x, b.z - a.z)
     if (length < 0.05 || top <= bottom) return
-    const mesh = new Mesh(box, material)
     // A little longer than its stretch, so that the pieces close at the bends
-    mesh.scale.set(length + 0.6, top - bottom, width)
-    mesh.position.set((a.x + b.x) / 2, (bottom + top) / 2, (a.z + b.z) / 2)
-    mesh.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x)
-    group.add(shadowed(mesh))
+    pieces.push({
+      colour: material,
+      matrix: new Matrix4().compose(
+        new Vector3((a.x + b.x) / 2, (bottom + top) / 2, (a.z + b.z) / 2),
+        new Quaternion().setFromEuler(new Euler(0, -Math.atan2(b.z - a.z, b.x - a.x), 0)),
+        new Vector3(length + 0.6, top - bottom, width),
+      ),
+    })
   }
   for (const crossing of crossings) {
     const upper = stretch(road, crossing.upper, crossing, crossing.reach + 30)
@@ -113,4 +120,15 @@ export function buildCrossings(kit: ArtKit): void {
       }
     }
   }
+  if (pieces.length === 0) return
+  const mesh = new InstancedMesh(box, standard('#ffffff'), pieces.length)
+  const tint = new Color()
+  pieces.forEach((one, index) => {
+    mesh.setMatrixAt(index, one.matrix)
+    mesh.setColorAt(index, tint.set(one.colour))
+  })
+  mesh.instanceMatrix.needsUpdate = true
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+  mesh.computeBoundingSphere()
+  group.add(shadowed(mesh))
 }

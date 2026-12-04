@@ -132,6 +132,8 @@ export const MISSIONS: readonly Mission[] = [
   m({ id: 'cover', chapter: 'technique', track: 'fort', laps: 2, kind: 'cover', target: 60 }),
   // 2026-11-23 (shared/kart/ledges.ts): up onto all three of the Breakwater Roofs, both laps
   m({ id: 'roofs', chapter: 'technique', track: 'breakwater', laps: 2, kind: 'platforms' }),
+  // 2026-11-23, season 2: up onto the Bali Left Bank's observation deck and ferry shed, both laps
+  m({ id: 'leftbank', chapter: 'technique', track: 'bali', laps: 2, kind: 'platforms' }),
   m({
     id: 'needle',
     chapter: 'technique',
@@ -182,6 +184,8 @@ export const MISSIONS: readonly Mission[] = [
   // 2026-11-23: the long shed's roof every lap, and the container stacks' with no N2O to help: the
   // speed off the ramp from the line and the drift out of the bend before it alone
   m({ id: 'shedroof', chapter: 'master', track: 'works', laps: 3, kind: 'platforms' }),
+  // 2026-11-23, season 2: the Beitou Hot Spring Climb's two cuts, through both moon gates every lap
+  m({ id: 'moongates', chapter: 'master', track: 'beitou', laps: 3, kind: 'branches' }),
   m({
     id: 'stackdry',
     chapter: 'master',
@@ -240,6 +244,15 @@ export const MISSIONS: readonly Mission[] = [
     bots: { count: 5, difficulty: 'expert' },
   }),
   m({ id: 'combo15', chapter: 'boss', track: 'wharf', laps: 3, kind: 'combo', target: 15 }),
+  // 2026-11-23, season 2: one on one with the expert up the Beitou Hot Spring Climb
+  m({
+    id: 'hotspring',
+    chapter: 'boss',
+    track: 'beitou',
+    laps: 2,
+    kind: 'chase',
+    bots: { count: 1, difficulty: 'expert' },
+  }),
   m({
     id: 'lastone',
     chapter: 'boss',

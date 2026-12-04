@@ -29,6 +29,9 @@ export const WEEKLY_TRACKS: readonly RaceTrackId[] = [
   'works',
   'zhuwei',
   'breakwater',
+  // 2026-11-23, season 2: the rotation grows by two (the weeks from now on fall on other tracks)
+  'beitou',
+  'bali',
 ]
 
 /**

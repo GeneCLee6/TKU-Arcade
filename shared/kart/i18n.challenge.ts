@@ -72,6 +72,10 @@ const en = {
   'kart.challenge.mission.lastone': 'Last One In',
   'kart.challenge.mission.lockgate': 'Mind the Gate',
   'kart.challenge.mission.lockrun': 'Lock Gate Sprint',
+  // 2026-11-23, season 2 (working titles)
+  'kart.challenge.mission.leftbank': 'Left Bank Decks',
+  'kart.challenge.mission.moongates': 'Moon Gates',
+  'kart.challenge.mission.hotspring': 'Hot Spring Duel',
 
   'kart.challenge.goal.finish': 'Finish the race',
   'kart.challenge.goal.combo': 'Reach a combo of {target}',
@@ -201,6 +205,9 @@ const zhTW: Record<KartChallengeKey, string> = {
   'kart.challenge.mission.lastone': '撐到最後',
   'kart.challenge.mission.lockgate': '看準閘門',
   'kart.challenge.mission.lockrun': '閘門衝刺',
+  'kart.challenge.mission.leftbank': '左岸平台',
+  'kart.challenge.mission.moongates': '穿過月洞門',
+  'kart.challenge.mission.hotspring': '溫泉對決',
 
   'kart.challenge.goal.finish': '跑完全程',
   'kart.challenge.goal.combo': '連段達到 {target}',

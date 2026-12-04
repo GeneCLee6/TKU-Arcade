@@ -120,7 +120,10 @@ describe('the cups', () => {
       'flood',
       'backstreet',
       'reverse',
+      'season2',
     ])
+    // 2026-11-23: season 2's two new tracks either end, two of the old between them
+    expect(cupOf('season2').tracks).toEqual(['beitou', 'zhuwei', 'works', 'bali'])
     // 2026-11-23 (#131): four tracks the other way round
     expect(cupOf('reverse').tracks).toEqual(['riverside-rev', 'mangrove-rev', 'fort-rev', 'zhuwei-rev'])
     // 2026-11-18: the four technical tracks, the expert's last
@@ -310,7 +313,7 @@ describe('the cup’s screens', () => {
       within(screen.getByTestId('kart-cup-cup'))
         .getAllByRole('option')
         .map((option) => option.getAttribute('value')),
-    ).toEqual(['ebb', 'hill', 'rivermouth', 'flood', 'backstreet', 'reverse'])
+    ).toEqual(['ebb', 'hill', 'rivermouth', 'flood', 'backstreet', 'reverse', 'season2'])
     fireEvent.change(screen.getByTestId('kart-cup-cup'), { target: { value: 'rivermouth' } })
     fireEvent.change(screen.getByTestId('kart-cup-count'), { target: { value: '7' } })
     fireEvent.click(screen.getByTestId('kart-cup-start'))

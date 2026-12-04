@@ -92,11 +92,12 @@ beforeEach(() => {
 
 describe('the missions', () => {
   // 2026-11-22 (#103): two more on Lock Gate Lane, one in technique, one in master
-  it('are 29, six to nine to a chapter, each with a name, on a track that exists', () => {
+  it('are 32, six to ten to a chapter, each with a name, on a track that exists', () => {
     // 2026-11-23: three of high platforms (ledges.ts), one in technique and two in master
-    expect(MISSIONS).toHaveLength(29)
+    // 2026-11-23, season 2: three on its two new tracks, one each in technique, master and boss
+    expect(MISSIONS).toHaveLength(32)
     expect(new Set(MISSIONS.map((one) => one.id)).size).toBe(MISSIONS.length)
-    expect(CHAPTER_IDS.map((chapter) => missionsOf(chapter).length)).toEqual([6, 8, 9, 6])
+    expect(CHAPTER_IDS.map((chapter) => missionsOf(chapter).length)).toEqual([6, 9, 10, 7])
     for (const one of MISSIONS) {
       expect(missionTrack(one.track).id).toBe(one.track)
       const key = `kart.challenge.mission.${one.id}` as keyof (typeof KART_CHALLENGE_MESSAGES)['en']

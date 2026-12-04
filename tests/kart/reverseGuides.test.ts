@@ -44,6 +44,8 @@ describe('the reversed tracks’ guides: geometry', () => {
       'lanes-rev main',
       'works-rev route',
       'zhuwei-rev route',
+      'beitou-rev route',
+      'bali-rev route',
     ])
   })
 
@@ -132,7 +134,7 @@ describe('the reversed tracks to learn by heart: the master ahead of the expert'
     expect((expert - master) / expert).toBeGreaterThanOrEqual(gap)
   }, 120_000)
 
-  it.each(['works-rev', 'zhuwei-rev'])('%s: the master ahead of the expert', (id) => {
+  it.each(['works-rev', 'zhuwei-rev', 'beitou-rev', 'bali-rev'])('%s: the master ahead of the expert', (id) => {
     expect(race(id, 'master', [7])[0]!).toBeLessThan(race(id, 'expert', [7])[0]!)
   }, 60_000)
 })

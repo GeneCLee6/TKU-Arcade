@@ -16,6 +16,8 @@ export interface TracksideCamera {
 
 /** At most this many bend cameras on a track (the finish's comes on top) */
 export const MAX_BEND_CAMERAS = 6
+/** Fewer bends than this as sharp as MIN_BEND: the gentler ones count too */
+const MIN_BEND_CAMERAS = 2
 /** A bend's camera stands this far beyond the kerb, metres, and this high */
 export const CAMERA_SETBACK = 7
 export const CAMERA_HEIGHT = 4.2
@@ -59,7 +61,7 @@ export function tracksideCameras(
       }
       return road[((j % count) + count) % count]!
     }
-    const bends: { i: number; turn: number }[] = []
+    const turns: { i: number; turn: number }[] = []
     for (let i = 0; i < count; i++) {
       const here = road[i]!
       const before = pointAt(i, -BEND_SPAN)
@@ -67,18 +69,29 @@ export function tracksideCameras(
       const inHeading = Math.atan2(here.x - before.x, -(here.z - before.z))
       const outHeading = Math.atan2(after.x - here.x, -(after.z - here.z))
       const turn = wrap(outHeading - inHeading)
-      if (Math.abs(turn) >= MIN_BEND) bends.push({ i, turn })
+      turns.push({ i, turn })
     }
-    bends.sort((a, b) => Math.abs(b.turn) - Math.abs(a.turn))
-    const chosen: number[] = []
     const gap = (a: number, b: number) => {
       const d = Math.abs(along[a]! - along[b]!)
       return Math.min(d, total - d)
     }
-    for (const bend of bends) {
-      if (chosen.length >= MAX_BEND_CAMERAS) break
-      if (chosen.some((i) => gap(i, bend.i) < CAMERA_SPACING)) continue
-      chosen.push(bend.i)
+    /** The bends at least `least` sharp, sharpest first, spaced out */
+    const spaced = (least: number) => {
+      const picked: { i: number; turn: number }[] = []
+      const bends = turns.filter((one) => Math.abs(one.turn) >= least)
+      bends.sort((a, b) => Math.abs(b.turn) - Math.abs(a.turn))
+      for (const bend of bends) {
+        if (picked.length >= MAX_BEND_CAMERAS) break
+        if (picked.some((one) => gap(one.i, bend.i) < CAMERA_SPACING)) continue
+        picked.push(bend)
+      }
+      return picked
+    }
+    // 2026-12-04: a track of wide, sweeping bends (Beitou's 30-metre road) has none MIN_BEND sharp
+    // over BEND_SPAN; then the sharpest it has, down to half of that
+    let picked = spaced(MIN_BEND)
+    if (picked.length < MIN_BEND_CAMERAS) picked = spaced(MIN_BEND / 2)
+    for (const bend of picked) {
       const here = road[bend.i]!
       const before = pointAt(bend.i, -4)
       const after = pointAt(bend.i, 4)

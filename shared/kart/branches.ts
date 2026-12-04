@@ -114,22 +114,106 @@ export function roadDepth(
   x: number,
   z: number,
 ): number {
+  // 2026-12-03 (docs/KART-PERF.md §26): a road asked about often (the race's own, every step, for
+  // every kart: placeOnTrack, forkAt) measures only the segments near (x, z); see depthGrid
+  const grid = depthGridFor(points, closed)
+  if (grid) {
+    const col = Math.floor((x - grid.minX) / DEPTH_CELL)
+    const row = Math.floor((z - grid.minZ) / DEPTH_CELL)
+    if (col >= 0 && row >= 0 && col < grid.cols && row < grid.rows) {
+      let best = -Infinity
+      for (const index of grid.cells[row * grid.cols + col]!) best = Math.max(best, segmentDepth(points, index, x, z))
+      if (best >= grid.sure) return best
+    }
+  }
   let best = -Infinity
   const count = points.length
   const last = closed ? count : count - 1
+  for (let index = 0; index < last; index++) best = Math.max(best, segmentDepth(points, index, x, z))
+  return best
+}
+
+function segmentDepth(points: readonly RoadPoint[], index: number, x: number, z: number): number {
+  const a = points[index]!
+  const b = points[(index + 1) % points.length]!
+  const sx = b.x - a.x
+  const sz = b.z - a.z
+  const lengthSq = sx * sx + sz * sz
+  const t =
+    lengthSq === 0 ? 0 : Math.max(0, Math.min(1, ((x - a.x) * sx + (z - a.z) * sz) / lengthSq))
+  const distance = Math.hypot(x - (a.x + sx * t), z - (a.z + sz * t))
+  const half = (a.width + (b.width - a.width) * t) / 2
+  return half - distance
+}
+
+/**
+ * Each DEPTH_CELL-metre cell's segments within `reach` (the widest half width + DEPTH_SLACK) of it.
+ * A segment left out is farther than `reach`, so its depth is under `sure` (maxHalf - reach): a best
+ * depth found at or above that is the full scan's (a max, in any order, is the same number). Built
+ * for a road only once it has been asked about DEPTH_ASKED times (a road built once and asked a few
+ * times, while a track is made, is cheaper to scan)
+ */
+interface DepthGrid {
+  readonly minX: number
+  readonly minZ: number
+  readonly cols: number
+  readonly rows: number
+  readonly cells: readonly (readonly number[])[]
+  readonly sure: number
+}
+
+const DEPTH_CELL = 32
+const DEPTH_SLACK = 20
+const DEPTH_ASKED = 64
+const depthGrids = [new WeakMap<readonly RoadPoint[], DepthGrid | number>(), new WeakMap<readonly RoadPoint[], DepthGrid | number>()]
+
+function depthGridFor(points: readonly RoadPoint[], closed: boolean): DepthGrid | null {
+  const grids = depthGrids[closed ? 1 : 0]!
+  const known = grids.get(points)
+  if (typeof known === 'object') return known
+  const asked = (known ?? 0) + 1
+  if (asked < DEPTH_ASKED) {
+    grids.set(points, asked)
+    return null
+  }
+  const count = points.length
+  const last = closed ? count : count - 1
+  let maxHalf = 0
+  let minX = Infinity
+  let minZ = Infinity
+  let maxX = -Infinity
+  let maxZ = -Infinity
+  for (const point of points) {
+    maxHalf = Math.max(maxHalf, point.width / 2)
+    minX = Math.min(minX, point.x)
+    minZ = Math.min(minZ, point.z)
+    maxX = Math.max(maxX, point.x)
+    maxZ = Math.max(maxZ, point.z)
+  }
+  const reach = maxHalf + DEPTH_SLACK
+  minX -= reach
+  minZ -= reach
+  const cols = Math.max(1, Math.ceil((maxX + reach - minX) / DEPTH_CELL))
+  const rows = Math.max(1, Math.ceil((maxZ + reach - minZ) / DEPTH_CELL))
+  if (last <= 0 || !Number.isFinite(minX) || cols * rows > 1e6) {
+    grids.set(points, -Infinity)
+    return null
+  }
+  const cells: number[][] = Array.from({ length: cols * rows }, () => [])
   for (let index = 0; index < last; index++) {
     const a = points[index]!
     const b = points[(index + 1) % count]!
-    const sx = b.x - a.x
-    const sz = b.z - a.z
-    const lengthSq = sx * sx + sz * sz
-    const t =
-      lengthSq === 0 ? 0 : Math.max(0, Math.min(1, ((x - a.x) * sx + (z - a.z) * sz) / lengthSq))
-    const distance = Math.hypot(x - (a.x + sx * t), z - (a.z + sz * t))
-    const half = (a.width + (b.width - a.width) * t) / 2
-    best = Math.max(best, half - distance)
+    const fromCol = Math.max(0, Math.floor((Math.min(a.x, b.x) - reach - minX) / DEPTH_CELL))
+    const toCol = Math.min(cols - 1, Math.floor((Math.max(a.x, b.x) + reach - minX) / DEPTH_CELL))
+    const fromRow = Math.max(0, Math.floor((Math.min(a.z, b.z) - reach - minZ) / DEPTH_CELL))
+    const toRow = Math.min(rows - 1, Math.floor((Math.max(a.z, b.z) + reach - minZ) / DEPTH_CELL))
+    for (let row = fromRow; row <= toRow; row++) {
+      for (let col = fromCol; col <= toCol; col++) cells[row * cols + col]!.push(index)
+    }
   }
-  return best
+  const grid: DepthGrid = { minX, minZ, cols, rows, cells, sure: maxHalf - reach }
+  grids.set(points, grid)
+  return grid
 }
 
 /** The two kerbs of an open centre line, as walls from end to end */

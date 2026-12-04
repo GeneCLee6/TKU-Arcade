@@ -26,6 +26,9 @@ const en = {
   'games.kart.track.works': 'Viaduct Works',
   'games.kart.track.zhuwei': 'Zhuwei Flyover',
   'games.kart.track.breakwater': 'Breakwater Roofs',
+  // 2026-11-23, season 2 (working names, docs/KART-WORLD.md §6)
+  'games.kart.track.beitou': 'Beitou Hot Spring Climb',
+  'games.kart.track.bali': 'Bali Left Bank',
   'games.kart.track.lanes': 'Hillside Lanes',
   // 2026-11-23 (#131): the tracks driven the other way round (shared/kart/tracks/reverse.ts)
   'games.kart.track.riverside-rev': 'Golden Riverbank (Reverse)',
@@ -42,6 +45,8 @@ const en = {
   'games.kart.track.works-rev': 'Viaduct Works (Reverse)',
   'games.kart.track.zhuwei-rev': 'Zhuwei Flyover (Reverse)',
   'games.kart.track.breakwater-rev': 'Breakwater Roofs (Reverse)',
+  'games.kart.track.beitou-rev': 'Beitou Hot Spring Climb (Reverse)',
+  'games.kart.track.bali-rev': 'Bali Left Bank (Reverse)',
   // e10-t08: a track made in the editor (/kart/editor), given as its link
   'games.kart.track.custom': 'A track from the editor',
   'games.kart.option.custom': 'Custom track',
@@ -104,6 +109,8 @@ const zhTW: Record<keyof typeof en, string> = {
   'games.kart.track.works': '高架廠區',
   'games.kart.track.zhuwei': '竹圍高架',
   'games.kart.track.breakwater': '防波堤屋頂',
+  'games.kart.track.beitou': '北投溫泉坡道',
+  'games.kart.track.bali': '八里左岸',
   'games.kart.track.lanes': '山城坡巷',
   'games.kart.track.riverside-rev': '金色水岸（反向）',
   'games.kart.track.harbour-rev': '漁人碼頭（反向）',
@@ -119,6 +126,8 @@ const zhTW: Record<keyof typeof en, string> = {
   'games.kart.track.works-rev': '高架廠區（反向）',
   'games.kart.track.zhuwei-rev': '竹圍高架（反向）',
   'games.kart.track.breakwater-rev': '防波堤屋頂（反向）',
+  'games.kart.track.beitou-rev': '北投溫泉坡道（反向）',
+  'games.kart.track.bali-rev': '八里左岸（反向）',
   'games.kart.track.custom': '自訂賽道（編輯器）',
   'games.kart.option.custom': '自訂賽道',
   'games.kart.custom.paste': '貼上賽道連結',

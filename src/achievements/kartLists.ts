@@ -42,9 +42,11 @@ export const RACE_TRACK_IDS = [
   'works',
   'zhuwei',
   'breakwater',
+  'beitou',
+  'bali',
 ] as const
 
-export const CUP_IDS = ['ebb', 'hill', 'rivermouth', 'flood', 'backstreet', 'reverse', 'sprint'] as const
+export const CUP_IDS = ['ebb', 'hill', 'rivermouth', 'flood', 'backstreet', 'reverse', 'season2', 'sprint'] as const
 
 export const LESSON_IDS = [
   'drive',
@@ -63,9 +65,20 @@ export const LESSON_IDS = [
 /** Each chapter's missions, in the challenge mode's order */
 export const CHAPTER_MISSIONS = {
   basics: ['clean', 'combo5', 'perfects', 'launch', 'podium', 'bike'],
-  technique: ['combo10', 'hops', 'slots', 'dry', 'cover', 'roofs', 'needle', 'lockgate'],
-  master: ['branches', 'fog', 'hopyard', 'knockout', 'spotless', 'shedroof', 'stackdry', 'bikeneedle', 'lockrun'],
-  boss: ['chase', 'goldlap', 'blindneedle', 'drywin', 'combo15', 'lastone'],
+  technique: ['combo10', 'hops', 'slots', 'dry', 'cover', 'roofs', 'leftbank', 'needle', 'lockgate'],
+  master: [
+    'branches',
+    'fog',
+    'hopyard',
+    'knockout',
+    'spotless',
+    'shedroof',
+    'moongates',
+    'stackdry',
+    'bikeneedle',
+    'lockrun',
+  ],
+  boss: ['chase', 'goldlap', 'blindneedle', 'drywin', 'combo15', 'hotspring', 'lastone'],
 } as const
 
 export const CHAPTER_IDS = Object.keys(CHAPTER_MISSIONS) as (keyof typeof CHAPTER_MISSIONS)[]

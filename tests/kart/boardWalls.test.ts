@@ -63,6 +63,8 @@ describe('a forged run through a wall', () => {
   it.each([
     ['wharf', 3],
     ['breakwater', 3],
+    // 2026-11-23, season 2
+    ['bali', 3],
   ] as const)(
     '%s: the master’s flights over a fence or onto a platform, driven on the ground instead, are refused',
     async (id, seed) => {
@@ -124,7 +126,7 @@ describe('a forged run through a wall', () => {
 })
 
 describe('real runs', () => {
-  it.each(['wharf', 'breakwater', 'zhuwei', 'works-rev', 'breakwater-rev'] as const)(
+  it.each(['wharf', 'breakwater', 'zhuwei', 'works-rev', 'breakwater-rev', 'beitou', 'bali'] as const)(
     '%s: the master’s technical line (drift jumps, fences, platforms, branches, a crossing) goes through no wall',
     (id) => {
       const track = raceTrack(id)!
