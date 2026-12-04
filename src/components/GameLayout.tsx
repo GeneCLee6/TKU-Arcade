@@ -8,6 +8,7 @@ import { useT } from '../i18n/useT.ts'
 import type { RoomRealtime } from '../lib/useRoom.ts'
 import { unreadCount } from '../lib/chatState.ts'
 import { resultPanelChunk } from '../lib/lateParts.ts'
+import { useMainFlag } from '../lib/pageFlags.ts'
 import { useCompact } from '../lib/useMediaQuery.ts'
 import { color, space } from '../styles/tokens.ts'
 import { Button } from './Button.tsx'
@@ -118,6 +119,9 @@ export function GameLayout({
   }
   // Fitted to the screen while it is played; a result is read at its own size, scrolled if need be
   const { onStage, onBox } = useFitZoom(status === 'playing' && hasGame)
+  // The room's width and scrolling (RoomPage's Main, pageFlags.ts)
+  useMainFlag('body')
+  useMainFlag('wide', hasGame || compact)
   // 2026-11-23: its code loads after the game's first paint (src/lib/lateParts.ts)
   const resultPanel =
     result &&
@@ -262,7 +266,7 @@ export function PhoneDock({ room, dock, players, panels = NO_PANELS }: PhoneDock
     <>
       <Dock $stuck data-dock="">
         {dock}
-        <DockButtons>
+        <DockButtons $many={tabs.length >= 3}>
           {tabs.map((tab) => (
             <Button
               key={tab.id}
@@ -449,8 +453,9 @@ const Dock = styled.div<{ $stuck?: boolean }>`
   }
 `
 
-// Three buttons and more (a game's own panels): side by side on the narrowest phone
-const DockButtons = styled.div`
+// Three buttons and more (a game's own panels): side by side on the narrowest phone. Counted in
+// React, not with :has(): it sits in the room, where nodes come and go (src/lib/pageFlags.ts)
+const DockButtons = styled.div<{ $many: boolean }>`
   display: flex;
   gap: ${space.sm}px;
 
@@ -458,8 +463,11 @@ const DockButtons = styled.div`
     flex: 1;
   }
 
-  &:has(> button:nth-child(3)) > button {
+  ${({ $many }) =>
+    $many
+      ? `&& > button {
     min-width: 0;
     padding-inline: ${space.sm}px;
-  }
+  }`
+      : ''}
 `

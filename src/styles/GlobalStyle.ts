@@ -1,9 +1,10 @@
 import { createGlobalStyle } from 'styled-components'
 import { color, colorVariables, font, fontSize, gameHues, lineHeight, palette } from './tokens.ts'
 
-// While a room of a game is open its hue is the page's accent: the top bar, the glow, the buttons
+// While a room of a game is open its hue is the page's accent: the top bar, the glow, the buttons.
+// Set on <html> by the room and the rules page (useGameHue), not found with :has(): see pageFlags.ts
 const gameHueRules = Object.entries(gameHues)
-  .map(([id, name]) => `:root:has([data-game='${id}']) { --color-accent: var(--color-${name}); }`)
+  .map(([id, name]) => `:root[data-game-hue='${id}'] { --color-accent: var(--color-${name}); }`)
   .join('\n')
 
 // Base page styles. Dark unless theme.ts pins light or system with <html data-theme>.

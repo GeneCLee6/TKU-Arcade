@@ -232,3 +232,58 @@ CDP Tracing（`devtools.timeline` 加 invalidation tracking、selector stats）�
 - **`:has()` 規則是整個房間的成本**，不只陞官圖：`main` 裡任何節點進出（聊天訊息、表情泡泡、出牌）都要重新判斷 `:root:has([data-game=…])` 16 條與 `Main` 的 4 條，手機 4× 每次約 5–15 ms。改法是遊戲色改由房間在 `<html>` 設屬性（`[data-game-hue=…]`）、版寬改由版面元件自己設 class；影響所有遊戲的外觀，要另開一批、visual CI 對過。
 - Layerize 每幀約 10–20 ms（手機 4×，headless 軟體合成）：任何畫面變動都要整頁重新分層，完整版圖版的 paint chunk 很多。實機 GPU 合成可能不同，先實機量。
 - 實機（iPhone／中階 Android）仍沒量。
+
+## 11. 第六輪（2026-12-03，`feat/smooth-no-has-rules`）：拿掉房間的 `:has()` 規則
+
+§10.4 的第一項。所有桌遊與卡丁車的房間共用的成本，不改外觀。
+
+### 11.1 改了什麼
+
+| 原本的 `:has()` | 換成 |
+| --- | --- |
+| `GlobalStyle` 16 條 `:root:has([data-game=…])`（遊戲色） | 房間標題列（`RoomHeading`）與規則頁在掛上時 `useGameHue(id)` 設 `<html data-game-hue>`、卸下時清掉；CSS 改 `:root[data-game-hue=…]`。`data-game` 屬性留著（測試、owner 表格用） |
+| `Main`（RoomPage）的 `:has([data-room-columns])`、`:has([data-wide-room])`、`:has([data-fit-screen])`、手機的 `:has([data-wide-room])` padding、app shell 的 `:has([data-room-body])` | 版面元件掛上時自己說：`useMainFlag('columns'｜'wide'｜'fit'｜'body')`（`src/lib/pageFlags.ts`），`Main` 得到 `data-has-*`，CSS 改 `&[data-has-*]`，順序與權重不變。等待室（columns、body）、`GameLayout`（body；有遊戲或手機時 wide）、陞官圖兩版（fit）；卡丁車等待室在 `WaitingRoom` 的 Suspense 裡放 `<MainFlagged flag="columns" />`，等 `KartLobby` 載進來才設，跟原本 `:has()` 找到它的時間相同，沒動 `src/kart` |
+| `GameLayout` 手機 dock 的 `&:has(> button:nth-child(3)) > button` | React 數按鈕：`$many={tabs.length >= 3}`，規則權重用 `&&` 保持 |
+
+計數：同一個旗標可以有兩個元件同時舉著（Suspense 的 fallback 與正式畫面交接），最後一個放下才拿掉。`Main` 的 ref 比子元件的 layout effect 晚設，ref 一接上就把已舉的旗標寫上，第一幀就對。
+
+**保留的 `:has()`**（都不在高頻變動的地方，或只看直接子元素）：
+
+- `HomePage` 開房表單的 `&:not(:has(input:checked)) small`：大廳靜態頁，只有勾選時變。
+- `KartLobby` 的 `&:has(> canvas[data-drawn]) > [data-flat]`（兩處）：只看直接子元素，聊天、表情都不在那一層；而且是另兩個 agent 正在改的卡丁車程式，改動保持最小。
+- e2e 裡的 `:has()`（測試用 locator、截圖時隱藏），不在產品裡。
+
+**順帶的差異**：擁有者的統計頁（`StatsPage` 的遊戲開關表）每列有 `data-game`，原本 `:root:has([data-game=…])` 讓整頁變成規則表最後一款（慘度排排站）的顏色；現在只有房間與規則頁設遊戲色，那一頁回到品牌色。這是原本的副作用，不是刻意的設計。
+
+### 11.2 外觀
+
+本機 Playwright（正式建置），前後各開：陞官圖簡化版與完整版、德州撲克、芥末餃子（跟電腦玩）、搭橋等待室（兩欄）、卡丁車等待室、陞官圖規則頁、大廳，三種尺寸（390×844、1280×720、1600×900）；比 `<main>` 的寬度、padding、overflow，`<html>` 的 `--color-accent`，手機 dock 按鈕的 padding／min-width，並看截圖。離房回大廳後 `--color-accent` 回到品牌色也一併比。visual CI（大廳、規則頁）照舊。
+
+### 11.3 前後（`npm run perf:style`，手機 390×844、CPU 4×，每項 20 次，前後輪流量 2 輪；中位數，ms）
+
+新腳本 `e2e/room-style.ts`：跟電腦玩的房間（卡丁車是等待室），另一個人（另一個瀏覽器、不降速）送 20 個表情、再 20 行聊天（手機的聊天在 dock 抽屜裡，先打開）。被量的頁面：
+
+- **到達**：`MutationObserver` 在 React 放進節點的當下強制算 style，量那一次。
+- **窗內全部 style**：CDP `RecalcStyleDuration` 在每次送出後的窗內（表情 1.8 s、聊天 1.2 s）總共多了多少，含那段時間的動畫幀。
+- **probe**：§10 的微基準，在房間的遊戲區（陞官圖另在選格層）插一個節點、算 style、拔掉、再算。
+
+| 項目 | 前（2 輪） | 後（2 輪） |
+| --- | --- | --- |
+| 陞官圖：表情到達 | 1.7、2.3 | 1.2、1.3 |
+| 德州撲克：表情到達 | 2.2、2.4 | 0.9、1.1 |
+| 卡丁車等待室：表情到達 | 4.2、0.8 | 0.3、0.4 |
+| 陞官圖：聊天窗內 style | 17.0、9.7 | 7.2、8.7 |
+| 德州撲克：聊天窗內 style | 12.1、12.4 | 8.8、8.3 |
+| 卡丁車等待室：聊天窗內 style | 24.2、23.0 | 17.7、18.0 |
+| 聊天到達（三款） | 0.0 | 0.0 |
+| probe（三款中位數／最長） | 0.0／最長 1.1–6.9 | 0.0–0.3／最長 0.3–1.8 |
+
+讀法：
+
+- 每個節點進房間的 style 少了約 1–3 ms（手機 4×），聊天那 1.2 s 內的 style 總共少 3–10 ms；最長值（偶爾整個 `main` 重判一次）從 3–15 ms 降到 1–5 ms。
+- **比 §10.1 估的 5–15 ms 小**：這次的 probe 中位數前後都接近 0，§10 的 8–18 ms 在 §10 合併後的房間裡重現不出來（§10 的微基準是在修之前、選格層節點還會進出時量的；原因沒再追）。這一輪拿掉的是剩下各處零碎的成本與偶發的長值。
+- 表情「窗內全部 style」前後互有高低（陞官圖 50–55 → 75–89、卡丁車 63–71 → 50–63），窗內主要是泡泡上飄的動畫幀，幀畫得越多總和越大，不能拿來比；表情看「到達」。
+
+### 11.4 還沒做的
+
+- Layerize（§10.4）與實機量測照舊。

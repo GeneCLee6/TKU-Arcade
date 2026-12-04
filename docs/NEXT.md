@@ -24,7 +24,7 @@
 - 結算、規則頁、重播、LongTalk 連結、表情反應、每日指標（#13、#46、#48）；「跟電腦玩」與桌遊電腦玩家（#121、#126、#127、#147、#158）。
 - **房間是一個畫面**（#180，`DESIGN.md` §4.1、`ARCHITECTURE.md` §4.99）：不捲、側欄／手機 dock 抽屜、依高度縮放；**表情、快捷短語、玩家名片**（#181，§4.98）。
 - 電競風介面與牌桌轉播元素 16 款都套（#24、#155、#165，`DESIGN.md` §3.7、§3.9）；手機大廳、首屏只載一種語言、PWA（#14、#41、#80、#139）。
-- 桌遊順暢（Q5，[`BOARD-PERF.md`](BOARD-PERF.md)）：`npm run perf:board`／`perf:idle`／`perf:taps`；陞官圖格子說明非 modal、選格疊加物自己一層、關說明分兩步（#184、#187、#191、#199、§10）。
+- 桌遊順暢（Q5，[`BOARD-PERF.md`](BOARD-PERF.md)）：`npm run perf:board`／`perf:idle`／`perf:taps`；陞官圖格子說明非 modal、選格疊加物自己一層、關說明分兩步（#184、#187、#191、#199、§10）。房間不再用 `:has()` 判斷遊戲色與版寬（`<html data-game-hue>`、`Main` 的 `data-has-*`，`src/lib/pageFlags.ts`；`perf:style`，§11）。
 
 ### 1.2 桌遊（16 款）
 
