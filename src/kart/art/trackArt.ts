@@ -30,6 +30,7 @@ import {
   Vector3,
   type Material,
   type Texture,
+  type Sphere,
 } from 'three'
 import { roadClearance, roadDistances, scatter } from '../../../shared/kart/scenery.ts'
 import { cantOf } from '../../../shared/kart/levels.ts'
@@ -1091,7 +1092,10 @@ export function* trackArtSteps(
     if (instances instanceof InstancedMesh) {
       instances.instanceMatrix.setUsage(DynamicDrawUsage)
       instances.instanceMatrix.needsUpdate = true
-      instances.computeBoundingSphere()
+      // A moving obstacle's (obstacleArt.ts, 2026-12-03): the sphere of its whole reach, kept
+      const fixed = instances.userData.fixedSphere as Sphere | undefined
+      if (fixed) instances.boundingSphere = fixed.clone()
+      else instances.computeBoundingSphere()
       // 2026-11-30 (docs/KART-PERF.md §17): none to draw at this density (a grandstand that found no
       // room): three.js would still set up its shader and draw zero of it every frame
       if (instances.count === 0) instances.visible = false

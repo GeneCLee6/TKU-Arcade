@@ -22,8 +22,10 @@ import {
   Object3D,
   PlaneGeometry,
   RepeatWrapping,
+  Sphere,
   SphereGeometry,
   SRGBColorSpace,
+  Vector3,
   type BufferGeometry,
   type Group,
   type Material,
@@ -63,6 +65,8 @@ const ARM_UP = 1.45
 const LAMP_RADIUS = 0.17
 /** Lamps flash this many steps on, as many off */
 const FLASH_STEPS = 14
+/** The culling sphere reaches this far past the widest road at an obstacle, metres (an arm, a post) */
+const REACH_PAD = 8
 const CONTAINER_WIDE = 2.44
 const CONTAINER_TALL = 2.3
 const TROLLEY_TALL = 0.45
@@ -151,6 +155,10 @@ export function buildObstacleArt(track: Track, kit: ObstacleKit): ObstacleArt | 
   const booms = obstacles.filter((one) => one.json.kind === 'boom')
   const sliders = obstacles.filter((one) => one.json.kind === 'slider')
   const arms = booms.flatMap((one) => armsOf(one, one.json as BoomJson))
+  const reach = new Sphere().setFromPoints(
+    obstacles.map((one) => new Vector3(one.x, one.y, one.z)),
+  )
+  reach.radius += Math.max(...obstacles.map((one) => one.half)) + REACH_PAD
   const dummy = new Object3D()
   const tint = new Color()
 
@@ -164,7 +172,9 @@ export function buildObstacleArt(track: Track, kit: ObstacleKit): ObstacleArt | 
     mesh.count = count
     mesh.castShadow = shadow && kit.shadows
     mesh.receiveShadow = kit.shadows
-    mesh.frustumCulled = false
+    // 2026-12-03 (docs/KART-PERF.md §25): culled by a sphere round every obstacle's reach (its
+    // instances move, but never off the road there), not drawn from anywhere on the track
+    mesh.userData.fixedSphere = reach
     kit.group.add(mesh)
     return mesh
   }
@@ -177,8 +187,17 @@ export function buildObstacleArt(track: Track, kit: ObstacleKit): ObstacleArt | 
   }
 
   // ── Booms: posts and housings (still), arms and lamps (each frame), stop lines (still) ──
-  const posts = instanced(new BoxGeometry(0.42, POST_HEIGHT, 0.42), standard(obstacleScene.post), arms.length, true)
-  const housings = instanced(new BoxGeometry(0.62, 0.55, 0.42), standard(obstacleScene.housing), arms.length, true)
+  // 2026-12-03 (docs/KART-PERF.md §25): the posts and housings one mesh (posts first), coloured
+  // each; the red and green lamps one mesh (reds first); the rails and trolleys one mesh (rails
+  // first): three draws fewer
+  const posts = instanced(new BoxGeometry(1, 1, 1), standard('#ffffff'), arms.length * 2, true)
+  const housings = posts
+  const housingAt = arms.length
+  for (let index = 0; index < arms.length; index++) {
+    posts.setColorAt(index, tint.set(obstacleScene.post))
+    posts.setColorAt(housingAt + index, tint.set(obstacleScene.housing))
+  }
+  if (posts.instanceColor) posts.instanceColor.needsUpdate = true
   const stripes = stripeTexture()
   if (stripes) kit.ownTexture(stripes)
   const armGeometry = new BoxGeometry(1, ARM_THICK, ARM_THICK)
@@ -190,8 +209,13 @@ export function buildObstacleArt(track: Track, kit: ObstacleKit): ObstacleArt | 
     true,
   )
   const lamp = new SphereGeometry(LAMP_RADIUS, 10, 8)
-  const reds = instanced(lamp, glow(obstacleScene.lampRed), arms.length * 2, false)
-  const greens = instanced(lamp.clone(), glow(obstacleScene.lampGreen), arms.length, false)
+  const reds = instanced(lamp, glow('#ffffff'), arms.length * 3, false)
+  const greens = reds
+  const greenAt = arms.length * 2
+  for (let index = 0; index < arms.length * 3; index++) {
+    reds.setColorAt(index, tint.set(index < greenAt ? obstacleScene.lampRed : obstacleScene.lampGreen))
+  }
+  if (reds.instanceColor) reds.instanceColor.needsUpdate = true
   const lines = instanced(
     new PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
     kit.own(
@@ -214,11 +238,12 @@ export function buildObstacleArt(track: Track, kit: ObstacleKit): ObstacleArt | 
     const spot = postSpots[index]!
     const y = arm.obstacle.y
     dummy.rotation.set(0, turnOf(arm.obstacle), 0)
-    dummy.scale.set(1, 1, 1)
+    dummy.scale.set(0.42, POST_HEIGHT, 0.42)
     dummy.position.set(spot.x, y + POST_HEIGHT / 2, spot.z)
     set(posts, index)
+    dummy.scale.set(0.62, 0.55, 0.42)
     dummy.position.set(spot.x, y + POST_HEIGHT + 0.27, spot.z)
-    set(housings, index)
+    set(housings, housingAt + index)
   })
   booms.forEach((obstacle, index) => {
     const boom = obstacle.json as BoomJson
@@ -228,13 +253,17 @@ export function buildObstacleArt(track: Track, kit: ObstacleKit): ObstacleArt | 
     dummy.scale.set(boom.to - boom.from, 1, 0.45)
     set(lines, index)
   })
-  for (const mesh of [posts, housings, lines]) mesh.instanceMatrix.needsUpdate = true
+  for (const mesh of [posts, lines]) mesh.instanceMatrix.needsUpdate = true
 
   // ── Sliders: rails (still), trolleys, containers and beacons (each frame) ──
   const sliderJsons = sliders.map((one) => one.json as SliderJson)
   const railCount = sliders.length * 2
-  const rails = instanced(new BoxGeometry(1, 0.1, 0.22), standard(obstacleScene.rail), railCount, false)
-  const trolleys = instanced(new BoxGeometry(1, 1, 1), standard(obstacleScene.trolley), sliders.length, true)
+  const rails = instanced(new BoxGeometry(1, 1, 1), standard('#ffffff'), railCount + sliders.length, true)
+  const trolleys = rails
+  for (let index = 0; index < railCount + sliders.length; index++) {
+    rails.setColorAt(index, tint.set(index < railCount ? obstacleScene.rail : obstacleScene.trolley))
+  }
+  if (rails.instanceColor) rails.instanceColor.needsUpdate = true
   const perSlider = sliderJsons.map((json) => Math.max(1, Math.round(json.length / 2.6)))
   const ridges = ridgeTexture()
   if (ridges) kit.ownTexture(ridges)
@@ -264,7 +293,7 @@ export function buildObstacleArt(track: Track, kit: ObstacleKit): ObstacleArt | 
       const spot = placeAt(obstacle, (low + high) / 2, side * (json.length / 2 - 0.5))
       dummy.rotation.set(0, turnOf(obstacle), 0)
       dummy.position.set(spot.x, obstacle.y + 0.05, spot.z)
-      dummy.scale.set(high - low + 2, 1, 1)
+      dummy.scale.set(high - low + 2, 0.1, 0.22)
       set(rails, index * 2 + (side > 0 ? 1 : 0))
     }
   })
@@ -304,8 +333,8 @@ export function buildObstacleArt(track: Track, kit: ObstacleKit): ObstacleArt | 
           const at = placeAt(arm.obstacle, arm.at - arm.way * POST_OUT, 0.25)
           dummy.position.set(at.x, arm.obstacle.y + POST_HEIGHT - 0.05, at.z)
           dummy.scale.set(0.8, 0.8, 0.8)
-          set(greens, index)
-        } else hide(greens, index)
+          set(greens, greenAt + index)
+        } else hide(greens, greenAt + index)
       })
       let containerAt = 0
       sliders.forEach((obstacle, index) => {
@@ -316,7 +345,7 @@ export function buildObstacleArt(track: Track, kit: ObstacleKit): ObstacleArt | 
         dummy.rotation.set(0, turn, 0)
         dummy.position.set(middle.x, obstacle.y + TROLLEY_TALL / 2 + 0.05, middle.z)
         dummy.scale.set(json.size + 0.3, TROLLEY_TALL, json.length)
-        set(trolleys, index)
+        set(trolleys, railCount + index)
         const count = perSlider[index]!
         for (let k = 0; k < count; k++) {
           const back = (k - (count - 1) / 2) * (json.length / count)
@@ -331,7 +360,7 @@ export function buildObstacleArt(track: Track, kit: ObstacleKit): ObstacleArt | 
           set(beacons, index)
         } else hide(beacons, index)
       })
-      for (const mesh of [armMeshes, reds, greens, trolleys, containers, beacons]) {
+      for (const mesh of [armMeshes, reds, trolleys, containers, beacons]) {
         mesh.instanceMatrix.needsUpdate = true
       }
     },

@@ -10,6 +10,7 @@ import {
   Mesh,
   MeshLambertMaterial,
 } from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { pathDirection } from '../../../shared/kart/branches.ts'
 import { courseOf, type RoadPoint } from '../../../shared/kart/track.ts'
 import { groundAt } from '../../../shared/kart/terrain.ts'
@@ -133,6 +134,8 @@ export function buildForks(kit: ArtKit): void {
     }),
   )
   const kerb = own(new MeshLambertMaterial({ map: textures.kerb, side: DoubleSide }))
+  const roads: BufferGeometry[] = []
+  const kerbs: BufferGeometry[] = []
   for (const fork of forks) {
     const { path } = fork
     const along = [0]
@@ -144,51 +147,45 @@ export function buildForks(kit: ArtKit): void {
     const heights = path.map((point) => point.y ?? 0)
     const sides = openEdges(path)
     const inner = openEdges(path, KERB_WIDTH)
-    group.add(
-      shadowed(
-        new Mesh(
-          keep(
-            openStrip(
-              sides.map((side) => side.left),
-              sides.map((side) => side.right),
-              heights.map((y) => y + LIFT.road),
-              along,
-              ASPHALT_LENGTH,
-            ),
-          ),
-          asphalt,
-        ),
-        false,
+    roads.push(
+      openStrip(
+        sides.map((side) => side.left),
+        sides.map((side) => side.right),
+        heights.map((y) => y + LIFT.road),
+        along,
+        ASPHALT_LENGTH,
       ),
     )
     for (const side of ['left', 'right'] as const) {
-      group.add(
-        shadowed(
-          new Mesh(
-            keep(
-              openStrip(
-                sides.map((edge) => edge[side]),
-                inner.map((edge) => edge[side]),
-                heights.map((y) => y + LIFT.kerb),
-                along,
-                KERB_LENGTH,
-              ),
-            ),
-            kerb,
-          ),
-          false,
+      kerbs.push(
+        openStrip(
+          sides.map((edge) => edge[side]),
+          inner.map((edge) => edge[side]),
+          heights.map((y) => y + LIFT.kerb),
+          along,
+          KERB_LENGTH,
         ),
       )
     }
   }
+  // 2026-12-03 (docs/KART-PERF.md §25): every branch's road one mesh, every branch's kerbs another
+  // (they were three a branch: some nine draws on a track with three)
+  for (const [parts, material] of [
+    [roads, asphalt],
+    [kerbs, kerb],
+  ] as const) {
+    const merged = mergeGeometries(parts)
+    for (const part of parts) part.dispose()
+    if (merged) group.add(shadowed(new Mesh(keep(merged), material), false))
+  }
   // The kerbs as the physics has them: every wall but the track's own extra ones, which come last,
   // and the high platforms' faces before them (2026-11-23: ledgeArt.ts draws those as buildings)
   const faces = forks.filter((fork) => fork.rise !== undefined).length
-  const kerbs = track.allWalls.slice(0, track.allWalls.length - track.walls.length - faces)
+  const barrierWalls = track.allWalls.slice(0, track.allWalls.length - track.walls.length - faces)
   group.add(
     shadowed(
       new Mesh(
-        keep(segmentBarriers(kerbs, heightAt)),
+        keep(segmentBarriers(barrierWalls, heightAt)),
         own(new MeshLambertMaterial({ map: textures.barrier, side: DoubleSide })),
       ),
     ),

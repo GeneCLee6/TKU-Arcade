@@ -23,6 +23,7 @@ import {
   PlaneGeometry,
   SphereGeometry,
 } from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { pathDirection } from '../../../shared/kart/branches.ts'
 import { trackLedges, type Ledge } from '../../../shared/kart/ledges.ts'
 import type { RoadPoint } from '../../../shared/kart/track.ts'
@@ -98,7 +99,6 @@ export function buildLedges(
     ledgeScene.walls[forwardId(track.id) as keyof typeof ledgeScene.walls] ?? ledgeScene.walls.other
   const wall = standard(wallColour)
   wall.side = DoubleSide
-  const parapet = standard(ledgeScene.parapet)
   const windows: { x: number; y: number; z: number; turn: number }[] = []
   const parapets: { x: number; y: number; z: number; turn: number; length: number }[] = []
   const stripes: { x: number; y: number; z: number; turn: number; height: number; dark: boolean }[] =
@@ -106,6 +106,8 @@ export function buildLedges(
   const cueMarks: { x: number; y: number; z: number; turn: number }[] = []
   const lamps: { x: number; y: number; z: number }[] = []
   const posts: { x: number; y: number; z: number }[] = []
+  // 2026-12-03 (docs/KART-PERF.md §25): every building's walls one mesh (they were two a platform)
+  const skirts: BufferGeometry[] = []
 
   for (const ledge of ledges) {
     const fork = track.forks![ledge.fork]!
@@ -124,7 +126,7 @@ export function buildLedges(
           y: index === fork.rise! - 1 ? ledge.top : (point.y ?? 0),
         }
       })
-      group.add(shadowed(new Mesh(keep(skirt(edge, ground)), wall)))
+      skirts.push(skirt(edge, ground))
       edge.forEach((point, index) => {
         const next = edge[index + 1]
         if (!next) return
@@ -158,35 +160,41 @@ export function buildLedges(
     addCues(ledge, path, fork.rise!, cueMarks, lamps, posts, ground)
   }
 
+  const walls = mergeGeometries(skirts)
+  for (const one of skirts) one.dispose()
+  if (walls) group.add(shadowed(new Mesh(keep(walls), wall)))
   const drawn: (Mesh | InstancedMesh)[] = []
   const box = keep(new BoxGeometry(1, 1, 1))
-  if (parapets.length > 0) {
-    const mesh = new InstancedMesh(box, parapet, parapets.length)
-    parapets.forEach((one, index) =>
-      kit.place(mesh, index, one.x, one.y, one.z, [one.length + 0.2, PARAPET, PARAPET_THICK], one.turn),
-    )
-    group.add(shadowed(mesh))
-  }
-  if (windows.length > 0) {
-    const mesh = new InstancedMesh(
-      box,
-      own(new MeshBasicMaterial({ color: ledgeScene.window })),
-      windows.length,
-    )
-    windows.forEach((one, index) => kit.place(mesh, index, one.x, one.y, one.z, [2.2, 1, 0.62], one.turn))
-    group.add(mesh)
-  }
-  for (const dark of [false, true]) {
-    const some = stripes.filter((one) => one.dark === dark)
-    if (some.length === 0) continue
-    const mesh = new InstancedMesh(
-      box,
-      standard(dark ? skillCue.hazardDark : skillCue.hazard),
-      some.length,
-    )
-    some.forEach((one, index) =>
-      kit.place(mesh, index, one.x, one.y, one.z, [STRIPE, one.height, 0.5], one.turn),
-    )
+  // 2026-12-03 (docs/KART-PERF.md §25): the parapets, the face's stripes (both colours) and the
+  // windows and the cue posts, one mesh of instances coloured each (they were five; the windows lit
+  // by the sun now, not glowing)
+  // The cue posts go last: shown or hidden with the cues by how many instances are drawn
+  const total = parapets.length + stripes.length + windows.length + posts.length
+  let building: InstancedMesh | null = null
+  if (total > 0) {
+    const mesh = new InstancedMesh(box, standard('#ffffff'), total)
+    const tint = new Color()
+    parapets.forEach((one, index) => {
+      kit.place(mesh, index, one.x, one.y, one.z, [one.length + 0.2, PARAPET, PARAPET_THICK], one.turn)
+      mesh.setColorAt(index, tint.set(ledgeScene.parapet))
+    })
+    stripes.forEach((one, k) => {
+      const index = parapets.length + k
+      kit.place(mesh, index, one.x, one.y, one.z, [STRIPE, one.height, 0.5], one.turn)
+      mesh.setColorAt(index, tint.set(one.dark ? skillCue.hazardDark : skillCue.hazard))
+    })
+    windows.forEach((one, k) => {
+      const index = parapets.length + stripes.length + k
+      kit.place(mesh, index, one.x, one.y, one.z, [2.2, 1, 0.62], one.turn)
+      mesh.setColorAt(index, tint.set(ledgeScene.window))
+    })
+    posts.forEach((one, k) => {
+      const index = total - posts.length + k
+      kit.place(mesh, index, one.x, one.y + POST_HEIGHT / 2, one.z, [0.22, POST_HEIGHT, 0.22])
+      mesh.setColorAt(index, tint.set(skillCue.post))
+    })
+    building = mesh
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
     group.add(shadowed(mesh))
   }
 
@@ -220,12 +228,6 @@ export function buildLedges(
     drawn.push(mesh)
     pulsing.push({ material, base: new Color(skillCue.jump) })
   }
-  if (posts.length > 0) {
-    const mesh = new InstancedMesh(keep(new BoxGeometry(0.22, POST_HEIGHT, 0.22)), standard(skillCue.post), posts.length)
-    posts.forEach((one, index) => kit.place(mesh, index, one.x, one.y + POST_HEIGHT / 2, one.z, [1, 1, 1]))
-    group.add(shadowed(mesh))
-    drawn.push(mesh)
-  }
   return {
     update(seconds) {
       for (const one of pulsing) {
@@ -235,6 +237,7 @@ export function buildLedges(
     },
     setVisible(on) {
       for (const mesh of drawn) mesh.visible = on
+      if (building) building.count = on ? total : total - posts.length
     },
   }
 }

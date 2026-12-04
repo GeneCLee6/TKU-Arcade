@@ -335,6 +335,89 @@ function bankedGround(
   return { ...ground, y: ground.y - across * cant, cant, rx: -dz, rz: dx }
 }
 
+/**
+ * The road segments near each place (2026-12-03, docs/KART-PERF.md §25): on a track with branches or
+ * crossings every ground query used to measure every segment of every road (some 500 to 700, for
+ * each kart, every step). Each cell of a CELL-metre grid lists the segments within `reach` of it, in
+ * the order the full scan visits them (the main road's, then each branch's); a query measures only
+ * those, the same sums in the same order. A segment left out is more than `reach` away, so its depth
+ * (half width less distance) is under `maxHalf - reach`: when the best depth found is at least that,
+ * nothing left out could have won, and the answer is the full scan's, bit for bit. Otherwise (far
+ * off every road, or outside the grid) the full scan runs as before
+ */
+interface SegmentGrid {
+  readonly minX: number
+  readonly minZ: number
+  readonly cols: number
+  readonly rows: number
+  /** Per cell: the segments, as road * SEGMENT_ROAD + index (road 0 the main road, 1 on the branches) */
+  readonly cells: readonly (readonly number[])[]
+  /** The least depth that proves the answer: maxHalf - reach */
+  readonly sure: number
+}
+
+const GRID_CELL = 32
+/** Beyond the widest road's half width: a segment left out is this much farther than any kept */
+const GRID_SLACK = 20
+const SEGMENT_ROAD = 1 << 16
+const segmentGrids = new WeakMap<Terrain, SegmentGrid | null>()
+
+function segmentGrid(terrain: Terrain): SegmentGrid | null {
+  if (segmentGrids.has(terrain)) return segmentGrids.get(terrain)!
+  const roads: (readonly TerrainPoint[])[] = [terrain.points, ...(terrain.forks ?? [])]
+  let maxHalf = 0
+  for (const half of terrain.halves ?? []) maxHalf = Math.max(maxHalf, half)
+  for (const fork of terrain.forks ?? []) for (const point of fork) maxHalf = Math.max(maxHalf, point.half)
+  const reach = maxHalf + GRID_SLACK
+  let minX = Infinity
+  let minZ = Infinity
+  let maxX = -Infinity
+  let maxZ = -Infinity
+  for (const road of roads) {
+    for (const point of road) {
+      minX = Math.min(minX, point.x)
+      minZ = Math.min(minZ, point.z)
+      maxX = Math.max(maxX, point.x)
+      maxZ = Math.max(maxZ, point.z)
+    }
+  }
+  if (!Number.isFinite(minX) || roads.some((road) => road.length >= SEGMENT_ROAD)) {
+    segmentGrids.set(terrain, null)
+    return null
+  }
+  minX -= reach
+  minZ -= reach
+  const cols = Math.max(1, Math.ceil((maxX + reach - minX) / GRID_CELL))
+  const rows = Math.max(1, Math.ceil((maxZ + reach - minZ) / GRID_CELL))
+  const cells: number[][] = Array.from({ length: cols * rows }, () => [])
+  roads.forEach((points, road) => {
+    const count = points.length
+    const last = road === 0 ? count : count - 1
+    for (let index = 0; index < last; index++) {
+      const a = points[index]!
+      const b = points[(index + 1) % count]!
+      const fromCol = Math.max(0, Math.floor((Math.min(a.x, b.x) - reach - minX) / GRID_CELL))
+      const toCol = Math.min(cols - 1, Math.floor((Math.max(a.x, b.x) + reach - minX) / GRID_CELL))
+      const fromRow = Math.max(0, Math.floor((Math.min(a.z, b.z) - reach - minZ) / GRID_CELL))
+      const toRow = Math.min(rows - 1, Math.floor((Math.max(a.z, b.z) + reach - minZ) / GRID_CELL))
+      for (let row = fromRow; row <= toRow; row++) {
+        for (let col = fromCol; col <= toCol; col++) cells[row * cols + col]!.push(road * SEGMENT_ROAD + index)
+      }
+    }
+  })
+  const grid: SegmentGrid = { minX, minZ, cols, rows, cells, sure: maxHalf - reach }
+  segmentGrids.set(terrain, grid)
+  return grid
+}
+
+/** The segments near (x, z) in full-scan order, or null outside the grid */
+function nearSegments(grid: SegmentGrid, x: number, z: number): readonly number[] | null {
+  const col = Math.floor((x - grid.minX) / GRID_CELL)
+  const row = Math.floor((z - grid.minZ) / GRID_CELL)
+  if (col < 0 || row < 0 || col >= grid.cols || row >= grid.rows) return null
+  return grid.cells[row * grid.cols + col]!
+}
+
 /** Of the roads (x, z) is this far outside or less, metres, the one a car may be on */
 const LEVEL_MARGIN = 3
 
@@ -353,6 +436,26 @@ function groundOnLevels(
   type Candidate = { y: number; depth: number; gx: number; gz: number }
   const candidates: Candidate[] = []
   let nearest = Infinity
+  const segment = (
+    points: readonly TerrainPoint[],
+    halfA: number,
+    halfB: number,
+    index: number,
+  ) => {
+    const a = points[index]!
+    const b = points[(index + 1) % points.length]!
+    const sx = b.x - a.x
+    const sz = b.z - a.z
+    const lengthSq = sx * sx + sz * sz
+    if (lengthSq === 0) return
+    const t = Math.max(0, Math.min(1, ((x - a.x) * sx + (z - a.z) * sz) / lengthSq))
+    const distance = Math.hypot(x - (a.x + sx * t), z - (a.z + sz * t))
+    nearest = Math.min(nearest, distance)
+    const depth = halfA + (halfB - halfA) * t - distance
+    if (depth <= -LEVEL_MARGIN) return
+    const rise = (b.y - a.y) / lengthSq
+    candidates.push({ y: a.y + (b.y - a.y) * t, depth, gx: rise * sx, gz: rise * sz })
+  }
   const visit = (
     points: readonly TerrainPoint[],
     half: (index: number) => number,
@@ -361,24 +464,29 @@ function groundOnLevels(
     const count = points.length
     const last = closed ? count : count - 1
     for (let index = 0; index < last; index++) {
-      const a = points[index]!
-      const b = points[(index + 1) % count]!
-      const sx = b.x - a.x
-      const sz = b.z - a.z
-      const lengthSq = sx * sx + sz * sz
-      if (lengthSq === 0) continue
-      const t = Math.max(0, Math.min(1, ((x - a.x) * sx + (z - a.z) * sz) / lengthSq))
-      const distance = Math.hypot(x - (a.x + sx * t), z - (a.z + sz * t))
-      nearest = Math.min(nearest, distance)
-      const depth = half(index) + (half((index + 1) % count) - half(index)) * t - distance
-      if (depth <= -LEVEL_MARGIN) continue
-      const rise = (b.y - a.y) / lengthSq
-      candidates.push({ y: a.y + (b.y - a.y) * t, depth, gx: rise * sx, gz: rise * sz })
+      segment(points, half(index), half((index + 1) % count), index)
     }
   }
   const halves = terrain.halves ?? []
-  visit(terrain.points, (index) => halves[index] ?? 0, true)
-  for (const fork of terrain.forks ?? []) visit(fork, (index) => fork[index]!.half, false)
+  const forks = terrain.forks ?? []
+  // Only the segments near (x, z) (segmentGrid): every candidate is within LEVEL_MARGIN of its road,
+  // far inside the grid's reach, so the candidates and their order are the full scan's
+  const grid = segmentGrid(terrain)
+  const nearby = grid ? nearSegments(grid, x, z) : null
+  if (nearby) {
+    for (const code of nearby) {
+      const road = Math.floor(code / SEGMENT_ROAD)
+      const index = code - road * SEGMENT_ROAD
+      if (road === 0) segment(terrain.points, halves[index] ?? 0, halves[(index + 1) % terrain.points.length] ?? 0, index)
+      else {
+        const fork = forks[road - 1]!
+        segment(fork, fork[index]!.half, fork[(index + 1) % fork.length]!.half, index)
+      }
+    }
+  } else {
+    visit(terrain.points, (index) => halves[index] ?? 0, true)
+    for (const fork of forks) visit(fork, (index) => fork[index]!.half, false)
+  }
   if (candidates.length === 0) return null
   let level = -Infinity
   if (near !== undefined) {
@@ -439,41 +547,77 @@ function groundOfRoads(
 ): Ground {
   let bestDepth = -Infinity
   let nearest = Infinity
-  let ground: Ground = { y: terrain.points[0]?.y ?? 0, gx: 0, gz: 0, distance: Infinity }
-  const visit = (
-    points: readonly TerrainPoint[],
-    half: (index: number) => number,
-    closed: boolean,
-  ) => {
-    const count = points.length
-    const last = closed ? count : count - 1
-    for (let index = 0; index < last; index++) {
-      const a = points[index]!
-      const b = points[(index + 1) % count]!
-      const sx = b.x - a.x
-      const sz = b.z - a.z
-      const lengthSq = sx * sx + sz * sz
-      if (lengthSq === 0) continue
-      const t = Math.max(0, Math.min(1, ((x - a.x) * sx + (z - a.z) * sz) / lengthSq))
-      const distance = Math.hypot(x - (a.x + sx * t), z - (a.z + sz * t))
-      nearest = Math.min(nearest, distance)
-      const depth = half(index) + (half((index + 1) % count) - half(index)) * t - distance
-      if (depth <= bestDepth) continue
-      bestDepth = depth
-      const rise = (b.y - a.y) / lengthSq
-      ground = { y: a.y + (b.y - a.y) * t, gx: rise * sx, gz: rise * sz, distance: 0 }
-      chosen = { a, b, t }
+  // 2026-12-03 (docs/KART-PERF.md §25): the best segment's numbers kept as found, the ground made
+  // once at the end (it was a new object for every deeper segment), as groundAt's plain scan does
+  let y = terrain.points[0]?.y ?? 0
+  let gx = 0
+  let gz = 0
+  let chosenA: TerrainPoint | null = null
+  let chosenB: TerrainPoint | null = null
+  let chosenT = 0
+  const segment = (points: readonly TerrainPoint[], halfA: number, halfB: number, index: number) => {
+    const a = points[index]!
+    const b = points[(index + 1) % points.length]!
+    const sx = b.x - a.x
+    const sz = b.z - a.z
+    const lengthSq = sx * sx + sz * sz
+    if (lengthSq === 0) return
+    const t = Math.max(0, Math.min(1, ((x - a.x) * sx + (z - a.z) * sz) / lengthSq))
+    const distance = Math.hypot(x - (a.x + sx * t), z - (a.z + sz * t))
+    nearest = Math.min(nearest, distance)
+    const depth = halfA + (halfB - halfA) * t - distance
+    if (depth <= bestDepth) return
+    bestDepth = depth
+    const rise = (b.y - a.y) / lengthSq
+    y = a.y + (b.y - a.y) * t
+    gx = rise * sx
+    gz = rise * sz
+    chosenA = a
+    chosenB = b
+    chosenT = t
+  }
+  const halves = terrain.halves ?? []
+  const main = terrain.points
+  const scanAll = () => {
+    const count = main.length
+    for (let index = 0; index < count; index++) {
+      segment(main, halves[index] ?? 0, halves[(index + 1) % count] ?? 0, index)
+    }
+    for (const fork of forks) {
+      for (let index = 0; index < fork.length - 1; index++) {
+        segment(fork, fork[index]!.half, fork[index + 1]!.half, index)
+      }
     }
   }
-  let chosen: { a: TerrainPoint; b: TerrainPoint; t: number } | null = null
-  const halves = terrain.halves ?? []
-  visit(terrain.points, (index) => halves[index] ?? 0, true)
-  for (const fork of forks) visit(fork, (index) => fork[index]!.half, false)
-  const found = { ...ground, distance: nearest }
+  // Only the segments near (x, z) (segmentGrid), when that proves the answer; else all of them
+  const grid = segmentGrid(terrain)
+  const near = grid ? nearSegments(grid, x, z) : null
+  if (near) {
+    for (const code of near) {
+      const road = Math.floor(code / SEGMENT_ROAD)
+      const index = code - road * SEGMENT_ROAD
+      if (road === 0) segment(main, halves[index] ?? 0, halves[(index + 1) % main.length] ?? 0, index)
+      else {
+        const fork = forks[road - 1]!
+        segment(fork, fork[index]!.half, fork[index + 1]!.half, index)
+      }
+    }
+  }
+  if (!near || bestDepth < grid!.sure) {
+    bestDepth = -Infinity
+    nearest = Infinity
+    y = terrain.points[0]?.y ?? 0
+    gx = 0
+    gz = 0
+    chosenA = null
+    chosenB = null
+    chosenT = 0
+    scanAll()
+  }
+  const found: Ground = { y, gx, gz, distance: nearest }
   // A banked main road (2026-11-22); a branch never leans
-  if (!terrain.banked || !chosen) return found
-  const { a, b, t } = chosen as { a: TerrainPoint; b: TerrainPoint; t: number }
-  return bankedGround(found, a, b, t, x, z)
+  if (!terrain.banked || !chosenA || !chosenB) return found
+  return bankedGround(found, chosenA, chosenB, chosenT, x, z)
 }
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
