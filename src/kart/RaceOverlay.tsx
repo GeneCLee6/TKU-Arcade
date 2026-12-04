@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, useRef, type ReactNode } from 'react'
+import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, type ReactNode } from 'react'
 import styled from 'styled-components'
 import type { KartMessageKey } from '../../shared/kart/i18n.ts'
 import { formatTime } from '../../shared/kart/timeTrial.ts'
@@ -10,7 +10,7 @@ import { color, fontSize, space } from '../styles/tokens.ts'
 import type { SpikeTrial } from './spikeLoop.ts'
 import { Celebration, LapSplitCard } from './ui/RaceShow.tsx'
 import { formatDelta, useLapSplit } from './ui/lapSplit.ts'
-import { writeText } from './ui/domText.ts'
+import { holdBox, writeHeldText } from './ui/domText.ts'
 
 type KartT = (key: KartMessageKey, params?: MessageParams) => string
 
@@ -29,10 +29,20 @@ export const RaceClock = forwardRef<RaceClockHandle, { t: KartT; trial: SpikeTri
     const lap = useRef<HTMLSpanElement>(null)
     useImperativeHandle(ref, () => ({
       set(totalSeconds, lapSeconds) {
-        writeText(total.current, formatTime(totalSeconds))
-        writeText(lap.current, formatTime(lapSeconds))
+        writeHeldText(total.current, formatTime(totalSeconds))
+        writeHeldText(lap.current, formatTime(lapSeconds))
       },
     }))
+    // 2026-12-04 (docs/KART-PERF.md §29): the two running times, each the root of its own layout
+    useLayoutEffect(() => {
+      const hold = () => {
+        holdBox(total.current)
+        holdBox(lap.current)
+      }
+      hold()
+      window.addEventListener('resize', hold)
+      return () => window.removeEventListener('resize', hold)
+    }, [])
     const best = trial.lapTimes.length > 0 ? Math.min(...trial.lapTimes) : null
     const record = trial.bestRun
     const last = trial.lapTimes.at(-1) ?? null
@@ -43,11 +53,15 @@ export const RaceClock = forwardRef<RaceClockHandle, { t: KartT; trial: SpikeTri
         </LapLine>
         <Row>
           <Label>{t('kart.race.time')}</Label>
-          <Time ref={total}>{formatTime(0)}</Time>
+          <Time>
+            <Held ref={total}>{formatTime(0)}</Held>
+          </Time>
         </Row>
         <Row>
           <Label>{t('kart.race.thisLap')}</Label>
-          <Time ref={lap}>{formatTime(0)}</Time>
+          <Time>
+            <Held ref={lap}>{formatTime(0)}</Held>
+          </Time>
         </Row>
         {last !== null && (
           <Row>
@@ -244,6 +258,11 @@ const Label = styled.span`
 const Time = styled.span`
   ${digits}
   font-size: ${fontSize.sm}px;
+`
+
+// A running time's own box (domText.ts `holdBox`): a block inside the row's item, which is not one
+const Held = styled.span`
+  display: block;
 `
 
 /** The count's height: a quarter of a wide screen's height, less on a narrow one */

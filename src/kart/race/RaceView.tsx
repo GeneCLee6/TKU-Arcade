@@ -33,6 +33,7 @@ import { keyLabel, loadBindings, loadRules, loadTuning, useKeyLayout } from '../
 import { BoostVeil, CALLOUT_CLEAR, CalloutText, Hud } from '../Hud.tsx'
 import { Minimap, type MinimapHandle } from '../Minimap.tsx'
 import { loadQuality } from '../quality.ts'
+import { RaceBackdropOff } from '../ui/raceBackdrop.ts'
 import { LapSplitShow, RaceCenter, RaceClock, type RaceClockHandle } from '../RaceOverlay.tsx'
 import { useKartAudioUnlock } from '../audio/unlock.ts'
 import { SoundTap } from '../ui/SoundTap.tsx'
@@ -621,6 +622,7 @@ export default function RaceView({
       data-items={view.mode === 'items' || undefined}
       style={touch.shown ? touchSpace(touch.settings) : undefined}
     >
+      <RaceBackdropOff />
       <Stage ref={stage} role="img" aria-label={t('games.kart.race.canvas')} />
       <SoundTap label={t('kart.race.soundTap')} />
       {(!engine || (warm < 1 && !failure)) && (

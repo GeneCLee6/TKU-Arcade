@@ -1186,3 +1186,52 @@ CPU profile（大屯 中、單機，GO 後 20 秒起 15 秒，各一次）：
 - 每秒 task 少約 120 個；§25 的 trace 量到每則訊息另有約一半時間在 JS 以外（反序列化、mojo），profile 看不到，那部分也跟著次數少。
 - 房間端多出的延遲：壓測轉送 p50 +1.2 ms（4.7 → 5.9 ms）、p99 反而少（52 → 18 ms）；8 人 0 個 frame 丟失。別人的車的落後與抖動在這台忙碌的機器上前後差在雜訊裡（KART-NETCODE §29.2）。
 - `kart-fps.mjs` 每列多印「socket messages/s（binary）」。
+
+## 29. 每幀的時間文字不再整頁 layout；畫布底下的兩層背景不畫（2026-12-04，§25.6 第 2 項，`feat/smooth-hud-text-layout`）
+
+§25 之後，比賽每幀回呼後的 rendering 還有：計時的兩個時間（總時間、這一圈）每幀改字，每次 layout 都從 `#document` 開始（`Layout: #text (Text changed)` 每幀 2 次，layout root 一律 `#document`、每次 11–15 個物件要重排）；layerize 與畫布交接每幀約 1.5–2 ms。物理不動（`tests/kart` 全過），外觀不變。
+
+### 29.1 做了什麼
+
+1. **時間各自是自己的 layout 邊界**（`src/kart/ui/domText.ts` 的 `holdBox`、`writeHeldText`；`RaceOverlay.tsx` 的 `RaceClock`）。時間的字放進列裡那格內的一個 block（`Held`），掛上時讀它現在的大小（`getBoundingClientRect`，到 layout 的 1/64 px；computed width 只到 1/100 px，試過會讓字偏 0.01 px），寫成 `width`／`height` 加 `contain: size layout`。之後改字只重排這個 block。字數變了（過 10 分鐘）、視窗改大小時放開重讀。
+   - 為什麼要多一層：Chrome 的 flex item、grid item 不管有沒有 containment 都不當 layout 邊界（跟著容器排）。第一次直接加在列的格子（flex item）上，trace 的 layout root 還是 `#document`。
+   - 字型 `font.mono` 是等寬（`digits` 已有 `tabular-nums`），同字數寬度不變，所以只在字數變時重讀。
+   - 沒做：**速度**（每秒最多 10 次）。它在 `align-items: baseline` 的列裡，layout containment 的盒子沒有自己的 baseline，數字與「KM/H」會對不齊；仍是整頁 layout，約 8–10 次/秒。
+2. **比賽蓋滿畫面時，`body::before`／`body::after` 不畫**（`src/kart/ui/raceBackdrop.ts`，`RaceView` 一直掛、計時賽在 `trial` 出現後才掛）。兩個是 GlobalStyle 的背景光與透視格線，各自一層（格線是 3D transform 加 mask），在不透明的比賽頁底下完全看不到。層數 13 → 11。
+3. `kart-fps.mjs` 多一個 `--trial`：量 `/kart?track=…` 的計時賽（autopilot 自己跑），不是跟電腦車比賽。
+
+layerize 與畫布交接（第 2 個問題）**沒有減少**，原因：
+
+- 每幀的 layerize（`PaintArtifactCompositor` 的完整更新）是因為**有東西每幀重畫或改了非合成的 transform**：一般賽是名牌（每幀改 `transform`，沒有自己的層）、兩種比賽都有時間的字。只是字的重畫 Chrome 可以走「只更新重畫的層」，但名牌的 transform 一變就要整個重新分層。§25 試過讓名牌各自一層（`will-change`）：layerize 更貴、paint 沒省。拿掉兩層背景後每幀 layerize 也沒變（一般賽 0.66–0.78 → 0.67–0.93 ms，計時賽 0.52–0.54 → 0.53 ms），省到的是 GPU 合成那邊（沒量）。
+- 「未標記」的 `ThreadControllerImpl::RunTask` 自己的時間（每幀約 0.8–1 ms，前後一樣）看起來是 WebGL 畫布交給合成器（主執行緒上的 flush 與資源交接），JS 的取樣看不到內容。能動的只有畫布建立的參數（`desynchronized` 之類），會改變畫面送出的方式，這一輪不動。
+- 要真的少掉這段，得讓 HUD 每幀不重畫（時間只到 1/10 秒、名牌畫進 WebGL），那會改外觀，留給擁有者決定。
+
+### 29.2 外觀
+
+本機 Playwright（844×390@2，停掉 rAF、時間與速度改成同一個字、藏起畫布與名牌、關動畫），前後各截計時賽、一般賽（3 台電腦車）、多人房（房主＋3 台房間電腦車）：HUD 每個元素的位置大小前後完全相同（多一個 `Held` 與外面那格一樣大）；多人房 0 個像素不同；計時賽只差「Menu」按鈕的掃光（動畫停在不同相位）、一般賽只差名次（那一刻的名次不同）。時鐘那塊逐像素相同。
+
+### 29.3 數字（手機 844×390@3、河濱中畫質、CPU 4×，一般賽＝困難 7 台道具賽 2 圈，計時賽＝3 圈；`--trace 10`；前＝`origin/main` `c038eee`，後＝這個分支；前後輪流各 2 次，同一台機器、一次一個 preview）
+
+| | 一般賽 前 | 一般賽 後 | 計時賽 前 | 計時賽 後 |
+| --- | --- | --- | --- | --- |
+| 回呼後的 rendering（ms/幀） | 5.8／6.8 | **4.3／5.6** | 4.5／4.5 | 7.9＊／**3.6** |
+| 　其中 layout（ms/幀） | 1.27／1.55 | **0.54／0.82** | 0.98／0.99 | 1.10＊／**0.43** |
+| 　其中 style recalc（ms/幀） | 1.07／1.25 | 0.45／0.63 | 0.99／1.00 | 0.77＊／0.42 |
+| 　其中 layerize（ms/幀） | 0.66／0.78 | 0.67／0.93 | 0.54／0.52 | 1.22＊／0.53 |
+| layout 次數/秒（從 `#document` 起的） | 41／35（全部） | 38／27（10／11） | 60／58（全部） | 22＊／60（6／9） |
+| 每次 layout 要重排的物件（平均） | 13／113 | 8–9／33–45 | 15／117 | 6–8／22–38 |
+| 幀間隔 p50（ms） | 49.9／50 | 33.4／33.4 | 16.7／16.8 | 33.3＊／16.7 |
+| p95（ms） | 66.7／100 | 66.7／83.3 | 33.4／50 | 66.7＊／16.8 |
+| > 50 ms 幀（整場） | 300／583 | 194／279 | 23／126 | 389＊／3 |
+
+＊ 計時賽「後」第一次機器正忙（這一場 GO 後 367 個 long task、幀的 task 只有 21 個/秒，其他三場 3–42 個），每個數字都被拖高，只能看第二次。
+
+- **確定的**（計數，不受機器忙不忙影響）：從 `#document` 起的 layout 從每幀一次（35–60 次/秒）→ 一般賽 10–11 次/秒、計時賽 6–9 次/秒（剩下的是速度與小地圖關門）；其餘的 layout root 是時間的那個 block，每次要看的物件從 110–117 → 22–45。
+- 每幀 layout 約少 0.5–0.7 ms、style 少約 0.5 ms（CPU 4×）；rendering 每幀約少 1–1.5 ms。layerize 與畫布交接不變（上面的原因）。
+- 幀間隔：一般賽兩次「後」都比兩次「前」好（p50 50 → 33、> 50 ms 幀少約一半），但在 CPU 4× 時一般賽本來就在 30 上下擺，雜訊大；計時賽第二次「後」是四場裡最好的一場。
+
+### 29.4 之後
+
+1. 速度的整頁 layout（約 10 次/秒）：要把「KM/H」改成不靠 baseline 對齊，才能同樣處理；要先確認外觀。
+2. 每幀的 layerize 與畫布交接：見 29.1；要省得先讓 HUD 每幀不重畫。
+3. 計時賽（`/kart` 的自由跑）幀外的 React：選單上的整頁 `SpikePage` 每秒重畫約 9 次（`performWorkUntilDeadline` 60–75 ms/秒，CPU 4×），是 HUD 的 state 還在頁面上（`RaceView` 已在 §25 改成 HUD store）。可以照 `RaceView` 的做法改。
