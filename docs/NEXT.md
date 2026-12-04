@@ -16,6 +16,7 @@
 - **設定新項目**（卡丁車設定）：「幀率」自動／60／穩定 30（#198）、「自動調整畫質以保持順暢」預設開（#196）；目前狀態在 `__kartSpike.render`（`shed`、`steady30`、`frameRate`、`vsyncs`）；`/kart?fps` 在計時賽顯示每秒影格數。
 - **測試**：Vitest workers 減半、模擬組後跑、卡丁車 e2e 的 `pacedClock`（#197）；矮畫面等待室空位的「加電腦車」改圖示（#199）；陞官圖版面 e2e 進 CI 的 `promotion` job（#200、#202）。
 - **還沒有任何實機數字**：上面全部是桌機 Chromium 用 CPU 降速 4 倍量的。**下一步是擁有者照 [`PLAYTEST-PHONE.md`](PLAYTEST-PHONE.md) 手機實測**（§2.1）。Q3 第七輪幀外工作（#201，§25）已合併；進行中：第二季（`feat/kart-season-2`，Q6 最後一項）。
+- 常駐小成本（`KART-PERF.md` §27）：音樂排程 50 ms → 100 ms 醒一次（預排 0.25 s，容許晚到仍 150 ms），比賽中 task 16.8 → 10／秒、12.4 → 約 10 ms／秒（CPU 4×）；房間「直播中」點本來就只動 opacity、量不出成本，不改。
 
 ### 1.1 大廳與房間
 
