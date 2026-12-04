@@ -158,6 +158,8 @@ describe('the built-in platforms', () => {
     ['works', 1],
     ['danhai', 1],
     ['breakwater', 3],
+    // 2026-11-23, season 2: the left bank's observation deck and ferry shed
+    ['bali', 2],
   ] as const)('%s: %i platform(s), each a real speed to reach and a real way shorter', (id, count) => {
     const one = raceTrack(id)!
     const ledges = trackLedges(one)

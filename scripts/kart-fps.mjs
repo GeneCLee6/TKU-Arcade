@@ -81,7 +81,7 @@ const sceneName = option('scene', 'race')
 const races = Number(option('races', '5'))
 const TRACKS = [
   'riverside', 'harbour', 'tamkang', 'oldstreet', 'guanyin', 'mangrove',
-  'fort', 'danhai', 'datun', 'wharf', 'lanes', 'works', 'zhuwei', 'breakwater',
+  'fort', 'danhai', 'datun', 'wharf', 'lanes', 'works', 'zhuwei', 'breakwater', 'beitou', 'bali',
 ]
 const SCREENS = {
   desktop: { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, label: '1280x720@1' },
@@ -99,6 +99,9 @@ const cpuRate = Number(option('cpu', '1'))
 // 2026-12-01 (docs/KART-PERF.md §24): the frame-rate setting for the race (settings.ts `frameRate`):
 // auto (the default), 60 (never paced) or 30 (always a steady 30)
 const frameRate = option('rate', 'auto')
+// 2026-12-03 (docs/KART-PERF.md §26): `--fixed` turns the race's own shedding off (settings
+// `autoQuality`), so that two tracks are compared at the same picture, the quality's own
+const fixedQuality = args.includes('--fixed')
 const inRoom = args.includes('--room')
 const verbose = args.includes('--verbose')
 const profileSeconds = Number(option('profile', '0'))
@@ -329,12 +332,13 @@ async function newPage(screenName, quality) {
   await context.addInitScript(countWebGL)
   if (traceSeconds > 0) await context.addInitScript(reactCounter)
   if (netRtt > 0 || netJitter > 0) await context.addInitScript(slowSocket, [netRtt, netJitter])
-  await context.addInitScript(([level, jank, rate]) => {
+  await context.addInitScript(([level, jank, rate, fixed]) => {
     localStorage.setItem('tku-arcade.kart.quality', level)
     localStorage.setItem('tku-arcade.language', 'en')
-    if (rate !== 'auto') localStorage.setItem('tku-arcade.kart.settings', JSON.stringify({ frameRate: rate }))
+    const settings = { ...(rate !== 'auto' ? { frameRate: rate } : {}), ...(fixed ? { autoQuality: false } : {}) }
+    if (Object.keys(settings).length > 0) localStorage.setItem('tku-arcade.kart.settings', JSON.stringify(settings))
     if (jank) window.__kartJank = true
-  }, [quality, sceneName === 'jank' || sceneName === 'entry' || sceneName === 'small', frameRate])
+  }, [quality, sceneName === 'jank' || sceneName === 'entry' || sceneName === 'small', frameRate, fixedQuality])
   const page = await context.newPage()
   // A page that fails mid-run says so (a race that stops early is otherwise a short, odd row)
   page.on('pageerror', (error) => console.log(`  page error: ${error.message}`))

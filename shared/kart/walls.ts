@@ -113,6 +113,68 @@ function wallBoxes(walls: readonly Wall[]): Float64Array {
   return boxes
 }
 
+/**
+ * The walls near each place (2026-12-03, docs/KART-PERF.md §25): a track with branches and platforms
+ * has a thousand wall segments or more, and every kart tested each one's box twice a check. Each
+ * WALL_CELL-metre cell lists, in order, the walls whose box comes within WALL_GRID_PAD of it; a pass
+ * looks up the cell where the car is as it starts and tests those walls in the same order. A push
+ * moves the car by less than its radius, so it stays near where the pass began; should it ever drift
+ * WALL_GRID_DRIFT from there, the pass goes on with every wall after the last one tested, as before.
+ * A wall left out is farther than WALL_GRID_PAD - WALL_GRID_DRIFT, beyond any reach: the walls that
+ * touch, their order, and so every sum, are the full loop's
+ */
+interface WallGrid {
+  readonly size: number
+  readonly minX: number
+  readonly minZ: number
+  readonly cols: number
+  readonly rows: number
+  readonly cells: readonly Int32Array[]
+}
+const WALL_CELL = 24
+const WALL_GRID_PAD = 10
+const WALL_GRID_DRIFT = 6
+/** Fewer walls than this: the plain loop is as quick */
+const WALL_GRID_MIN = 64
+const NO_WALLS = new Int32Array(0)
+const gridsOf = new WeakMap<readonly Wall[], WallGrid | null>()
+
+function wallGrid(walls: readonly Wall[], boxes: Float64Array): WallGrid | null {
+  const known = gridsOf.get(walls)
+  if (known === null || (known && known.size === walls.length)) return known
+  let minX = Infinity
+  let minZ = Infinity
+  let maxX = -Infinity
+  let maxZ = -Infinity
+  for (let index = 0; index < walls.length; index++) {
+    minX = Math.min(minX, boxes[index * 4]!)
+    minZ = Math.min(minZ, boxes[index * 4 + 1]!)
+    maxX = Math.max(maxX, boxes[index * 4 + 2]!)
+    maxZ = Math.max(maxZ, boxes[index * 4 + 3]!)
+  }
+  minX -= WALL_GRID_PAD
+  minZ -= WALL_GRID_PAD
+  const cols = Math.ceil((maxX + WALL_GRID_PAD - minX) / WALL_CELL)
+  const rows = Math.ceil((maxZ + WALL_GRID_PAD - minZ) / WALL_CELL)
+  if (walls.length < WALL_GRID_MIN || !Number.isFinite(minX) || cols * rows > 1e6) {
+    gridsOf.set(walls, null)
+    return null
+  }
+  const lists: number[][] = Array.from({ length: cols * rows }, () => [])
+  for (let index = 0; index < walls.length; index++) {
+    const fromCol = Math.max(0, Math.floor((boxes[index * 4]! - WALL_GRID_PAD - minX) / WALL_CELL))
+    const fromRow = Math.max(0, Math.floor((boxes[index * 4 + 1]! - WALL_GRID_PAD - minZ) / WALL_CELL))
+    const toCol = Math.min(cols - 1, Math.floor((boxes[index * 4 + 2]! + WALL_GRID_PAD - minX) / WALL_CELL))
+    const toRow = Math.min(rows - 1, Math.floor((boxes[index * 4 + 3]! + WALL_GRID_PAD - minZ) / WALL_CELL))
+    for (let row = fromRow; row <= toRow; row++) {
+      for (let col = fromCol; col <= toCol; col++) lists[row * cols + col]!.push(index)
+    }
+  }
+  const grid: WallGrid = { size: walls.length, minX, minZ, cols, rows, cells: lists.map((list) => Int32Array.from(list)) }
+  gridsOf.set(walls, grid)
+  return grid
+}
+
 /** The point of the segment nearest to (x, z) */
 function nearest(wall: Wall, x: number, z: number): { x: number; z: number } {
   const dx = wall.bx - wall.ax
@@ -161,6 +223,7 @@ export function collideWalls(
   const level = after.y ?? 0
 
   const boxes = wallBoxes(walls)
+  const grid = wallGrid(walls, boxes)
   let x = before.x
   let z = before.z
   let vx = after.vx
@@ -174,6 +237,52 @@ export function collideWalls(
   const slideAngle = tuning.wallSlideAngle ?? WALL_SLIDE.slideAngle
   let hardest = 0
 
+  /** One wall against the car where it is now: pushed out, the velocity turned (the loop's body) */
+  const testWall = (index: number): void => {
+    const wall = walls[index]!
+    if (wall.top !== undefined && height >= wall.top) return
+    if (
+      wall.base !== undefined &&
+      (level + KART_BODY_HEIGHT <= wall.base || level >= (wall.top ?? Infinity))
+    )
+      return
+    const reach = radius + BOX_SLACK
+    if (
+      x < boxes[index * 4]! - reach ||
+      z < boxes[index * 4 + 1]! - reach ||
+      x > boxes[index * 4 + 2]! + reach ||
+      z > boxes[index * 4 + 3]! + reach
+    )
+      return
+    const point = nearest(wall, x, z)
+    const awayX = x - point.x
+    const awayZ = z - point.z
+    const distance = Math.hypot(awayX, awayZ)
+    if (distance >= radius) return
+    // A centre exactly on the line cannot happen (see MAX_TRAVEL); push it any way at all
+    const nx = distance > 0 ? awayX / distance : 1
+    const nz = distance > 0 ? awayZ / distance : 0
+    x = point.x + nx * radius
+    z = point.z + nz * radius
+    hit = true
+    touching = true
+
+    const into = vx * nx + vz * nz
+    if (into >= 0) return
+    const speed = Math.hypot(vx, vz)
+    const headOn = -into / speed
+    const share = slides ? slideShare(headOn, slideAngle) : 1
+    hardest = Math.max(hardest, share)
+    impact = Math.max(impact, headOn)
+    hitSpeed = Math.max(hitSpeed, -into * share)
+    // Along the wall, minus a share for how head-on it was; out of the wall, a small bounce
+    const alongX = vx - into * nx
+    const alongZ = vz - into * nz
+    const kept = 1 - tuning.wallImpactLoss * headOn * share
+    vx = alongX * kept - into * tuning.wallBounce * nx
+    vz = alongZ * kept - into * tuning.wallBounce * nz
+  }
+
   for (let check = 1; check <= checks; check++) {
     if (!hit) {
       // Until a hit the car follows stepKart's own path, and lands exactly where it said
@@ -185,50 +294,28 @@ export function collideWalls(
       z += (vz * dt) / checks
     }
     for (let pass = 0; pass < PASSES; pass++) {
-      for (let index = 0; index < walls.length; index++) {
-        const wall = walls[index]!
-        if (wall.top !== undefined && height >= wall.top) continue
-        if (
-          wall.base !== undefined &&
-          (level + KART_BODY_HEIGHT <= wall.base || level >= (wall.top ?? Infinity))
-        )
-          continue
-        const reach = radius + BOX_SLACK
-        if (
-          x < boxes[index * 4]! - reach ||
-          z < boxes[index * 4 + 1]! - reach ||
-          x > boxes[index * 4 + 2]! + reach ||
-          z > boxes[index * 4 + 3]! + reach
-        )
-          continue
-        const point = nearest(wall, x, z)
-        const awayX = x - point.x
-        const awayZ = z - point.z
-        const distance = Math.hypot(awayX, awayZ)
-        if (distance >= radius) continue
-        // A centre exactly on the line cannot happen (see MAX_TRAVEL); push it any way at all
-        const nx = distance > 0 ? awayX / distance : 1
-        const nz = distance > 0 ? awayZ / distance : 0
-        x = point.x + nx * radius
-        z = point.z + nz * radius
-        hit = true
-        touching = true
-
-        const into = vx * nx + vz * nz
-        if (into >= 0) continue
-        const speed = Math.hypot(vx, vz)
-        const headOn = -into / speed
-        const share = slides ? slideShare(headOn, slideAngle) : 1
-        hardest = Math.max(hardest, share)
-        impact = Math.max(impact, headOn)
-        hitSpeed = Math.max(hitSpeed, -into * share)
-        // Along the wall, minus a share for how head-on it was; out of the wall, a small bounce
-        const alongX = vx - into * nx
-        const alongZ = vz - into * nz
-        const kept = 1 - tuning.wallImpactLoss * headOn * share
-        vx = alongX * kept - into * tuning.wallBounce * nx
-        vz = alongZ * kept - into * tuning.wallBounce * nz
+      if (!grid) {
+        for (let index = 0; index < walls.length; index++) testWall(index)
+        continue
       }
+      // The walls near where the pass begins (wallGrid); none near outside the grid
+      const startX = x
+      const startZ = z
+      const col = Math.floor((x - grid.minX) / WALL_CELL)
+      const row = Math.floor((z - grid.minZ) / WALL_CELL)
+      const near =
+        col >= 0 && row >= 0 && col < grid.cols && row < grid.rows ? grid.cells[row * grid.cols + col]! : NO_WALLS
+      let last = -1
+      let drifted = false
+      for (let k = 0; k < near.length; k++) {
+        if (Math.abs(x - startX) > WALL_GRID_DRIFT || Math.abs(z - startZ) > WALL_GRID_DRIFT) {
+          drifted = true
+          break
+        }
+        last = near[k]!
+        testWall(last)
+      }
+      if (drifted) for (let index = last + 1; index < walls.length; index++) testWall(index)
     }
   }
 

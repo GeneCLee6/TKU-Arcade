@@ -23,6 +23,10 @@ export const RACE_TRACK_IDS = [
   'zhuwei',
   // 2026-11-23: the high-platform track, three roofs beside the road (shared/kart/ledges.ts)
   'breakwater',
+  // 2026-11-23, season 2 (docs/KART-WORLD.md §4.5): the hot spring climb, every track format there is
+  'beitou',
+  // 2026-11-23, season 2: the left bank's promenade, two high platforms and the slipway carts
+  'bali',
 ] as const
 
 export type RaceTrackId = (typeof RACE_TRACK_IDS)[number]
@@ -45,6 +49,8 @@ export const REVERSE_TRACK_IDS = [
   'works-rev',
   'zhuwei-rev',
   'breakwater-rev',
+  'beitou-rev',
+  'bali-rev',
 ] as const satisfies readonly `${RaceTrackId}-rev`[]
 
 export type ReverseTrackId = (typeof REVERSE_TRACK_IDS)[number]

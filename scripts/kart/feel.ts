@@ -29,6 +29,9 @@ export const FEEL_TRACKS = [
   'zhuwei',
   // 2026-11-23: the high-platform track (docs/KART-FEEL.md §26)
   'breakwater',
+  // 2026-11-23, season 2 (docs/KART-FEEL.md §29)
+  'beitou',
+  'bali',
 ] as const
 
 export const FEEL_DRIVERS = DRIVERS

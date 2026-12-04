@@ -5,7 +5,16 @@
 // result of each cup by id). Pure.
 import type { AnyRaceTrackId } from '../../../shared/kart/tracks/list.ts'
 
-export const CUP_IDS = ['ebb', 'hill', 'rivermouth', 'flood', 'backstreet', 'reverse', 'sprint'] as const
+export const CUP_IDS = [
+  'ebb',
+  'hill',
+  'rivermouth',
+  'flood',
+  'backstreet',
+  'reverse',
+  'season2',
+  'sprint',
+] as const
 export type CupId = (typeof CUP_IDS)[number]
 
 export interface Cup {
@@ -34,6 +43,9 @@ export const CUPS: readonly Cup[] = [
   // 2026-11-23 (#131): the other way round (shared/kart/tracks/reverse.ts): the river bank, the
   // mangroves, the fort's hill and the flyover, each driven backwards
   { id: 'reverse', tracks: ['riverside-rev', 'mangrove-rev', 'fort-rev', 'zhuwei-rev'] },
+  // 2026-11-23, season 2 (docs/KART-WORLD.md §4.5): its two new tracks either end, the flyover and
+  // the works between them: the hot spring climb, over and under, the shortcuts, the left bank
+  { id: 'season2', tracks: ['beitou', 'zhuwei', 'works', 'bali'] },
   { id: 'sprint', tracks: ['riverside'], hidden: true },
 ]
 

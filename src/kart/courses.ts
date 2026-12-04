@@ -16,6 +16,8 @@ import { WHARF } from '../../shared/kart/tracks/wharf.ts'
 import { WORKS } from '../../shared/kart/tracks/works.ts'
 import { ZHUWEI } from '../../shared/kart/tracks/zhuwei.ts'
 import { BREAKWATER } from '../../shared/kart/tracks/breakwater.ts'
+import { BEITOU } from '../../shared/kart/tracks/beitou.ts'
+import { BALI } from '../../shared/kart/tracks/bali.ts'
 import { REVERSE_TRACK_IDS, type ReverseTrackId } from '../../shared/kart/tracks/list.ts'
 import { forwardId, reverseTrack } from '../../shared/kart/tracks/reverse.ts'
 
@@ -46,6 +48,9 @@ export type SpikeCourse =
   | 'zhuwei'
   // 2026-11-23: the high-platform track (shared/kart/ledges.ts)
   | 'breakwater'
+  // 2026-11-23, season 2: the hot spring climb and the left bank (docs/KART-WORLD.md §4.5)
+  | 'beitou'
+  | 'bali'
   // 2026-11-23 (#131): every track driven the other way round (shared/kart/tracks/reverse.ts)
   | ReverseTrackId
 
@@ -66,6 +71,8 @@ export const SPIKE_COURSES: readonly SpikeCourse[] = [
   'works',
   'zhuwei',
   'breakwater',
+  'beitou',
+  'bali',
   ...REVERSE_TRACK_IDS,
 ]
 
@@ -85,6 +92,8 @@ const TRACKS = {
   works: WORKS,
   zhuwei: ZHUWEI,
   breakwater: BREAKWATER,
+  beitou: BEITOU,
+  bali: BALI,
 } as const
 
 /** A course's track, checked like any track file; null for the yard, which is not a track */

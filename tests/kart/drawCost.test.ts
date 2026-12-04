@@ -226,4 +226,23 @@ describe('draw cost', () => {
     expect(new Vector3().setFromMatrixPosition(matrix).toArray()).toEqual([4, 5, 6])
     expect(puffs.mesh.geometry.getAttribute('puffOpacity').getX(1)).toBe(Math.fround(0.25))
   })
+
+  // 2026-12-03 (docs/KART-PERF.md §26, ROADMAP Q6): a new track draws no more of its own than the
+  // heaviest there was (Datun Hill): every visible mesh of the track's scene, an instanced one with
+  // instances counted once
+  it('season 2’s tracks draw no more meshes than Datun Hill', async () => {
+    const drawn = async (id: string) => {
+      const track = raceTrack(id) as Track
+      const [scenery, features] = await Promise.all([loadTrackScenery(track), loadTrackFeatures(track)])
+      const art = buildTrackArt(track, { density: 0.7, shadows: true, anisotropy: 1 }, scenery, features)
+      let count = 0
+      art.group.traverseVisible((object) => {
+        if (object instanceof InstancedMesh && object.count === 0) return
+        if (object instanceof Mesh) count++
+      })
+      return count
+    }
+    const datun = await drawn('datun')
+    for (const id of ['beitou', 'bali']) expect(await drawn(id), id).toBeLessThanOrEqual(datun)
+  }, 60_000)
 })

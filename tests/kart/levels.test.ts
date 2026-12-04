@@ -67,9 +67,14 @@ const eightTrack = () => {
   return made.track
 }
 
+/** The tracks with a crossing and a banked bend: the Zhuwei Flyover, and (2026-11-23, season 2) the Beitou Hot Spring Climb */
+const LEVELLED: readonly string[] = ['zhuwei', 'beitou']
+/** ... and the tracks with a banked bend: those two and the Bali Left Bank */
+const BANKED: readonly string[] = [...LEVELLED, 'bali']
+
 describe('crossings: where the road runs over itself', () => {
   it('none on any track made before them', () => {
-    for (const id of RACE_TRACK_IDS.filter((one) => one !== 'zhuwei')) {
+    for (const id of RACE_TRACK_IDS.filter((one) => !LEVELLED.includes(one))) {
       const problems: string[] = []
       expect(findCrossings(raceTrack(id)!.road, problems), id).toEqual([])
       expect(problems, id).toEqual([])
@@ -323,7 +328,7 @@ describe('banked bends', () => {
   })
 
   it('a track without a bank has no lean at all in its terrain', () => {
-    for (const id of RACE_TRACK_IDS.filter((one) => one !== 'zhuwei')) {
+    for (const id of RACE_TRACK_IDS.filter((one) => !BANKED.includes(one))) {
       const terrain = courseOf(raceTrack(id)!).terrain
       expect(terrain?.banked, id).toBeUndefined()
     }

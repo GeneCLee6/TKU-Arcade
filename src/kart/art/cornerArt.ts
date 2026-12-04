@@ -9,6 +9,7 @@ import {
   CanvasTexture,
   DoubleSide,
   Float32BufferAttribute,
+  Color,
   InstancedMesh,
   Mesh,
   MeshBasicMaterial,
@@ -293,27 +294,22 @@ export function buildCornerDressing(kit: ArtKit, heightAt: (index: number) => nu
   if (gates.length > 0) {
     const band = GATE_POST.height / GATE_POST.bands
     const bandGeometry = keep(new BoxGeometry(GATE_POST.width, band, GATE_POST.width))
+    // 2026-12-03 (docs/KART-PERF.md §26): both colours one mesh, each band coloured (they were two)
+    const instances = new InstancedMesh(bandGeometry, standard('#ffffff'), gates.length * GATE_POST.bands)
+    const tint = new Color()
+    let slot = 0
     for (const colour of [0, 1]) {
-      const instances = new InstancedMesh(
-        bandGeometry,
-        standard(colour === 0 ? kartScene.kerbRed : kartScene.kerbWhite),
-        gates.length * (GATE_POST.bands / 2),
-      )
-      let slot = 0
+      tint.set(colour === 0 ? kartScene.kerbRed : kartScene.kerbWhite)
       for (const post of gates) {
         for (let layer = colour; layer < GATE_POST.bands; layer += 2) {
-          place(
-            instances,
-            slot++,
-            post.x,
-            heightAt(post.index) + band * (layer + 0.5),
-            post.z,
-            [1, 1, 1],
-          )
+          instances.setColorAt(slot, tint)
+          place(instances, slot++, post.x, heightAt(post.index) + band * (layer + 0.5), post.z, [1, 1, 1])
         }
       }
-      instances.instanceMatrix.needsUpdate = true
-      group.add(shadowed(instances))
     }
+    instances.count = slot
+    instances.instanceMatrix.needsUpdate = true
+    if (instances.instanceColor) instances.instanceColor.needsUpdate = true
+    group.add(shadowed(instances))
   }
 }

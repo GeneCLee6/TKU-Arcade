@@ -597,6 +597,8 @@ export const ledgeScene = {
     works: '#A7836A',
     danhai: '#4A4E63',
     breakwater: '#B9B3A6',
+    // 2026-11-23, season 2: the left bank's pavilion and ferry shed, weathered teak
+    bali: '#9C7A5B',
     other: '#9A958C',
   },
   parapet: '#E8E2D4',
