@@ -608,7 +608,7 @@ const Marks = memo(function Marks({ layout, selected }: { layout: BoardLayout; s
   const box = selected ? layout.byId.get(selected) : undefined
   // 2026-12-03 (docs/BOARD-PERF.md §10): the outline and a stamp for each result always there,
   // hidden or moved, never added or taken out: a node in or out of the room is a recalculation of
-  // the page's :has() rules, each a walk of the board's nodes
+  // the page's :has() rules, each a walk of the board's nodes (gone since §11, src/lib/pageFlags.ts)
   return (
     <MarksLayer viewBox={`0 0 ${layout.width} ${layout.height}`} aria-hidden="true" data-board-marks="">
       <rect

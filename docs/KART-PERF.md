@@ -1097,7 +1097,7 @@ CPU profile（大屯 中、單機，GO 後 20 秒起 15 秒，各一次）：
 
 1. 機器空的時候補 25.5 的 60／30 輪流（`--rate 60`、`--rate 30`，單機與多人房各兩輪，不加 `--trace`）。
 2. 幀的 rendering 剩下的：兩個時間的文字每幀觸發整頁 layout（可以把時間的格子做成固定寬的 layout 邊界，但要確認外觀一樣）；layerize／合成器交接每幀約 1.5–2 ms（CPU 4×），要看 three.js 畫布那一層。
-3. ~~多人房的 socket 訊息（每台車每格一則，142–187 次/秒、70–95 ms/秒）：合併要改協定（房間一次送多台車的 frame）。~~ 2026-12-04 做了，§27。
+3. ~~多人房的 socket 訊息（每台車每格一則，142–187 次/秒、70–95 ms/秒）：合併要改協定（房間一次送多台車的 frame）。~~ 2026-12-04 做了，§28。
 
 ## 26. 第二季兩張新圖不比大屯重：地面與牆的格子索引、合併 draw（2026-12-03，ROADMAP Q6，`feat/kart-season-2`）
 
@@ -1146,7 +1146,34 @@ CPU profile（大屯 中、單機，GO 後 20 秒起 15 秒，各一次）：
 2. `groundAt` 一般（沒岔路）賽道仍是全掃（每次約 4 µs），大屯本身也可以用同一個格子再省一點。
 3. 幀外的回收：八里、北投每場比大屯多 10–15 次，沒有追到是哪裡配置。
 
-## 27. 多人房的 socket 訊息合成一則（2026-12-04，ROADMAP Q3 補充，`feat/smooth-net-batch`）
+## 27. 比賽與房間的兩個常駐小成本：音樂排程少醒一半、「直播中」點不動（2026-12-05，ROADMAP Q3 補充，`feat/smooth-idle-timers`）
+
+§25.3「沒做的」裡的兩項，先量再決定。
+
+### 27.1 量法
+
+- 音樂：`kart-fps.mjs --scene jank --cpu 4 --mobile --qualities medium --trace 10 --laps 2`（單機，844×390@3、河濱），`vite build --minify false`；看「幀外」表的 `timer: tick musicPlayer` 一列（ms／秒、task／秒）。前一次、後兩次，一次一個 `vite preview`。
+- 「直播中」點：`perf:idle` 的做法（陞官圖、跟 3 台電腦、手機 390×844@3、CPU 4×、400 幀的主執行緒忙碌時間），另加一個只關掉這個點動畫的變體（`[data-status]::after { animation: none }`），臨時腳本，量完刪掉；輪流量兩輪。
+
+### 27.2 音樂排程：50 ms／預排 0.2 s → 100 ms／預排 0.25 s（改）
+
+| | 前 | 後（兩次） |
+| --- | --- | --- |
+| `tick` task／秒 | 16.8（其中 7.2 次什麼都沒排） | 10.1、10.0（3.2–3.4 次沒排） |
+| ms／秒（CPU 4×） | 12.4（JS 11、其他 1.4） | 10.2、9.7（JS 8.8–9.4、其他 0.7–0.9） |
+| 幀外合計 ms／秒 | 41 | 40、36 |
+
+- 每次醒來的固定成本（`refreshKartBus`、`isSoundOn`、`loadVolumes` 讀 localStorage、`mixFor`、濾波器 `setTargetAtTime`、task 本身）少一半；排音符的成本（建 oscillator、gain、filter）總量不變，只是一次排兩步左右。
+- **不斷拍**：計時器晚到多久還不會漏拍＝預排 − 間隔，前後都是 150 ms（0.2 − 0.05 ＝ 0.25 − 0.1）。
+- **不延遲**：換歌、換段落（最後一圈、結束）、加速濾波器原本就不等下一次醒來——`claim.set` 有變就立刻 `tick`，加速是匯流排上的濾波器，當下設；只有「已經排好的音」多留 0.05 s（換段落重新起拍時，舊段落最多再響 0.25 s 而不是 0.2 s，被淡出蓋住）。暫停是匯流排上的音量（`bus.ts` 的 `paused`），不經排程，照舊；沒有音樂（`silent`）照舊淡出；背景分頁的計時器節流行為與前相同（每秒一次，前後都會斷）。
+- 沒改成 AudioWorklet／整段預排 buffer：音符是一顆顆 Web Audio 節點，搬進 worklet 等於重寫合成器；整段預排換段落、加速、音量 0 時都要取消重排，風險大，省下的只剩 10 ms／秒裡的幾 ms。
+
+### 27.3 「直播中」點（`RoomPage` 的 `StatusTag::after`）：不改
+
+- 動畫本來就只動 `opacity`（`pulse` keyframes，`1.2s steps(2)`），不是 box-shadow／背景／尺寸；`steps(2)` 一秒只變 1.7 次。比賽 trace 的 invalidation 裡這類 `P (Animation)` 每秒約 1 次，§25.2 說的「每幀一次 style recalc」在 §25 之後的版本看不到。
+- `perf:idle`（陞官圖，400 幀，ms 主執行緒忙碌）：照舊 1272、1090；關掉這個點 1846、1243；全部動畫關掉 835、343。關掉點沒有變少（差異在雜訊裡），估計 < 1 ms／秒，遠低於 2 ms／秒的門檻；改成 transform 或比賽中暫停反而要動房間元件或加條件，不值得。
+
+## 28. 多人房的 socket 訊息合成一則（2026-12-04，ROADMAP Q3 補充，`feat/smooth-net-batch`）
 
 §25.6 第 3 點。房間把 1 ms 內要給同一個人的轉送 frame 合成一則（協定 22.，`RELAY_BATCH`；頁面在 socket 網址宣告 `batch=1`，舊頁面照舊一則一個）。協定、相容與量法在 [`KART-NETCODE.md`](KART-NETCODE.md) §29。
 

@@ -1,6 +1,6 @@
 // 2026-11-20 (§4.46): the soundtrack, played. The sequencer (sequencer.ts) says what falls on each
 // sixteenth of a song (songs.ts); here a handful of synthesisers made from oscillators and noise play
-// it, scheduled a fifth of a second ahead on the audio clock, so that the beat holds whatever the
+// it, scheduled a quarter of a second ahead on the audio clock, so that the beat holds whatever the
 // frame rate. Cheap on purpose (a phone): a few short-lived nodes a step, three filters and an echo
 // that stay. Whoever wants music `claimMusic`s it and says what to play; a race's claim is heard over
 // a menu's, else the newest, and when it lets go the one before comes back (a race over the room's
@@ -38,9 +38,14 @@ export interface MusicClaim {
   release(): void
 }
 
-/** How far ahead the steps are scheduled, s, and how often the scheduler wakes, ms */
-const AHEAD = 0.2
-const WAKE_MS = 50
+/**
+ * How far ahead the steps are scheduled, s, and how often the scheduler wakes, ms. 2026-12-05
+ * (docs/KART-PERF.md §27): it woke every 50 ms with 0.2 s ahead, twenty tasks a second in a race;
+ * now ten, with the same 150 ms a late wake may slip before a step is late (a changed song or
+ * section is still heard at once: `set` ticks, and the boost's filter is on the bus, not scheduled)
+ */
+const AHEAD = 0.25
+const WAKE_MS = 100
 
 interface Playing {
   readonly id: SongId

@@ -16,6 +16,7 @@ import { Muted } from '../../../components/roomParts.ts'
 import { useLanguage, useT } from '../../../i18n/useT.ts'
 import { initialOf } from '../../../lib/avatar.ts'
 import { playCue, setSoundOn, useSoundOn, useSoundUnlock } from '../../../lib/sound.ts'
+import { useMainFlag } from '../../../lib/pageFlags.ts'
 import { useReducedMotion } from '../../../lib/useMediaQuery.ts'
 import { promotionBoard } from '../../../styles/promotionTokens.ts'
 import { color, fontSize, radius, seatColor, space } from '../../../styles/tokens.ts'
@@ -86,6 +87,8 @@ export default function FullScreen({ room, game }: GameScreenProps) {
   const immersive = useImmersive(frame)
   const immersed = immersive.mode !== 'off'
   const { stage: stageHeight, box, stageRef, boxRef } = useBoardFit(turnPanel, !immersed)
+  // The room as wide as the screen for the board (data-fit-screen; RoomPage's Main, pageFlags.ts)
+  useMainFlag('fit')
   const layouts = data?.layouts ?? null
   const fit =
     board && layouts

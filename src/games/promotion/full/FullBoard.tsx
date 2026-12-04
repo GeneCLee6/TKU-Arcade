@@ -880,7 +880,8 @@ const Marks = memo(function Marks({
   // 2026-12-03 (docs/BOARD-PERF.md §10): the outline and a stamp for each result always there,
   // hidden or moved, never added or taken out. A node in or out of the room is a recalculation of
   // the page's :has() rules (the room's width, the game's hue), each a walk of all of the board's
-  // nodes: 8 to 18 ms of a slowed phone's pick or close, for a few marks
+  // nodes: 8 to 18 ms of a slowed phone's pick or close, for a few marks (those rules are gone
+  // since §11, src/lib/pageFlags.ts; nodes that stay are still the cheaper change)
   return (
     <MarksLayer viewBox={`0 0 ${layout.width} ${layout.height}`} aria-hidden="true" data-board-marks="">
       <rect

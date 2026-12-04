@@ -6,6 +6,7 @@ import type { RoomMember, RoomView } from '../../shared/protocol.ts'
 import { useT } from '../i18n/useT.ts'
 import type { LobbyChat } from '../kart/lobby/KartLobby.tsx'
 import { memberName } from '../lib/memberName.ts'
+import { MainFlagged, useMainFlag } from '../lib/pageFlags.ts'
 import { forgetRoomPassword, keepRoomPassword, readRoomPassword } from '../lib/roomPassword.ts'
 import { clippedFill, cornerClip, displayType, monoType, slantClip } from '../styles/esports.ts'
 import { color, fontSize, seatColor, space } from '../styles/tokens.ts'
@@ -91,6 +92,10 @@ export function WaitingRoom({
   const spectators = members.filter((member) => member.seat === null)
   const seats = Array.from({ length: view.room.maxSeats }, (_, seat) => seat)
   const isHost = me?.host === true
+  const kart = view.room.gameId === 'kart' && onSetLook !== undefined && onAddBot !== undefined && onSetTeam !== undefined
+  // The room's width and scrolling (RoomPage's Main, pageFlags.ts); the kart's lobby raises its own
+  useMainFlag('columns', !kart)
+  useMainFlag('body', !kart)
 
   const entry = (member: RoomMember) => (
     <MemberEntry
@@ -159,9 +164,11 @@ export function WaitingRoom({
     </>
   )
 
-  if (view.room.gameId === 'kart' && onSetLook && onAddBot && onSetTeam) {
+  if (kart && onSetLook && onAddBot && onSetTeam) {
     return (
       <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
+        {/* Its root has data-room-columns too; raised once it is in, as :has() found it */}
+        <MainFlagged flag="columns" />
         <KartLobby
           view={view}
           you={you}
