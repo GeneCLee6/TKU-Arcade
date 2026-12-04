@@ -6,20 +6,26 @@ import type { SpikeHud } from './spikeLoop.ts'
 // parts that show it (the HUD, the BOOST button, the veils) read it and draw again; the race screen
 // (RaceView), its overlays and their styled-components classes no longer do on every change.
 
-export interface HudStore {
-  get(): SpikeHud
-  set(hud: SpikeHud): void
+// 2026-12-05 (docs/KART-PERF.md §30): the same holder for any value a loop hands over often (the
+// time trial's numbers for `?fps`), read by the one part that shows it
+
+/** A value outside React's state; whoever subscribes is told when it changes */
+export interface Store<V> {
+  get(): V
+  set(value: V): void
   subscribe(listener: () => void): () => void
 }
 
-export function createHudStore(first: SpikeHud): HudStore {
-  let hud = first
+export type HudStore = Store<SpikeHud>
+
+export function createStore<V>(first: V): Store<V> {
+  let value = first
   const listeners = new Set<() => void>()
   return {
-    get: () => hud,
+    get: () => value,
     set(next) {
-      if (next === hud) return
-      hud = next
+      if (next === value) return
+      value = next
       for (const listener of listeners) listener()
     },
     subscribe(listener) {
@@ -29,13 +35,17 @@ export function createHudStore(first: SpikeHud): HudStore {
   }
 }
 
+export function createHudStore(first: SpikeHud): HudStore {
+  return createStore(first)
+}
+
 /**
- * What `pick` reads of the store's HUD, drawn again only when that changes (`same`, else `Object.is`:
- * pick a primitive or the HUD itself). No store: null
+ * What `pick` reads of the store's value, drawn again only when that changes (`same`, else
+ * `Object.is`: pick a primitive or the value itself). No store: null
  */
-export function useHud<T>(
-  store: HudStore | null,
-  pick: (hud: SpikeHud) => T,
+export function useStore<V, T>(
+  store: Store<V> | null,
+  pick: (value: V) => T,
   same: (a: T, b: T) => boolean = Object.is,
 ): T | null {
   const [value, setValue] = useState<T | null>(() => (store ? pick(store.get()) : null))
@@ -52,6 +62,15 @@ export function useHud<T>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store])
   return value
+}
+
+/** What `pick` reads of the store's HUD (`useStore`) */
+export function useHud<T>(
+  store: HudStore | null,
+  pick: (hud: SpikeHud) => T,
+  same: (a: T, b: T) => boolean = Object.is,
+): T | null {
+  return useStore(store, pick, same)
 }
 
 /** Whether two HUDs differ in nothing but the speed (a HUD that reads its speed from the store) */

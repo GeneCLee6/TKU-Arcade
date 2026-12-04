@@ -138,13 +138,18 @@ async function openTrial(
   // there a canvas. That takes about 2 s on an idle machine and several times that on a busy one (the
   // whole suite in one go, other work on the machine): what to wait for is the race drawing, as long
   // as loading takes, not a canvas within the default 5 s
+  await drawing(page)
+  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.getByTestId('kart-touch')).toBeVisible()
+}
+
+/** Waits for the race to draw: its loop, and the keys it listens to, have started */
+async function drawing(page: Page) {
   await expect
     .poll(() => page.evaluate(() => (window as { __kartSpike?: Reading }).__kartSpike?.frames ?? 0), {
       timeout: LOADING_MS,
     })
     .toBeGreaterThan(5)
-  await expect(page.locator('canvas')).toBeVisible()
-  await expect(page.getByTestId('kart-touch')).toBeVisible()
 }
 
 const noScroll = (page: Page) =>
@@ -387,10 +392,15 @@ test.describe('the drift by touch, the settings and the keyboard', () => {
       contentType: 'image/png',
     })
 
+    // The reload loads the race again: its own allowance, as the first load (openTrial)
+    test.info().setTimeout(test.info().timeout + LOADING_MS)
     await page.reload()
     await expect(page.getByTestId('kart-touch-slider')).toBeVisible()
     const stored = await page.evaluate(() => localStorage.getItem('tku-arcade.kart.touch'))
     expect(JSON.parse(stored!)).toMatchObject({ steer: 'slider', leftHanded: true })
+    // The buttons show before the race has loaded; a key is heard once the race's loop runs (a key
+    // pressed while it still loads went nowhere, and the buttons stayed)
+    await drawing(page)
 
     // A driving key: this player has a keyboard, the buttons go; a touch brings them back
     await page.keyboard.press('ArrowUp')

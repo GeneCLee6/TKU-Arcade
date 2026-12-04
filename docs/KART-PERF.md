@@ -1234,4 +1234,42 @@ layerize 與畫布交接（第 2 個問題）**沒有減少**，原因：
 
 1. 速度的整頁 layout（約 10 次/秒）：要把「KM/H」改成不靠 baseline 對齊，才能同樣處理；要先確認外觀。
 2. 每幀的 layerize 與畫布交接：見 29.1；要省得先讓 HUD 每幀不重畫。
-3. 計時賽（`/kart` 的自由跑）幀外的 React：選單上的整頁 `SpikePage` 每秒重畫約 9 次（`performWorkUntilDeadline` 60–75 ms/秒，CPU 4×），是 HUD 的 state 還在頁面上（`RaceView` 已在 §25 改成 HUD store）。可以照 `RaceView` 的做法改。
+3. ~~計時賽（`/kart` 的自由跑）幀外的 React：選單上的整頁 `SpikePage` 每秒重畫約 9 次（`performWorkUntilDeadline` 60–75 ms/秒，CPU 4×），是 HUD 的 state 還在頁面上（`RaceView` 已在 §25 改成 HUD store）。可以照 `RaceView` 的做法改。~~ 2026-12-05 做了，§30。
+
+## 30. 計時賽頁比賽中不再整頁 React 重畫（2026-12-05，§29.4 第 3 項，`feat/smooth-trial-hud-store`）
+
+§29.4：`/kart` 的計時賽（選單後面的自由跑）比賽中，整頁 `SpikePage`（選單、頂列、所有面板）每秒重畫約 10 次。原因是迴圈交出來的兩樣東西放在頁面的 state：
+
+- **HUD**（`onHud`：速度每 100 ms、集氣、儲存的噴射、噴射中、撞牆次數……）：`setHud` → 整頁重畫，只為了速度的數字。
+- **`?fps` 的數字**（`onStats`，每 500 ms）：`setStats` → 整頁重畫，**沒打開數字面板也照樣重畫**。
+
+物理不動（`tests/kart` 全過，golden 照舊），外觀不變。
+
+### 30.1 做了什麼
+
+照 `RaceView`（§16）與編輯器試跑（`TestRun`）的做法：
+
+1. `SpikePage` 的 HUD 改放 HUD store（`hudStore.ts`）：`onHud: hudStore.set`。只有要顯示的部分訂閱：`LiveHud`（`sameButSpeed`，只差速度不重畫；速度由 `LiveSpeed` 直接寫字，§25）、`HudVeils`（噴射的光、撞牆的紅邊，各自只看 `boosting`／`hits`）、`TouchControls`（傳 store，按鈕外觀變了才重畫）。
+2. `?fps` 的數字放一個同樣的 store（`hudStore.ts` 的 `createStore`／`useStore`，HUD store 是它的一種）：`LiveNumbers` 只在數字面板打開時掛上、自己訂閱。
+3. 其他頁面 state（`trial`：倒數、圈數、完賽；callout；教練提示；ghost 選擇）都是事件，照舊在頁面上。
+
+### 30.2 外觀
+
+本機 Playwright（844×390@2，測試時鐘手動走同樣的步數、藏畫布、關動畫；測試橢圓、存好的紀錄與 ghost、autopilot）前後各截 5 張：倒數、比賽中、第 2 圈剛開始（分段時間卡）、第 2 圈中、完賽結果。**5 張 0 個像素不同**，頁面文字也一樣。
+
+### 30.3 數字（`kart-fps.mjs --scene jank --cpu 4 --trial --trace 10 --mobile --qualities medium`：手機 844×390@3、河濱中畫質、CPU 4×、3 圈；前＝`origin/main` `df6176d`，後＝這個分支；前後輪流各 2 次，一次一個 preview，`vite build --minify false`）
+
+| | 前 1 | 後 1 | 前 2 | 後 2 |
+| --- | --- | --- | --- | --- |
+| React commit（次/秒） | 11.3 | **0** | 11.4 | **0** |
+| 　`SpikePage` render（次/秒） | 10 | 0 | 9.9 | 0 |
+| React（`performWorkUntilDeadline`，ms/秒） | 67 | **0** | 47 | **0** |
+| **幀外合計**（ms/秒） | 95 | **32** | 78 | **37** |
+| 回呼後的 rendering（ms/秒） | 189 | 215 | 223 | 235 |
+| 幀間隔 p50／p95（ms，比賽中） | 16.7／33.3 | 16.7／16.8 | 16.7／16.8 | 16.7／16.8 |
+| > 50 ms 幀（比賽中） | 5 | 3 | 1 | 2 |
+| GO 後 long task | 6 | 3 | 3 | 4 |
+
+- **確定的**（計數）：比賽中 React commit 11 → 0 次/秒、整頁重畫 10 → 0 次/秒（HUD 這幾秒只有速度在變，速度不經 React）；幀外的 React 那一列 47–67 → 0 ms/秒，幀外合計約少 45–60 ms/秒（CPU 4×）。
+- 回呼後的 rendering 前後在同一範圍（189–235 ms/秒，每幀約 3.3–3.9 ms，雜訊內）：整頁重畫本來就沒改多少 DOM。
+- 幀間隔：計時賽在 CPU 4× 本來就大多穩在 60，p50 都是 16.7；「前 1」的 p95 33.3 是那一次比較忙，其他三次都是 16.8。差別在幀外，主要是給慢手機留餘裕，不是這台量得到的幀率。
