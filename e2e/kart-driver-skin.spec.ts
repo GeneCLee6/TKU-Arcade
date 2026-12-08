@@ -47,7 +47,7 @@ test.describe("the drivers' skin", () => {
         [driver, driver === 'club' ? 'comet' : 'tide'],
       )
       await page.goto('/kart/spike?track=riverside')
-      await expect(page.locator('canvas')).toBeVisible()
+      await expect(page.locator('canvas[data-engine]')).toBeVisible()
       // The race's panels out of the picture
       await page.addStyleTag({ content: 'body *:not(canvas):not(:has(canvas)) { visibility: hidden !important }' })
       await expect.poll(() => framesOf(page)).toBeGreaterThan(5)
@@ -74,7 +74,7 @@ test.describe("the drivers' skin", () => {
             [pose, gesture, look] as const,
           )
           await page.waitForTimeout(wait)
-          const png = await page.locator('canvas').screenshot()
+          const png = await page.locator('canvas[data-engine]').screenshot()
           shots[`${name}-${view}`] = png.toString('base64')
           await keep(info, `${driver}-${name}-${view}`, png)
           await page.evaluate(() => {

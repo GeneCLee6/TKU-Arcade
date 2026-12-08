@@ -31,7 +31,7 @@ test('/kart suggests the driving school the first time, and its menu opens it', 
   await expect(page).toHaveURL(/school/)
   // Back on /kart the suggestion, once answered, is gone; the menu still has the school
   await page.getByTestId('kart-school-exit').click()
-  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.locator('canvas[data-engine]')).toBeVisible()
   await expect(page.getByTestId('kart-school-invite')).toHaveCount(0)
   // At this width the controls fold into the menu
   await page.getByTestId('kart-menu').click()

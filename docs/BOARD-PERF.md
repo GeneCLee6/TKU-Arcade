@@ -290,7 +290,7 @@ CDP Tracing（`devtools.timeline` 加 invalidation tracking、selector stats）�
 
 ## 12. 電腦端（2026-12-08，`feat/smooth-desktop`，只量不改）
 
-擁有者現在主要在電腦上玩。之前桌遊的量測都是手機（390×844@3、CPU 4×）或 1280×720；這次補 1920×1080（滑鼠、CPU 不降）：`perf:board`／`perf:taps` 加了 `fhd` 畫面，`perf:idle` 加 `--screen fhd`。量測機 i5-14500＋UHD 770（`KART-PERF.md` §35），`npm run build` 後 `vite preview`。
+擁有者現在主要在電腦上玩。之前桌遊的量測都是手機（390×844@3、CPU 4×）或 1280×720；這次補 1920×1080（滑鼠、CPU 不降）：`perf:board`／`perf:taps` 加了 `fhd` 畫面，`perf:idle` 加 `--screen fhd`。量測機 i5-14500＋UHD 770（`KART-PERF.md` §36），`npm run build` 後 `vite preview`。
 
 | 量什麼 | 陞官圖 | 德州撲克 |
 | --- | --- | --- |

@@ -70,7 +70,7 @@ await page.waitForFunction(() => (window.__kartSpike?.frames ?? 0) > 20, undefin
   timeout: 60_000,
 })
 const renderer = await page.evaluate(() => {
-  const gl = document.querySelector('canvas')?.getContext('webgl2')
+  const gl = document.querySelector('canvas[data-engine]')?.getContext('webgl2')
   const info = gl?.getExtension('WEBGL_debug_renderer_info')
   return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : 'unknown'
 })
@@ -100,7 +100,7 @@ for (const [name, scene] of Object.entries(SCENES)) {
     await page.waitForTimeout(700)
   }
   const file = join(out, `item-${name}.png`)
-  await page.locator('canvas').first().screenshot({ path: file })
+  await page.locator('canvas[data-engine]').first().screenshot({ path: file })
   console.log(file)
 }
 await browser.close()

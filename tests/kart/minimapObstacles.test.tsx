@@ -52,3 +52,35 @@ describe('the minimap and the moving obstacles', () => {
     expect(screen.queryAllByTestId('kart-minimap-obstacle')).toHaveLength(0)
   })
 })
+
+// 2026-12-08 (docs/KART-PERF.md §35): the car, the next gate and the other karts are drawn on the
+// map's canvas; moving them every frame changes nothing in the page (no style, layout or layers)
+describe('the minimap and what moves on it', () => {
+  it('moves the car, the gate and the dots without a change to the DOM', async () => {
+    const riverside = raceTrack('riverside')!
+    const map = createRef<MinimapHandle>()
+    const { container } = render(
+      <Minimap
+        ref={map}
+        t={en}
+        road={riverside.road}
+        gates={riverside.gates}
+        dots={[{ seat: 1, fill: '#123456' }]}
+      />,
+    )
+    const changes: MutationRecord[] = []
+    const observer = new MutationObserver((records) => changes.push(...records))
+    observer.observe(container, { subtree: true, attributes: true, childList: true, characterData: true })
+    for (let frame = 0; frame < 30; frame++) {
+      map.current!.place(frame, frame * 2, frame / 10, Math.floor(frame / 10))
+      map.current!.others!([{ seat: 1, x: -frame, z: frame }])
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    observer.disconnect()
+    expect(changes).toEqual([])
+    // Where it last put the car (snapped to the map's steps: 6 degrees), for a test in a browser
+    expect((screen.getByTestId('kart-minimap-car') as HTMLCanvasElement & { kartPose?: string }).kartPose).toBe(
+      '29.0 58.0 168',
+    )
+  })
+})

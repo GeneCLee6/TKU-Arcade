@@ -49,7 +49,7 @@ describe('dynamic resolution (docs/KART-PERF.md)', () => {
     expect(run(floor, 55, 1.05).starved).toBe(0)
   })
 
-  // 2026-12-08 (docs/KART-PERF.md §35): a GPU that holds 60 only a step below the top
+  // 2026-12-08 (docs/KART-PERF.md §36): a GPU that holds 60 only a step below the top
   describe('a step up on trial', () => {
     /** `seconds` of frames whose rate the ratio decides; the ratios stepped up to, by second */
     function race(state: Resolution, fpsAt: (ratio: number) => number, seconds: number) {
@@ -72,7 +72,7 @@ describe('dynamic resolution (docs/KART-PERF.md)', () => {
       // 45 a second at the top (an integrated GPU at full HD on high), 60 a step below
       const { state, raises } = race(startResolution(top), (ratio) => (ratio > below ? 45 : 60), 600)
       expect(state.ratio).toBe(below)
-      // Before §35: every BLOCK_SECONDS and a few, some 17 times in ten minutes
+      // Before §36: every BLOCK_SECONDS and a few, some 17 times in ten minutes
       expect(raises.length).toBeLessThanOrEqual(5)
       const waits = raises.slice(1).map((at, index) => at - raises[index]!)
       for (let index = 1; index < waits.length; index++) expect(waits[index]!).toBeGreaterThan(waits[index - 1]!)

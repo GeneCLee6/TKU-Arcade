@@ -29,7 +29,7 @@ test('a first time trial to the finish unlocks its badge, then the profile shows
     localStorage.setItem('tku-arcade.kart.schoolInvite', 'answered')
   })
   await page.goto('/kart?track=oval&autopilot')
-  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.locator('canvas[data-engine]')).toBeVisible()
   // While the race runs nothing is shown: the badge waits for the finish
   await expect(page.getByTestId('kart-countdown')).toHaveCount(0, { timeout: 30_000 })
   await expect(page.getByTestId('achievement-popup')).toHaveCount(0)

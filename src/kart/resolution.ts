@@ -10,7 +10,7 @@
 // buffer, the dearest pass on a phone's GPU), once, for the rest of the race. Again never on a
 // machine that keeps up.
 //
-// 2026-12-08 (docs/KART-PERF.md §35): a desktop whose GPU is the limit (an integrated one at full HD
+// 2026-12-08 (docs/KART-PERF.md §36): a desktop whose GPU is the limit (an integrated one at full HD
 // on high) settles a step below the top, and every BLOCK_SECONDS it tried the top again: a second
 // or two of frames two vsyncs long each time, the race's stutter. A step up is now on trial for
 // TRIAL_SECONDS: any second short of STEADY_FPS in that time takes it straight back down (not only

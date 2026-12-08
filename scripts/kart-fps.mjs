@@ -87,7 +87,7 @@ const SCREENS = {
   desktop: { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, label: '1280x720@1' },
   // 2026-12-05 (docs/KART-PERF.md §32): a desktop's full HD screen, the owner's main target
   fhd: { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, label: '1920x1080@1' },
-  // 2026-12-08 (docs/KART-PERF.md §35): other desktops: 2560x1440 at 100 %, a 4K screen at 150 %
+  // 2026-12-08 (docs/KART-PERF.md §36): other desktops: 2560x1440 at 100 %, a 4K screen at 150 %
   // (2560x1440@1.5) and at 200 % (1920x1080@2); a desktop has a mouse, not a touch screen
   qhd: { viewport: { width: 2560, height: 1440 }, deviceScaleFactor: 1, label: '2560x1440@1' },
   qhd15: { viewport: { width: 2560, height: 1440 }, deviceScaleFactor: 1.5, label: '2560x1440@1.5' },
@@ -118,7 +118,7 @@ const inRoom = args.includes('--room')
 // run's own trial, driven by the autopilot) instead of a race against the computer
 const trialRun = args.includes('--trial')
 const verbose = args.includes('--verbose')
-// 2026-12-08 (docs/KART-PERF.md §35): `--gpu` times the GPU's work a frame (a timer query)
+// 2026-12-08 (docs/KART-PERF.md §36): `--gpu` times the GPU's work a frame (a timer query)
 const measureGpu = args.includes('--gpu')
 const profileSeconds = Number(option('profile', '0'))
 // A network between the page and the room: round trip and jitter, ms
@@ -150,7 +150,7 @@ function countWebGL() {
   let frames = 0
   // Bytes a texel by internal format (RGBA16F, RGBA32F, R11F_G11F_B10F, RGBA8, RGB8, DEPTH24,
   // DEPTH24_STENCIL8, SRGB8_ALPHA8, R8, R16F, RG8, RG16F, ..., ALPHA, RGB, RGBA)
-  // 2026-12-08 (docs/KART-PERF.md §35, `--gpu`): the GPU's time from one requestAnimationFrame to the
+  // 2026-12-08 (docs/KART-PERF.md §36, `--gpu`): the GPU's time from one requestAnimationFrame to the
   // next (EXT_disjoint_timer_query_webgl2 on the context that last drew), [page ms, GPU ms] pairs
   let lastDrawn = null
   let open = null
@@ -1005,7 +1005,7 @@ async function measureJank(screenName, track, quality) {
       await page.keyboard.up('ArrowLeft').catch(() => {})
     }
   })()
-  // §35: the pixel ratio (resolution.ts) and the shed level as the race goes, every half second
+  // §36: the pixel ratio (resolution.ts) and the shed level as the race goes, every half second
   const ratios = []
   let polling = true
   const poller = (async () => {
@@ -1036,7 +1036,7 @@ async function measureJank(screenName, track, quality) {
   // §24: the pacing as the race left it
   const render = await page.evaluate(() => window.__kartSpike?.render ?? null).catch(() => null)
   if (render) console.log(`  render at the end: shed ${render.shed}, steady30 ${render.steady30}, rate ${render.frameRate}, vsyncs ${render.vsyncs} of ${render.vsyncMs} ms`)
-  // §35: what drew it, at what pixel ratio, and the GPU's time a frame from GO to the finish
+  // §36: what drew it, at what pixel ratio, and the GPU's time a frame from GO to the finish
   const gpu = await page.evaluate(([from, to]) => {
     const canvas = [...document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0]
     const gl = canvas?.getContext('webgl2')
