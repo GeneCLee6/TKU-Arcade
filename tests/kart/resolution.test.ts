@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  BLOCK_SECONDS,
+  MAX_BLOCK_SECONDS,
   MIN_SHARE,
   nextResolution,
   SHED_SECONDS,
   startResolution,
+  TRIAL_SECONDS,
   type Resolution,
 } from '../../src/kart/resolution.ts'
 
@@ -44,6 +47,73 @@ describe('dynamic resolution (docs/KART-PERF.md)', () => {
     expect(floor.starved).toBeGreaterThanOrEqual(SHED_SECONDS)
     // A good second at the floor starts the count again
     expect(run(floor, 55, 1.05).starved).toBe(0)
+  })
+
+  // 2026-12-08 (docs/KART-PERF.md §36): a GPU that holds 60 only a step below the top
+  describe('a step up on trial', () => {
+    /** `seconds` of frames whose rate the ratio decides; the ratios stepped up to, by second */
+    function race(state: Resolution, fpsAt: (ratio: number) => number, seconds: number) {
+      let next = state
+      let time = 0
+      const raises: number[] = []
+      while (time < seconds) {
+        const fps = fpsAt(next.ratio)
+        const before = next.ratio
+        next = nextResolution(next, 1 / fps)
+        time += 1 / fps
+        if (next.ratio > before) raises.push(Math.round(time))
+      }
+      return { state: next, raises }
+    }
+    const top = 1
+    const below = Math.round(top * 0.85 * 100) / 100
+
+    it('tries the top less and less often when it fails each time', () => {
+      // 45 a second at the top (an integrated GPU at full HD on high), 60 a step below
+      const { state, raises } = race(startResolution(top), (ratio) => (ratio > below ? 45 : 60), 600)
+      expect(state.ratio).toBe(below)
+      // Before §36: every BLOCK_SECONDS and a few, some 17 times in ten minutes
+      expect(raises.length).toBeLessThanOrEqual(5)
+      const waits = raises.slice(1).map((at, index) => at - raises[index]!)
+      for (let index = 1; index < waits.length; index++) expect(waits[index]!).toBeGreaterThan(waits[index - 1]!)
+      expect(state.blockFor).toBeLessThanOrEqual(MAX_BLOCK_SECONDS)
+    })
+
+    it('takes a failed step up straight back down, within its first slow second', () => {
+      const down = run(startResolution(top), 40, 1.05)
+      // Long enough for the block to pass and the steady seconds to count
+      let state = run(down, 60, BLOCK_SECONDS + 5)
+      expect(state.ratio).toBe(top)
+      expect(state.trial).toBeGreaterThan(0)
+      state = run(state, 54, 1.05)
+      expect(state.ratio).toBe(down.ratio)
+      expect(state.blocked).toBe(2 * BLOCK_SECONDS)
+    })
+
+    it('keeps a failed ratio out of reach through a later, ordinary step down', () => {
+      const down = run(startResolution(top), 40, 1.05)
+      let state = run(down, 60, BLOCK_SECONDS + 5)
+      state = run(state, 54, 1.05)
+      expect(state.ratio).toBe(below)
+      // A slow spell a step lower: its own block is the ordinary one
+      state = run(state, 40, 1.05)
+      expect(state.ratio).toBeLessThan(below)
+      // Back up to `below` once its block is over, but not to the top until the failed trial's is
+      state = run(state, 60, BLOCK_SECONDS + 6)
+      expect(state.ratio).toBe(below)
+      state = run(state, 60, 2 * BLOCK_SECONDS)
+      expect(state.ratio).toBe(top)
+    })
+
+    it('keeps a step up that holds, and forgets the failed ones after it', () => {
+      const down = run(startResolution(top), 40, 1.05)
+      let state = run(down, 60, BLOCK_SECONDS + 5)
+      expect(state.ratio).toBe(top)
+      state = run(state, 60, TRIAL_SECONDS + 2)
+      expect(state.ratio).toBe(top)
+      expect(state.trial).toBe(0)
+      expect(state.blockFor).toBe(BLOCK_SECONDS)
+    })
   })
 
   it('does not count a hitch (a hidden tab, a stall)', () => {

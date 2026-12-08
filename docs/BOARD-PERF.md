@@ -287,3 +287,19 @@ CDP Tracing（`devtools.timeline` 加 invalidation tracking、selector stats）�
 ### 11.4 還沒做的
 
 - Layerize（§10.4）與實機量測照舊。
+
+## 12. 電腦端（2026-12-08，`feat/smooth-desktop`，只量不改）
+
+擁有者現在主要在電腦上玩。之前桌遊的量測都是手機（390×844@3、CPU 4×）或 1280×720；這次補 1920×1080（滑鼠、CPU 不降）：`perf:board`／`perf:taps` 加了 `fhd` 畫面，`perf:idle` 加 `--screen fhd`。量測機 i5-14500＋UHD 770（`KART-PERF.md` §36），`npm run build` 後 `vite preview`。
+
+| 量什麼 | 陞官圖 | 德州撲克 |
+| --- | --- | --- |
+| `perf:board`（隨機點 10 輪）INP | 40 ms（表情的 keydown） | 80 ms（點表情） |
+| 　> 200 ms 的互動 | 0／15 | 0／37 |
+| 　long task／> 33 ms 幀 | 1 個（72 ms，`sound` 的 `setTimeout`）／1／3 599 | 0／0／1 063 |
+| `perf:taps` 開格子說明（簡易版／完整版，各 8 次）中位數／最長 | 32／32 ms；40／48 ms | — |
+| 　關掉 | 24／32 ms；40／40 ms | — |
+| `perf:idle` 閒置 400 幀（照原樣／關動畫）> 33 ms | 0／0 | 0／0 |
+| 　主執行緒忙（照原樣／關動畫） | 7 %（444 ms，style 86）／2 % | 4 %（245 ms）／3 % |
+
+讀法：電腦上點擊到畫面都在 1–5 幀以內（Google 的「好」是 ≤ 200 ms），閒置沒有掉幀，主執行緒 2–7 % 忙。陞官圖閒置時動畫佔約 5 %（style 86 vs 15 ms），在電腦上不構成問題。**沒有值得修的**；手機（CPU 4×）的數字照 §2–§11。

@@ -87,10 +87,16 @@ const SCREENS = {
   desktop: { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, label: '1280x720@1' },
   // 2026-12-05 (docs/KART-PERF.md §32): a desktop's full HD screen, the owner's main target
   fhd: { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, label: '1920x1080@1' },
+  // 2026-12-08 (docs/KART-PERF.md §36): other desktops: 2560x1440 at 100 %, a 4K screen at 150 %
+  // (2560x1440@1.5) and at 200 % (1920x1080@2); a desktop has a mouse, not a touch screen
+  qhd: { viewport: { width: 2560, height: 1440 }, deviceScaleFactor: 1, label: '2560x1440@1' },
+  qhd15: { viewport: { width: 2560, height: 1440 }, deviceScaleFactor: 1.5, label: '2560x1440@1.5' },
+  fhd2: { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 2, label: '1920x1080@2' },
   phone: { viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, label: '844x390@3' },
   upright: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, label: '390x844@3' },
   small: { viewport: { width: 667, height: 375 }, deviceScaleFactor: 2, label: '667x375@2' },
 }
+const DESKTOPS = new Set(['desktop', 'fhd', 'qhd', 'qhd15', 'fhd2'])
 const trackOption = option('track', 'riverside')
 const tracks = trackOption === 'all' ? TRACKS : trackOption.split(',')
 const screens = option('screens', args.includes('--mobile') ? 'phone' : 'desktop').split(',')
@@ -112,6 +118,8 @@ const inRoom = args.includes('--room')
 // run's own trial, driven by the autopilot) instead of a race against the computer
 const trialRun = args.includes('--trial')
 const verbose = args.includes('--verbose')
+// 2026-12-08 (docs/KART-PERF.md §36): `--gpu` times the GPU's work a frame (a timer query)
+const measureGpu = args.includes('--gpu')
 const profileSeconds = Number(option('profile', '0'))
 // A network between the page and the room: round trip and jitter, ms
 const [netRtt, netJitter] = option('net', '0,0').split(',').map(Number)
@@ -142,6 +150,39 @@ function countWebGL() {
   let frames = 0
   // Bytes a texel by internal format (RGBA16F, RGBA32F, R11F_G11F_B10F, RGBA8, RGB8, DEPTH24,
   // DEPTH24_STENCIL8, SRGB8_ALPHA8, R8, R16F, RG8, RG16F, ..., ALPHA, RGB, RGBA)
+  // 2026-12-08 (docs/KART-PERF.md §36, `--gpu`): the GPU's time from one requestAnimationFrame to the
+  // next (EXT_disjoint_timer_query_webgl2 on the context that last drew), [page ms, GPU ms] pairs
+  let lastDrawn = null
+  let open = null
+  const pending = []
+  const gpuTimes = []
+  window.__gpuTimes = gpuTimes
+  const timeGpu = (now) => {
+    for (let i = 0; i < pending.length; ) {
+      const { gl, ext, query, at } = pending[i]
+      if (!gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) {
+        i++
+        continue
+      }
+      if (!gl.getParameter(ext.GPU_DISJOINT_EXT) && gpuTimes.length < 60000) {
+        gpuTimes.push([at, gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6])
+      }
+      gl.deleteQuery(query)
+      pending.splice(i, 1)
+    }
+    if (open) {
+      open.gl.endQuery(open.ext.TIME_ELAPSED_EXT)
+      pending.push(open)
+      open = null
+    }
+    const gl = lastDrawn
+    if (!gl || !(gl instanceof WebGL2RenderingContext) || gl.isContextLost() || pending.length > 8) return
+    const ext = gl.__timer ?? (gl.__timer = gl.getExtension('EXT_disjoint_timer_query_webgl2'))
+    if (!ext) return
+    const query = gl.createQuery()
+    gl.beginQuery(ext.TIME_ELAPSED_EXT, query)
+    open = { gl, ext, query, at: now }
+  }
   const BYTES = {
     0x881a: 8, 0x8814: 16, 0x8c3a: 4, 0x8058: 4, 0x8051: 4, 0x81a6: 4, 0x88f0: 4, 0x8c43: 4,
     0x8229: 1, 0x822d: 2, 0x822b: 2, 0x822f: 4, 0x81a5: 2, 0x8cac: 4, 0x1906: 1, 0x1907: 4, 0x1908: 4,
@@ -249,7 +290,10 @@ function countWebGL() {
       wrap(name, function ([object]) { held.delete(object) })
     }
     for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
-      wrap(name, function () { calls++ })
+      wrap(name, function () {
+        calls++
+        lastDrawn = this
+      })
     }
     wrap('getExtension', function ([name], extension) {
       if (name !== 'WEBGL_lose_context' || !extension || extension.__counted) return
@@ -267,6 +311,7 @@ function countWebGL() {
   let lastTick = null
   const tick = (now) => {
     frames++
+    if (window.__measureGpu) timeGpu(now)
     if (lastTick !== null && now - lastTick > 33 && gaps.length < 2000) gaps.push([lastTick, now - lastTick])
     lastTick = now
     requestAnimationFrame(tick)
@@ -373,9 +418,10 @@ async function newPage(screenName, quality) {
   const context = await browser.newContext({
     viewport: screen.viewport,
     deviceScaleFactor: screen.deviceScaleFactor,
-    hasTouch: screenName !== 'desktop',
+    hasTouch: !DESKTOPS.has(screenName),
     locale: 'en-US',
   })
+  if (measureGpu) await context.addInitScript(() => (window.__measureGpu = true))
   await context.addInitScript(countWebGL)
   if (traceSeconds > 0) await context.addInitScript(reactCounter)
   await context.addInitScript(countSockets)
@@ -937,7 +983,7 @@ async function measureJank(screenName, track, quality) {
       let work = 0
       for (let i = 0; i < Math.min(one.count, one.works.length); i++) work += one.works[i]
       const sockets = window.__socketCount ?? { messages: 0, binary: 0 }
-      return { hud: one.hud, renders: one.renders ?? 0, work, count: one.count, gl: window.__webgl(), sockets: { ...sockets } }
+      return { hud: one.hud, renders: one.renders ?? 0, work, count: one.count, gl: window.__webgl(), sockets: { ...sockets }, pageNow: performance.now() }
     })
     return { ...log, script: await script(), wall: Date.now() }
   }
@@ -959,6 +1005,17 @@ async function measureJank(screenName, track, quality) {
       await page.keyboard.up('ArrowLeft').catch(() => {})
     }
   })()
+  // §36: the pixel ratio (resolution.ts) and the shed level as the race goes, every half second
+  const ratios = []
+  let polling = true
+  const poller = (async () => {
+    while (polling) {
+      const now = await page.evaluate(() => [window.__kartSpike?.render?.pixelRatio, window.__kartSpike?.render?.shed]).catch(() => null)
+      const last = ratios.at(-1)
+      if (now && (!last || last[1] !== now[0] || last[2] !== now[1])) ratios.push([Math.round((Date.now() - go.wall) / 100) / 10, now[0], now[1]])
+      await page.waitForTimeout(500)
+    }
+  })()
   const profile = profileSeconds > 0 ? await profileRace(page, cdp) : null
   let reactCounts = null
   let trace = null
@@ -971,11 +1028,33 @@ async function measureJank(screenName, track, quality) {
   const heap = heapSeconds > 0 ? await heapRace(page, cdp) : null
   await waitPhase(page, 'finished', 900_000, 1000)
   pressing = false
+  polling = false
   await presser
+  await poller
+  console.log(`  pixel ratio, shed (s from GO): ${ratios.map(([at, ratio, shed]) => `${ratio}/${shed}@${at}`).join(' ')}`)
   const end = await atGo()
   // §24: the pacing as the race left it
   const render = await page.evaluate(() => window.__kartSpike?.render ?? null).catch(() => null)
   if (render) console.log(`  render at the end: shed ${render.shed}, steady30 ${render.steady30}, rate ${render.frameRate}, vsyncs ${render.vsyncs} of ${render.vsyncMs} ms`)
+  // §36: what drew it, at what pixel ratio, and the GPU's time a frame from GO to the finish
+  const gpu = await page.evaluate(([from, to]) => {
+    const canvas = [...document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0]
+    const gl = canvas?.getContext('webgl2')
+    const info = gl?.getExtension('WEBGL_debug_renderer_info')
+    const ms = (window.__gpuTimes ?? []).filter(([at]) => at >= from && at <= to).map(([, one]) => one).sort((a, b) => a - b)
+    const at = (q) => (ms.length > 0 ? Math.round(ms[Math.min(ms.length - 1, Math.floor(ms.length * q))] * 10) / 10 : null)
+    return {
+      renderer: info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : null,
+      buffer: canvas ? `${canvas.width}x${canvas.height}` : null,
+      dpr: window.devicePixelRatio,
+      frames: ms.length,
+      p50: at(0.5),
+      p95: at(0.95),
+      p99: at(0.99),
+      max: ms.length > 0 ? Math.round(ms.at(-1) * 10) / 10 : null,
+    }
+  }, [go.pageNow, end.pageNow]).catch(() => null)
+  if (gpu) console.log(`  drawn by ${gpu.renderer} at ${gpu.buffer} (dpr ${gpu.dpr}, ratio ${render?.pixelRatio}); GPU ms a frame (${gpu.frames}): p50 ${gpu.p50} p95 ${gpu.p95} p99 ${gpu.p99} max ${gpu.max}`)
   const raceSeconds = (end.wall - go.wall) / 1000
   const outsideFrames = {
     hudPerSecond: Math.round((end.hud - go.hud) / raceSeconds),
@@ -1120,6 +1199,9 @@ async function measureJank(screenName, track, quality) {
     : null
   const row = {
     scene: 'jank',
+    gpu,
+    pixelRatio: render?.pixelRatio,
+    ratios,
     keys,
     net, screen: screen.label, track, quality, cpu: cpuRate, room: inRoom, laps: lapsOption,
     wallSeconds: Math.round((Date.now() - started) / 1000),
