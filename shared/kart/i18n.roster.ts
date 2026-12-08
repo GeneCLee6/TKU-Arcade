@@ -27,6 +27,8 @@ const en = {
   'kart.body.cormorant': 'Cormorant',
   // 2026-11-21: the first season's flagship, a working name of our own
   'kart.body.kite': 'Black Kite',
+  // 2026-11-23: the second season's flagship, a working name of our own
+  'kart.body.magpie': 'Blue Magpie',
   'kart.blurb.tide': 'Middling at everything: the kart to learn on.',
   'kart.blurb.comet': 'Light and quick off the line, and turns in sharply; its gauge fills slowly.',
   'kart.blurb.ray': 'Planted and a touch faster, but slow to pick up speed and to charge.',
@@ -48,12 +50,16 @@ const en = {
   'kart.blurb.otter': 'Finds the strong items a little more often, and its own last longer; light and loose.',
   'kart.blurb.cormorant': 'The luckiest at the item boxes, with a bubble that stops two; a step behind at the rest.',
   'kart.blurb.kite':
-    'This season’s flagship: the quickest kart there is in exact hands. Twitchy, its drift swings wide, and a wall costs it dearly.',
+    'Season 1’s flagship, back among the experts: still among the fastest on a straight and quick off the line, but heavy to turn, slow to charge, light, and a wall costs it.',
+  'kart.blurb.magpie':
+    'This season’s flagship: the quickest kart there is in exact hands. Charges fastest and turns hardest in a slide, but its drift lets go late, it scrubs speed, and a wall costs it dearly.',
   'kart.tier.entry': 'Entry',
   'kart.tier.advanced': 'Advanced',
   'kart.tier.expert': 'Expert',
   'kart.tier.flagship': 'Season flagship',
   'kart.season': 'Season {season}',
+  // 2026-11-23: what the season now brought (shared/kart/season.ts)
+  'kart.roster.new': 'NEW',
   // The series: what a vehicle is built for. Working names of our own
   'kart.series.allround': 'Estuary',
   'kart.series.sprint': 'Surge',
@@ -150,6 +156,7 @@ const zhTW: Record<KartRosterKey, string> = {
   'kart.body.otter': '水獺',
   'kart.body.cormorant': '鸕鶿',
   'kart.body.kite': '黑鳶',
+  'kart.body.magpie': '藍鵲',
   'kart.blurb.tide': '每一項都中等，最適合拿來練手。',
   'kart.blurb.comet': '輕、起步快、轉向靈敏；集氣比較慢。',
   'kart.blurb.ray': '抓地穩、極速略高；起步和集氣都偏慢。',
@@ -170,12 +177,14 @@ const zhTW: Record<KartRosterKey, string> = {
   'kart.blurb.pelican': '大台、好控，泡泡罩可以擋兩次；集氣慢。',
   'kart.blurb.otter': '比較容易拿到強道具，自己的道具效果也比較久；車身輕、偏滑。',
   'kart.blurb.cormorant': '道具箱運氣最好，泡泡罩也能擋兩次；開起來每一項都差一點。',
-  'kart.blurb.kite': '本季旗艦：手夠準，就是全場最快的車。轉向靈敏、甩尾容易甩過頭，撞牆代價也大。',
+  'kart.blurb.kite': '第一季旗艦，回到高階：直線仍是最快的一群、起步也快，但轉向重、集氣慢、車身輕，撞牆會吃虧。',
+  'kart.blurb.magpie': '本季旗艦：手夠準，就是全場最快的車。集氣最快、甩尾轉得最多，但甩尾回正慢、容易磨速，撞牆代價也大。',
   'kart.tier.entry': '入門',
   'kart.tier.advanced': '進階',
   'kart.tier.expert': '高階',
   'kart.tier.flagship': '賽季旗艦',
   'kart.season': '第 {season} 季',
+  'kart.roster.new': 'NEW',
   'kart.series.allround': '河口系',
   'kart.series.sprint': '湧浪系',
   'kart.series.speed': '順風系',

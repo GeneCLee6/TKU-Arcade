@@ -14,7 +14,8 @@ import { setSoundOn, useSoundOn } from '../lib/sound.ts'
 import { loadQuality, QUALITIES, saveQuality, type Quality } from './quality.ts'
 import { KART_BODIES, loadBody, loadDriver, loadOutfit, saveBody, saveDriver, saveOutfit, type KartBody } from './bodies.ts'
 import type { OutfitId } from '../../shared/kart/outfits.ts'
-import { applyKart, type DriverId } from '../../shared/kart/karts.ts'
+import { applyKart, CURRENT_SEASON, type DriverId } from '../../shared/kart/karts.ts'
+import { isNewTrack } from '../../shared/kart/season.ts'
 import { trackMeta } from '../../shared/kart/meta.ts'
 import styled, { css, keyframes } from 'styled-components'
 import { KART_MESSAGES, type KartMessageKey } from '../../shared/kart/i18n.ts'
@@ -712,6 +713,12 @@ export function SpikePage({
               ))}
             </select>
           </CourseLabel>
+          {play && (
+            // 2026-11-23 (docs/KART-WORLD.md §4.5): the season now; its new tracks are marked NEW
+            <SeasonTag data-testid="kart-season-now">
+              {t('kart.seasonNow', { season: CURRENT_SEASON })}
+            </SeasonTag>
+          )}
           <CourseLabel>
             <span>{t('kart.spike.course')}</span>
             <select
@@ -721,8 +728,10 @@ export function SpikePage({
             >
               {custom && <option value="custom">{customName}</option>}
               {courses.map((one) => (
-                <option key={one} value={one}>
-                  {t(`kart.course.${one}`)}
+                <option key={one} value={one} {...(isNewTrack(one) ? { 'data-new': 'true' } : {})}>
+                  {isNewTrack(one)
+                    ? t('kart.newCourse', { name: t(`kart.course.${one}`) })
+                    : t(`kart.course.${one}`)}
                 </option>
               ))}
             </select>
@@ -1244,6 +1253,18 @@ const CourseLabel = styled.label`
     border: 1px solid ${color.border};
     font: inherit;
   }
+`
+
+const SeasonTag = styled.span`
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 ${space.sm}px;
+  color: ${color.bg};
+  background: ${color.accent};
+  font-size: ${fontSize.sm}px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
 `
 
 const CourseMeta = styled.span`

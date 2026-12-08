@@ -15,6 +15,7 @@ import {
   type KartId,
 } from '../../shared/kart/karts.ts'
 import { TRACK_CHARACTERS, TRACK_META, trackMeta } from '../../shared/kart/meta.ts'
+import { isNewKart, isNewTrack, SEASON_RELEASES } from '../../shared/kart/season.ts'
 import { raceTrack } from '../../shared/kart/tracks/registry.ts'
 import { FEEL_TRACKS } from '../../scripts/kart/feel.ts'
 import {
@@ -139,20 +140,31 @@ describe('the garage’s picks (shared/kart/meta.ts)', () => {
 })
 
 describe('the season and its flagship', () => {
-  it('season 1’s flagship is over the budget, within the bars, and of the flagship tier', () => {
+  // 2026-11-23: the second season (docs/KART-META.md §7): the blue magpie leads it, and the kite is
+  // back within the budget
+  it('season 2’s flagship is over the budget, within the bars, and of the flagship tier', () => {
     const flagship = seasonFlagship()!
-    expect(flagship).toBe('kite')
-    expect(CURRENT_SEASON).toBe(1)
+    expect(flagship).toBe('magpie')
+    expect(CURRENT_SEASON).toBe(2)
     const spec = kartSpec(flagship)
     expect(spec.tier).toBe('flagship')
-    expect(spec.season).toBe(1)
+    expect(spec.season).toBe(2)
     expect(BUDGET_STATS.reduce((sum, stat) => sum + spec.stats[stat], 0)).toBeGreaterThan(0)
     for (const value of Object.values(spec.stats)) {
       expect(value).toBeGreaterThanOrEqual(STAT_MIN)
       expect(value).toBeLessThanOrEqual(STAT_MAX)
     }
-    // Only a flagship is of that tier
-    expect(KARTS.filter((one) => one.tier === 'flagship').map((one) => one.id)).toEqual(['kite'])
+    // Only a flagship is of that tier: the raw table has both seasons', the season now only its own
+    expect(KARTS.filter((one) => one.tier === 'flagship').map((one) => one.id)).toEqual(['kite', 'magpie'])
+    expect(KARTS.filter((one) => kartSpec(one.id).tier === 'flagship').map((one) => one.id)).toEqual(['magpie'])
+  })
+
+  it('season 1’s flagship stands in its retired form this season: an expert, within the budget', () => {
+    const kite = kartSpec('kite')
+    expect(kite.tier).toBe('expert')
+    expect(kite.season).toBeUndefined()
+    expect(BUDGET_STATS.reduce((sum, stat) => sum + kite.stats[stat], 0)).toBe(0)
+    expect(kite.traits).toEqual(KART_SEASONS[0]!.retired.traits)
   })
 
   it('once its season is over it rejoins the others: its retired tier, back within the budget', () => {
@@ -168,5 +180,25 @@ describe('the season and its flagship', () => {
     }
     // Any other vehicle is the same in every season
     expect(inSeason(kartSpec('tide'), 5)).toEqual(kartSpec('tide'))
+  })
+})
+
+describe('what each season brought (shared/kart/season.ts)', () => {
+  // 2026-12-05: the menus' NEW marks follow CURRENT_SEASON, not a date
+  it('marks season 2’s tracks, their reversed ones, and its flagship as new; nothing else', () => {
+    for (const id of ['beitou', 'bali', 'beitou-rev', 'bali-rev']) expect(isNewTrack(id), id).toBe(true)
+    for (const id of ['riverside', 'zhuwei-rev', 'breakwater']) expect(isNewTrack(id), id).toBe(false)
+    expect(KART_IDS.filter((id) => isNewKart(id))).toEqual(['magpie'])
+    // Season 1's release is old news now
+    expect(isNewKart('kite')).toBe(false)
+    expect(isNewKart('kite', 1)).toBe(true)
+  })
+
+  it('names only real tracks and vehicles, and every flagship came with its season', () => {
+    for (const release of SEASON_RELEASES) {
+      for (const track of release.tracks) expect(raceTrack(track), track).toBeTruthy()
+      const flagship = seasonFlagship(release.season)
+      expect(flagship && release.karts.includes(flagship)).toBe(true)
+    }
   })
 })

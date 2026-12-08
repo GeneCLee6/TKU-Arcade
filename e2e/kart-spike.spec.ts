@@ -943,6 +943,8 @@ test('the Tamkang campus opens from the picker and races in the kart picked', as
     'Cormorant',
     // 2026-11-21: the first season's flagship
     'Black Kite',
+    // 2026-12-05: the second season's
+    'Blue Magpie',
   ])
   // e10-t05: the garage picks a driver too, and shows the kart's stats
   await page.getByTestId('kart-garage-open').click()
@@ -1172,8 +1174,8 @@ test('the garage narrows the vehicles by tab, previews the pick, and a bike race
   await page.getByTestId('kart-garage-open').click()
   const garage = page.getByTestId('kart-garage')
   // 2026-11-20 (§4.48): 20 vehicles with the item series, 2026-11-21 the season flagship, and the
-  // drivers
-  await expect(garage.getByRole('radio')).toHaveCount(21 + 4)
+  // drivers; 2026-12-05 the second season's flagship
+  await expect(garage.getByRole('radio')).toHaveCount(22 + 4)
   // The pick, drawn in 3D: its own canvas, and a switch for its N2O shape
   const preview = garage.getByTestId('kart-preview')
   await expect(preview.locator('canvas')).toBeVisible()
@@ -1225,14 +1227,21 @@ test('the garage recommends the track’s quickest karts, and the season flagshi
   // A pick from the three picks that kart
   await meta.locator('[data-meta-pick="hornet"]').click()
   await expect(garage.getByTestId('kart-preview')).toHaveAttribute('data-kart', 'hornet')
-  // The flagship: its tier, its season and what it costs
+  // The garage says the season now (2026-12-05: the second)
+  await expect(garage.getByTestId('kart-roster-season')).toHaveText('Season 2')
+  // Season 1's flagship is an expert again, no longer marked
   await garage.getByRole('radio', { name: /Black Kite/ }).click()
+  await expect(garage.getByTestId('kart-tags')).not.toContainText('Season flagship')
+  await expect(garage.getByTestId('kart-flagship-note')).toHaveCount(0)
+  // The flagship: its tier, its season, NEW, and what it costs
+  await garage.getByRole('radio', { name: /Blue Magpie/ }).click()
   await expect(garage.getByTestId('kart-tags')).toContainText('Season flagship')
-  await expect(garage.getByTestId('kart-season')).toHaveText('Season 1')
+  await expect(garage.getByTestId('kart-season')).toHaveText('Season 2')
+  await expect(garage.getByTestId('kart-new')).toHaveText('NEW')
   await expect(garage.getByTestId('kart-flagship-note')).toBeVisible()
   await expect(garage.getByTestId('kart-preview').locator('canvas')).toBeVisible()
   await page.getByRole('button', { name: 'Close the garage' }).click()
-  await expect(page.getByTestId('kart-body')).toHaveValue('kite')
+  await expect(page.getByTestId('kart-body')).toHaveValue('magpie')
   await expect(page.getByTestId('kart-countdown')).toBeVisible({ timeout: 15_000 })
   await expect.poll(() => framesOf(page), { timeout: 30_000 }).toBeGreaterThan(10)
   expect(errors).toEqual([])

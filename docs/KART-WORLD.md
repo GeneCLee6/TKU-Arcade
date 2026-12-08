@@ -35,7 +35,7 @@
 - 世界觀：河口盃懸浮車大賽（Rivermouth Cup）、橋藝社四人一桌；角色不用真人、不做語音（只有音效）。
 - 車：魟魚 Stingray、白鷺 Egret、飛魚 Flying Fish、海豚 Dolphin、彈塗魚 Mudskipper、蝦蛄 Mantis Shrimp、旗魚 Marlin、鰻魚 Eel、小卷 Squid、寄居蟹 Hermit Crab、座頭鯨 Humpback、雨燕 Swift、虎頭蜂 Hornet、海燕 Petrel、鵜鶘 Pelican、水獺 Otter、鸕鶿 Cormorant。
 - 車系：河口系 Estuary、湧浪系 Surge、順風系 Tailwind、迴流系 Eddy、礁岩系 Reef、拾貝系 Beachcomber；等級：入門、進階、高階、賽季旗艦。
-- 賽季旗艦：第一季 黑鳶 Black Kite（`kite`）。
+- 賽季旗艦：第一季 黑鳶 Black Kite（`kite`，2026-12-05 起退回高階）；第二季 藍鵲 Blue Magpie（`magpie`，暫名，§4.4）。
 - 道具：順風 Tailwind、泡泡罩 Bubble、回浪板 Rebound、海霧 Sea Fog、打水漂 Skip Stone、靜電 Static、加油旗 Rally Flag、假箱子 Fake Box。
 - 賽道：燈籠老街 Lantern Old Street（兩個選項裡的「不改」）、觀音山坡道 Guanyin Hill Road、紅樹林水道 Mangrove Channel、滬尾砲台坡 Hobe Fort Hill、淡海夜城 Danhai Night Circuit、大屯稜線 Datun Ridgeline、碼頭倉庫 Wharf Warehouses、山城坡巷 Hillside Lanes、高架廠區 Viaduct Works；挑戰賽道 針眼巷 Needle Lane、跳台場 Hop Yard（2026-11-22 加的閘門巷 Lock Gate Lane、老街的燈籠巷 Lantern Alley 是暫名）。
 - 盃：退潮盃 Ebb Tide Cup、山崗盃 Hilltop Cup、河口盃 Rivermouth Cup、漲潮盃 Flood Tide Cup、巷弄盃 Backstreet Cup。（藍色噴射「漲潮」和「漲潮盃」共用兩個字：一個是噴射、一個是盃，意思都是潮水推著走，照留。英文 High Tide 與 Flood Tide Cup 不同。）
@@ -299,6 +299,21 @@
 | 造型（`src/kart/art/flagshipBodies.ts`） | 霧面黑＋鉑金色面板＋紫色發光：長箭頭車身、鉤狀霓虹鳥喙、座艙脊上的發光條與冠羽、沿車側後掠的長折翼、叉形雙尾刃壓在兩個噴口上、車底發光龍骨 |
 | N2O 變身 | 折翼往外擺平、翼尖上翹；叉尾張成大 V；冠羽立起；鳥喙下壓前伸；龍骨核心變亮變寬；背上蓋板滑開 |
 
+**第二季旗艦：藍鵲／Blue Magpie（id `magpie`，暫名，2026-12-05）**。臺灣藍鵲：淡水河口兩岸山坡上常見的留鳥，黑色的頭、紅嘴、比身體還長的白尖尾羽（一般名詞，原創的造型與名稱）。上任的同時黑鳶退回順風系高階（`inSeason`，退役版拿掉了轉向跟手 ×1.3，`KART-META.md` §7.1）。
+
+| | 內容 |
+| --- | --- |
+| 等級 | 賽季旗艦（`tier: 'flagship'`），`season: 2`；車系迴流系（甩尾）；卡丁車 |
+| 數值 | 極速 +2、加速 +2、操控 0、集氣 +2、重量 +1（超出預算 +6），極速再 ×1.006（標準的 +2.6%，仍是全場直線最快）、加速再 ×1.049 |
+| 代價（`FLAGSHIP_2_TRAITS`） | 轉向跟手 2.2 倍、甩尾放開回正慢 17%、甩尾磨速 ×1.046、撞牆掉速 ×1.48、擦牆 ×1.4、撞牆後集氣只留 0.65 倍、貼牆滑行角度 ×0.73 |
+| 量到的 | 頂尖腳本 32 張（含反向）21 張第一、平均領先 0.34%、單張最多 3.07%；新手腳本 8 張只有 1 張第一（`KART-META.md` §7） |
+| 造型（`flagshipBodies.ts` 的 `magpie`） | 深藍＋黑頭罩＋紅色＋白色發光（`kartTokens.ts`）：淚滴形車身、座艙前的黑頭罩與冠羽、紅色鳥喙車鼻、紅色端板的低前翼、收在車側的短後掠翼、壓在兩個噴口上的三條白尖長尾羽（中間最長）、車底發光龍骨；號碼在車鼻上（尾羽與翅膀上不再加號碼與發光條：零件數 31，和黑鳶一樣，`KART-PERF.md` §32）；標誌是頭罩加長尾（`kartModel.ts` 的 `MARKS`） |
+| N2O 變身 | 三條尾羽扇形張開並上揚（像滑翔時張開的尾巴）、短翼張開傾斜、頭罩冠羽立起、鳥喙前伸、龍骨核心變亮變寬、背上蓋板滑開 |
+
+畫風照 §4.2（#99、#104）：切面車身、程式產生、每台一個霓虹色、號碼與抽象標誌；零件數與黑鳶相當（比賽 draw calls 對照見 `KART-PERF.md` §32）。
+
+**換季的標記**（`shared/kart/season.ts`）：`SEASON_RELEASES` 記每一季帶來的賽道與車（第二季：北投、八里、藍鵲）。`/kart` 選單在賽道選單旁一個「第 2 季」標籤，這季的新賽道（含反向）在選單裡是「名稱 · NEW」；車庫標題旁「第 2 季」、這季的新車在卡片上「· NEW」、選中時多一個 NEW 標籤。都跟著 `CURRENT_SEASON`，下一季 +1 就換成下一季的。
+
 **賽季的資料結構**（`shared/kart/karts.ts`）：`KART_SEASONS` 每季一筆（季數、旗艦、`retired`：退役後的等級、數值與倍率），`CURRENT_SEASON` 是現在第幾季。`inSeason(spec)` 把**過季的旗艦換成退役版**（第一季的黑鳶退役後是順風系高階：極速 +2、加速 +1、操控 −2、集氣 −1、重量 −1，總和回到 0，只留一點靈敏），所以 `kartSpec()`、車庫、伺服器讀到的都是當季的樣子。**沒有時間機制**：新旗艦上市是一次發版（加一筆 `KART_SEASONS`、把 `CURRENT_SEASON` +1、加新車與造型），舊旗艦同時降級。車款 id 永遠不變（紀錄與幽靈車照 id 存）。
 
 **解鎖**：要等帳號（F1）上線才做；**目前全部開放**，車庫的說明也這麼寫。多人房與電腦車都可能抽到旗艦（`roster.ts`、`RoomBots.tsx` 從 `KART_IDS` 抽）；伺服器的速度上限 `speedCapFor` 直接讀它的參數，所以自動包含它較高的極速。
@@ -314,7 +329,7 @@
 
 場景照所有賽道共用的建法（`art/steps.ts` 切段、`warm.ts` 預熱），沒有各自的地標建築；高台建築用 `kartTokens.ts` 的 `ledgeScene`（八里是風化柚木色）。
 
-**第二季旗艦與賽季切換（`CURRENT_SEASON` 2）先不上**（2026-12-03）：擁有者 2026-11-30「最要緊的是畫面卡頓延遲，只要畫面順暢，目前的功能就夠用」；旗艦的「每張圖平均領先 ≤ 1%、單張 ≤ 3.5%」要對全部 34 張賽道重量 `kart:meta`，WIP 的數值還沒量過。做到一半的旗艦「藍鵲」（暫名，造型、數值、車庫的「第 2 季」與 NEW 標記）留在遠端分支 `wip/kart-season-2-flagship`（commit `d3eddc2`），之後要上再從那裡接；在那之前黑鳶仍是當季旗艦、`CURRENT_SEASON` 仍是 1。
+**第二季旗艦與賽季切換**：2026-12-03 先擱著（擁有者「只要畫面順暢，目前的功能就夠用」、旗艦還沒對全部賽道量過），**2026-12-05 上線**（`feat/kart-season-2-flagship`）：藍鵲上任、`CURRENT_SEASON` 2、選單與車庫的「第 2 季」與 NEW（§4.4）。數值對全部 32 張（16 張＋反向）量過（`KART-META.md` §7）；WIP 分支 `wip/kart-season-2-flagship` 只取了造型、賽季標記與字串，數值重調。
 
 ## 5. 道具
 

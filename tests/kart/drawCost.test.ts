@@ -19,6 +19,7 @@ import { raceTrack } from '../../shared/kart/tracks/registry.ts'
 import type { Track } from '../../shared/kart/track.ts'
 import { createKartEffects } from '../../src/kart/art/effects.ts'
 import { buildKartModel } from '../../src/kart/art/kartModel.ts'
+import { loadBodies } from '../../src/kart/art/bodyLoad.ts'
 import { createKartPools } from '../../src/kart/art/kartPools.ts'
 import { createPuffs } from '../../src/kart/art/puffs.ts'
 import { createSpeedLines } from '../../src/kart/art/speedLines.ts'
@@ -230,6 +231,29 @@ describe('draw cost', () => {
   // 2026-12-03 (docs/KART-PERF.md §26, ROADMAP Q6): a new track draws no more of its own than the
   // heaviest there was (Datun Hill): every visible mesh of the track's scene, an instanced one with
   // instances counted once
+  // 2026-12-05 (docs/KART-PERF.md §32): the second season's flagship, near (every part its own draw)
+  it('the blue magpie draws no more parts, nor more triangles, than the black kite', async () => {
+    await loadBodies(['kite', 'magpie'])
+    const count = (body: 'kite' | 'magpie') => {
+      const kart = buildKartModel(true, false, body, 'heart', { driver: 'low' })
+      kart.update({ ...LOOK, speed: 20 }, 1 / 60)
+      let parts = 0
+      let triangles = 0
+      kart.group.traverse((object) => {
+        if (!(object instanceof Mesh)) return
+        parts++
+        const { geometry } = object
+        triangles += (geometry.index?.count ?? geometry.getAttribute('position').count) / 3
+      })
+      kart.dispose()
+      return { parts, triangles }
+    }
+    const kite = count('kite')
+    const magpie = count('magpie')
+    expect(magpie.parts).toBeLessThanOrEqual(kite.parts)
+    expect(magpie.triangles).toBeLessThanOrEqual(kite.triangles)
+  })
+
   it('season 2’s tracks draw no more meshes than Datun Hill', async () => {
     const drawn = async (id: string) => {
       const track = raceTrack(id) as Track
