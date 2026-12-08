@@ -21,21 +21,30 @@ const spike = (page: Page): Promise<SpikeReading | null> =>
   page.evaluate(() => (window as unknown as { __kartSpike?: SpikeReading }).__kartSpike ?? null)
 
 /**
- * 2026-11-22 (#129): each name tag shown and its kart's wheels as drawn, in page pixels: the tag's
- * bottom centre and how far above the wheels it is. On a hill a tag at a fixed height sat metres
- * under (or over) its kart, off towards the distance
+ * 2026-11-22 (#129): each name tag shown and its kart's wheels as drawn, in the canvas's pixels: the
+ * tag's bottom centre and how far above the wheels it is. On a hill a tag at a fixed height sat
+ * metres under (or over) its kart, off towards the distance. 2026-12-05 (docs/KART-PERF.md §34): the
+ * scene draws the tags (WebGL) and says where it drew them in the same frame as the wheels
  */
+interface Box {
+  id: number
+  left: number
+  top: number
+  width: number
+  height: number
+}
 const tagGaps = (page: Page) =>
   page.evaluate(() => {
-    const race = (window as unknown as { __kartRace?: { wheels: { seat: number; x: number; y: number }[] } })
-      .__kartRace
-    const stage = document.querySelector('[data-testid="kart-race"] > [role="img"]')?.getBoundingClientRect()
-    if (!race || !stage) return []
+    const race = (
+      window as unknown as {
+        __kartRace?: { wheels: { seat: number; x: number; y: number }[]; tags: Box[] }
+      }
+    ).__kartRace
+    if (!race) return []
     return race.wheels.flatMap((wheel) => {
-      const tag = document.querySelector<HTMLElement>(`[data-tag="${wheel.seat}"]`)
-      if (!tag || tag.style.display === 'none') return []
-      const box = tag.getBoundingClientRect()
-      return [{ across: box.x + box.width / 2 - (stage.x + wheel.x), above: stage.y + wheel.y - box.bottom }]
+      const box = race.tags.find((tag) => tag.id === wheel.seat)
+      if (!box) return []
+      return [{ across: box.left + box.width / 2 - wheel.x, above: wheel.y - (box.top + box.height) }]
     })
   })
 

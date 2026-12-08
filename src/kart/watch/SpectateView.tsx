@@ -2,7 +2,8 @@
 // or never sat down) and for a racer who has finished or dropped out. Every joined socket already
 // gets every kart's frames (docs/KART-NETCODE.md §2): they are drawn as a racer draws the others
 // (remotes.ts, 100 ms behind), and the camera follows the kart chosen, from behind or from above.
-import { SOCIAL_SEAT } from '../../components/social/bus.ts'
+import { addSeatAnchor } from '../../components/social/bus.ts'
+import type { TagLabel, TagRect } from '../art/nameTags.ts'
 import { loadoutOfByte } from '../../../shared/kart/karts.ts'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KartView } from '../../../shared/games/kart/types.ts'
@@ -38,8 +39,6 @@ import {
   Fallback,
   MapCorner,
   WatchTop,
-  NameTag,
-  TagLayer,
   TopLeft,
   WatchControls,
   WatchedItem,
@@ -47,7 +46,7 @@ import {
   WatchPage,
   WatchStage,
 } from './WatchParts.tsx'
-import { placeTags, TAG_HEIGHT, useWatchKeys } from './watchDom.ts'
+import { useWatchKeys } from './watchDom.ts'
 import { useCloseCountdown } from '../ui/useCloseCountdown.ts'
 import { CloseCountdown } from '../ui/RaceShow.tsx'
 import { KART_FLOW_MESSAGES } from '../../../shared/kart/i18n.flow.ts'
@@ -89,7 +88,9 @@ export interface SpectateViewProps {
 export default function SpectateView({ view, realtime, nameOf, onClose, outfitOf }: SpectateViewProps) {
   const t = useT()
   const stage = useRef<HTMLDivElement>(null)
-  const tagLayer = useRef<HTMLDivElement>(null)
+  /** 2026-12-05 (docs/KART-PERF.md §34): the names the scene draws, and where it drew them */
+  const tagLabels = useRef<readonly TagLabel[]>([])
+  const shownTags = useRef<readonly TagRect[]>([])
   const minimap = useRef<MinimapHandle>(null)
   const [failure, setFailure] = useState(() => !supportsWebGL2())
   const track = useMemo(() => raceTrack(view.track), [view.track])
@@ -128,7 +129,21 @@ export default function SpectateView({ view, realtime, nameOf, onClose, outfitOf
     latest.current = view
     followRef.current = follow
     overheadRef.current = overhead
+    const labels = view.racers.map((one): TagLabel => ({ id: one.seat, text: nameOf(one.seat), look: 'watch' }))
+    if (JSON.stringify(labels) !== JSON.stringify(tagLabels.current)) tagLabels.current = labels
   })
+  // The emotes of someone racing float by their kart's name tag, drawn by the scene
+  useEffect(
+    () =>
+      addSeatAnchor((seat) => {
+        const box = shownTags.current.find((tag) => tag.id === seat)
+        const where = stage.current?.getBoundingClientRect()
+        return box && where
+          ? new DOMRect(where.left + box.left, where.top + box.top, box.width, box.height)
+          : null
+      }),
+    [],
+  )
 
   /** The broadcast off, the camera left on the kart it was showing */
   const takeOver = () => {
@@ -333,15 +348,10 @@ export default function SpectateView({ view, realtime, nameOf, onClose, outfitOf
           }
         },
         drawn(scene, frame) {
-          const shown = frame.karts.filter((kart) => kart.id !== frame.follow)
-          const points = scene.tagPoints(
-            shown.map((kart) => kart.id),
-            TAG_HEIGHT,
-          )
-          placeTags(
-            tagLayer.current,
-            shown.map((kart, i) => ({ seat: kart.id, at: points[i] ?? null })),
-          )
+          // 2026-12-05 (docs/KART-PERF.md §34): the scene draws the names over the karts
+          scene.nameTags(tagLabels.current)
+          scene.hideTag(frame.follow)
+          shownTags.current = scene.tagRects()
           const followed = frame.karts.find((kart) => kart.id === frame.follow)
           if (followed) {
             const gate = frames.current.get(followed.id)?.nextGate ?? 0
@@ -459,13 +469,6 @@ export default function SpectateView({ view, realtime, nameOf, onClose, outfitOf
           onRetry={load.retry}
         />
       )}
-      <TagLayer ref={tagLayer} aria-hidden="true">
-        {view.racers.map((one) => (
-          <NameTag key={one.seat} data-tag={one.seat} {...{ [SOCIAL_SEAT]: one.seat }} style={{ display: 'none' }}>
-            {nameOf(one.seat)}
-          </NameTag>
-        ))}
-      </TagLayer>
       <WatchTop>
         <TopLeft>
           {!directing && (

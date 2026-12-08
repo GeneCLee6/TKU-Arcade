@@ -64,7 +64,8 @@ import {
   type DriverId,
 } from '../../../shared/kart/karts.ts'
 import type { KartBody } from '../bodies.ts'
-import type { OtherKart, ScreenPoint } from '../Scene.ts'
+import type { OtherKart } from '../Scene.ts'
+import type { TagLabel, TagRect } from '../art/nameTags.ts'
 import { skidStrength } from '../feelFx.ts'
 import {
   confirmsForeseen,
@@ -92,12 +93,13 @@ export const SLOW_RTT_MS = 300
 const SILENT_MS = 5_000
 /** A connection is called unstable once it has looked so for this long */
 const UNSTABLE_AFTER_MS = 1_500
-/** Name tags float this high over a kart, metres */
-const TAG_HEIGHT = 2.4
-
 export interface NameTag {
   readonly seat: number
-  readonly at: ScreenPoint
+  /**
+   * 2026-12-05 (docs/KART-PERF.md §34): where its name tag was drawn (the scene draws the tags, by
+   * WebGL), CSS pixels from the canvas's top left; null when not drawn (off screen)
+   */
+  readonly box: TagRect | null
   /** Where the kart is on the track, for the minimap (2026-11-18) */
   readonly x: number
   readonly z: number
@@ -158,6 +160,8 @@ export interface RaceNetOptions {
    * it on its place on the grid before any frame of its own has come; null when not known
    */
   readonly lookOf?: (seat: number) => { kart: KartBody; driver: DriverId; outfit?: OutfitId } | null
+  /** 2026-12-05 (docs/KART-PERF.md §34): the names the scene draws over the other karts */
+  readonly tagLabels?: () => readonly TagLabel[]
 }
 
 /** A kart on the grid with no frame of its own yet (onGrid): standing still, the default kart */
@@ -224,6 +228,8 @@ export interface RaceDebug {
    * that its name tag sits right over it, hills included)
    */
   wheels: { seat: number; x: number; y: number }[]
+  /** 2026-12-05 (docs/KART-PERF.md §34): the name tags as the scene drew them, CSS pixels */
+  tags: readonly TagRect[]
 }
 
 declare global {
@@ -274,6 +280,7 @@ export function createRaceNet(options: RaceNetOptions): RaceNet {
     foreseen: 0,
     confirmed: 0,
     wheels: [],
+    tags: [],
   }
   window.__kartRace = debug
   // The item race (e9-t05, e9-t06a)
@@ -813,19 +820,21 @@ export function createRaceNet(options: RaceNetOptions): RaceNet {
       return { ...hitFrameOf(feed.effects, read.effects, now, where, seat), cues }
     },
     drawn(scene) {
+      // The scene draws the names over the karts as it drew them (their height on a hill)
+      scene.nameTags(options.tagLabels?.() ?? [])
       if (!tagListener) return
-      // Over each kart as the scene drew it (its height on a hill), not over its x and z at 0 m
       const seats = poses.map((pose) => pose.seat)
-      const points = scene.tagPoints(seats, TAG_HEIGHT)
       const wheels = scene.tagPoints(seats, 0)
+      const boxes = scene.tagRects()
+      debug.tags = boxes
       debug.wheels = seats.flatMap((one, index) => {
         const at = wheels[index]
         return at ? [{ seat: one, x: at.x, y: at.y }] : []
       })
       tagListener(
-        poses.map((pose, index) => ({
+        poses.map((pose) => ({
           seat: pose.seat,
-          at: points[index] ?? null,
+          box: boxes.find((box) => box.id === pose.seat) ?? null,
           x: pose.x,
           z: pose.z,
         })),

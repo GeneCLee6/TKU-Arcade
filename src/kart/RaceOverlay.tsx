@@ -11,6 +11,7 @@ import type { SpikeTrial } from './spikeLoop.ts'
 import { Celebration, LapSplitCard } from './ui/RaceShow.tsx'
 import { formatDelta, useLapSplit } from './ui/lapSplit.ts'
 import { holdBox, writeHeldText } from './ui/domText.ts'
+import { formatRunning } from './ui/runningTime.ts'
 
 type KartT = (key: KartMessageKey, params?: MessageParams) => string
 
@@ -29,8 +30,8 @@ export const RaceClock = forwardRef<RaceClockHandle, { t: KartT; trial: SpikeTri
     const lap = useRef<HTMLSpanElement>(null)
     useImperativeHandle(ref, () => ({
       set(totalSeconds, lapSeconds) {
-        writeHeldText(total.current, formatTime(totalSeconds))
-        writeHeldText(lap.current, formatTime(lapSeconds))
+        writeHeldText(total.current, formatRunning(totalSeconds))
+        writeHeldText(lap.current, formatRunning(lapSeconds))
       },
     }))
     // 2026-12-04 (docs/KART-PERF.md §29): the two running times, each the root of its own layout
@@ -54,13 +55,13 @@ export const RaceClock = forwardRef<RaceClockHandle, { t: KartT; trial: SpikeTri
         <Row>
           <Label>{t('kart.race.time')}</Label>
           <Time>
-            <Held ref={total}>{formatTime(0)}</Held>
+            <Held ref={total}>{formatRunning(0)}</Held>
           </Time>
         </Row>
         <Row>
           <Label>{t('kart.race.thisLap')}</Label>
           <Time>
-            <Held ref={lap}>{formatTime(0)}</Held>
+            <Held ref={lap}>{formatRunning(0)}</Held>
           </Time>
         </Row>
         {last !== null && (

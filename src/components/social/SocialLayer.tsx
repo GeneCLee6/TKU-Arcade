@@ -36,7 +36,7 @@ import { REACTION_FLOAT_MS, type FloatingReaction } from '../../lib/reactions.ts
 import { displayType } from '../../styles/esports.ts'
 import { color, fontSize, space } from '../../styles/tokens.ts'
 import { VisuallyHidden } from '../VisuallyHidden.ts'
-import { onOpenPlayerCard, SOCIAL_MEMBER, SOCIAL_SEAT } from './bus.ts'
+import { onOpenPlayerCard, seatAnchor, SOCIAL_MEMBER, SOCIAL_SEAT } from './bus.ts'
 import { EMOTE_GLYPHS } from './glyphs.ts'
 import { ReactionGate } from './reactionGate.ts'
 import { playSocial } from './sound.ts'
@@ -278,15 +278,18 @@ function anchorOf(member: RoomMember | undefined): DOMRect | null {
   for (const element of candidates) {
     const rect = element.getBoundingClientRect()
     if (rect.width === 0 && rect.height === 0) continue
-    if (rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth) {
-      continue
-    }
+    if (offPage(rect)) continue
     // Inside a closed drawer, or under a modal: not where anyone looks
     if (element.closest('[inert], [hidden]')) continue
     return rect
   }
-  return null
+  // A race's name tag, drawn by WebGL (bus.ts seatAnchor)
+  const tag = member.seat === null ? null : seatAnchor(member.seat)
+  return tag && !offPage(tag) ? tag : null
 }
+
+const offPage = (rect: DOMRect) =>
+  rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth
 
 /**
  * Each member's latest reaction, by their name or seat, followed every frame while any shows (a
