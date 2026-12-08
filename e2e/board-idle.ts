@@ -6,13 +6,16 @@
 // one a tap waits behind. `no-anim` measures the same screen with every animation and transition off:
 // the difference is what the animations cost. Needs the built site on the Worker (see board-inp.ts).
 //
-//   npm run perf:idle -- promotion,kite [as-is,no-anim] [--base http://localhost:5281]
+//   npm run perf:idle -- promotion,kite [as-is,no-anim] [--base http://localhost:5281] [--screen fhd]
+//
+// 2026-12-08 (docs/BOARD-PERF.md): `--screen fhd` a full HD desktop (1920x1080, mouse, CPU not slowed)
 import { chromium } from '@playwright/test'
 
 const args = process.argv.slice(2)
 const at = args.indexOf('--base')
 const base = at >= 0 ? args[at + 1] : 'http://localhost:5281'
-const plain = args.filter((arg, index) => !arg.startsWith('--') && args[index - 1] !== '--base')
+const desktop = args[args.indexOf('--screen') + 1] === 'fhd' && args.includes('--screen')
+const plain = args.filter((arg, index) => !arg.startsWith('--') && args[index - 1] !== '--base' && args[index - 1] !== '--screen')
 const games = (plain[0] ?? 'promotion').split(',')
 const variants = (plain[1] ?? 'as-is,no-anim').split(',')
 
@@ -24,15 +27,14 @@ for (const game of games) {
   for (const variant of variants) {
     const context = await browser.newContext({
       locale: 'en-US',
-      viewport: { width: 390, height: 844 },
-      deviceScaleFactor: 3,
-      isMobile: true,
-      hasTouch: true,
+      ...(desktop
+        ? { viewport: { width: 1920, height: 1080 } }
+        : { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }),
     })
     await context.addInitScript(() => localStorage.setItem('tku-arcade.nickname', 'Ann'))
     const page = await context.newPage()
     const cdp = await context.newCDPSession(page)
-    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+    if (!desktop) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
     const response = await page.request.post(`${base}/api/rooms`, {
       data: { gameId: game, bots: { count: 3, level: 'normal' } },
     })

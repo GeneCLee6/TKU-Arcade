@@ -11,7 +11,7 @@
 //   members     bluff with 3 people: the phone dock's "Members", then Esc
 //
 //   npm run build && npx vite preview --port 5281
-//   npm run perf:taps -- [cell,cell-full,emote,quick,members] [--screen phone|desktop] [--rounds 8]
+//   npm run perf:taps -- [cell,cell-full,emote,quick,members] [--screen phone|desktop|fhd] [--rounds 8]
 //        [--base http://localhost:5281]
 //
 // `phone` (the default) is 390x844 at 3x, touch, the CPU slowed 4x, as in board-inp.ts.
@@ -25,12 +25,14 @@ const option = (name: string, fallback: string) => {
 }
 const base = option('base', 'http://localhost:5281')
 const rounds = Number(option('rounds', '8'))
-const screen = option('screen', 'phone') as 'phone' | 'desktop'
+const screen = option('screen', 'phone') as 'phone' | 'desktop' | 'fhd'
 const plain = args.filter((arg, index) => !arg.startsWith('--') && !args[index - 1]?.startsWith('--'))
 const scenarios = (plain[0] ?? 'cell,cell-full,emote,quick,members').split(',')
 
 const SCREENS = {
   desktop: { options: { viewport: { width: 1280, height: 720 } }, cpu: 1 },
+  // 2026-12-08 (docs/BOARD-PERF.md): a full HD desktop, the owner's own screen
+  fhd: { options: { viewport: { width: 1920, height: 1080 } }, cpu: 1 },
   phone: {
     options: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true },
     cpu: 4,

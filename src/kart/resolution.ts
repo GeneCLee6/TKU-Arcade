@@ -9,6 +9,14 @@
 // in a row is `starved`: the scene then gives up the picture's own smoothing (post.ts's multisampled
 // buffer, the dearest pass on a phone's GPU), once, for the rest of the race. Again never on a
 // machine that keeps up.
+//
+// 2026-12-08 (docs/KART-PERF.md §35): a desktop whose GPU is the limit (an integrated one at full HD
+// on high) settles a step below the top, and every BLOCK_SECONDS it tried the top again: a second
+// or two of frames two vsyncs long each time, the race's stutter. A step up is now on trial for
+// TRIAL_SECONDS: any second short of STEADY_FPS in that time takes it straight back down (not only
+// one under LOW_FPS), and each failed trial in a row keeps the ratio out of reach twice as long as the
+// last (up to MAX_BLOCK_SECONDS), a cap of its own that a later step down (with its own, shorter
+// block) does not lift. A machine that keeps up never steps, so never tries: as before.
 
 /** Frames a second below which the picture gets smaller */
 export const LOW_FPS = 50
@@ -17,7 +25,11 @@ export const STEADY_FPS = 57
 /** Seconds of steady frames before a step up */
 const STEADY_SECONDS = 4
 /** How long a ratio found too slow stays out of reach, seconds */
-const BLOCK_SECONDS = 30
+export const BLOCK_SECONDS = 30
+/** Seconds after a step up in which a second short of STEADY_FPS takes it back down */
+export const TRIAL_SECONDS = 5
+/** The longest a ratio stays out of reach after failed trials in a row, seconds */
+export const MAX_BLOCK_SECONDS = 480
 /** A step down or up, as a share of the ratio */
 const STEP = 0.85
 /** The smallest ratio, as a share of the quality's own */
@@ -42,6 +54,13 @@ export interface Resolution {
   readonly blocked: number
   /** Seconds in a row too slow at the smallest ratio */
   readonly starved: number
+  /** Seconds left of a step up's trial (0: none) */
+  readonly trial: number
+  /** How long the next failed trial keeps its ratio out of reach, seconds */
+  readonly blockFor: number
+  /** The lowest ratio whose trial failed, and how many more seconds it stays out of reach */
+  readonly cap: number
+  readonly capped: number
 }
 
 export const startResolution = (top: number): Resolution => ({
@@ -53,6 +72,10 @@ export const startResolution = (top: number): Resolution => ({
   ceiling: Infinity,
   blocked: 0,
   starved: 0,
+  trial: 0,
+  blockFor: BLOCK_SECONDS,
+  cap: Infinity,
+  capped: 0,
 })
 
 const round = (ratio: number) => Math.round(ratio * 100) / 100
@@ -67,17 +90,29 @@ export function nextResolution(state: Resolution, frameSeconds: number): Resolut
   const blocked = Math.max(0, state.blocked - seconds)
   const ceiling = blocked > 0 ? state.ceiling : Infinity
   const floor = round(state.top * MIN_SHARE)
-  const fresh = { ...state, frames: 0, seconds: 0, blocked, ceiling, starved: 0 }
-  if (fps < LOW_FPS) {
-    if (state.ratio <= floor) return { ...fresh, steady: 0, starved: state.starved + seconds }
-    return {
+  const trial = Math.max(0, state.trial - seconds)
+  const capped = Math.max(0, state.capped - seconds)
+  const cap = capped > 0 ? state.cap : Infinity
+  // On trial, short of steady is too slow: a step up that cannot hold 60 goes straight back
+  const failed = state.trial > 0 && fps < STEADY_FPS
+  // A trial passed with no failed one still in force: the failures in a row are over
+  const blockFor = state.trial > 0 && trial === 0 && !failed && cap === Infinity ? BLOCK_SECONDS : state.blockFor
+  const fresh = { ...state, frames: 0, seconds: 0, blocked, ceiling, starved: 0, trial, blockFor, cap, capped }
+  if (fps < LOW_FPS || failed) {
+    if (state.ratio <= floor) return { ...fresh, steady: 0, starved: state.starved + seconds, trial: 0 }
+    const down = {
       ...fresh,
       ratio: Math.max(floor, round(state.ratio * STEP)),
       steady: 0,
       // The ratio just left was too slow: not again for a while
       ceiling: state.ratio,
       blocked: BLOCK_SECONDS,
+      trial: 0,
     }
+    if (!failed) return down
+    // A failed trial: its ratio stays out of reach twice as long as the last failed one's
+    const block = Math.min(MAX_BLOCK_SECONDS, state.blockFor * 2)
+    return { ...down, blocked: block, blockFor: block, cap: Math.min(cap, state.ratio), capped: block }
   }
   if (fps < STEADY_FPS || state.ratio >= state.top) return { ...fresh, steady: 0 }
   const steady = state.steady + seconds
@@ -85,6 +120,6 @@ export function nextResolution(state: Resolution, frameSeconds: number): Resolut
   // (Within a hair of the top, the top itself: the steps are rounded)
   const raised = round(state.ratio / STEP)
   const up = raised >= state.top - 0.03 ? state.top : raised
-  if (up >= ceiling - 0.03) return { ...fresh, steady: 0 }
-  return { ...fresh, ratio: up, steady: 0 }
+  if (up >= Math.min(ceiling, cap) - 0.03) return { ...fresh, steady: 0 }
+  return { ...fresh, ratio: up, steady: 0, trial: TRIAL_SECONDS }
 }

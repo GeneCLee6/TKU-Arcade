@@ -10,7 +10,7 @@
 //
 //   npm run build && npx vite preview --port 5281
 //   npm run perf:board -- [--base http://localhost:5281]
-//        [--games promotion,holdem] [--screens desktop,phone] [--rounds 10] [--json out.json]
+//        [--games promotion,holdem] [--screens desktop,fhd,phone] [--rounds 10] [--json out.json]
 //
 // `desktop` is 1280x720; `phone` is 390x844 at 3x, touch, with the CPU slowed 4x (DevTools'
 // Emulation.setCPUThrottlingRate). Animations are left on (no reduced motion).
@@ -50,6 +50,8 @@ const games = option('games', ['lobby', 'waiting', ...Object.keys(GAMES)].join('
 
 const SCREENS = {
   desktop: { options: { viewport: { width: 1280, height: 720 } }, cpu: 1 },
+  // 2026-12-08 (docs/BOARD-PERF.md): a full HD desktop, the owner's own screen
+  fhd: { options: { viewport: { width: 1920, height: 1080 } }, cpu: 1 },
   phone: {
     options: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true },
     cpu: 4,
