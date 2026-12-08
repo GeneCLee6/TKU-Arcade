@@ -184,7 +184,7 @@ export default function ReplayView({
 }: ReplayViewProps) {
   const t = useT()
   const stage = useRef<HTMLDivElement>(null)
-  /** 2026-12-05 (docs/KART-PERF.md §33): the names the scene draws over the karts */
+  /** 2026-12-05 (docs/KART-PERF.md §34): the names the scene draws over the karts */
   const tagLabels = useRef<readonly TagLabel[]>([])
   const minimap = useRef<MinimapHandle>(null)
   const [failure, setFailure] = useState(() => !supportsWebGL2())
@@ -455,7 +455,7 @@ export default function ReplayView({
           }
         },
         drawn(scene, frame) {
-          // 2026-12-05 (docs/KART-PERF.md §33): the scene draws the names over the karts
+          // 2026-12-05 (docs/KART-PERF.md §34): the scene draws the names over the karts
           scene.nameTags(tagLabels.current)
           scene.hideTag(frame.follow)
           const followed = frame.karts.find((kart) => kart.id === frame.follow)

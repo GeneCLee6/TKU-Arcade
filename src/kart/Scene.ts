@@ -235,7 +235,7 @@ export interface KartScene {
    */
   tagPoints(ids: readonly number[], above: number): ScreenPoint[]
   /**
-   * 2026-12-05 (docs/KART-PERF.md §33, art/nameTags.ts): the names drawn over the other karts, by
+   * 2026-12-05 (docs/KART-PERF.md §34, art/nameTags.ts): the names drawn over the other karts, by
    * WebGL on top of every frame (`TAG_HEIGHT` over each kart, a fixed size on the screen)
    */
   nameTags(labels: readonly TagLabel[]): void
@@ -612,7 +612,7 @@ export function* kartSceneSteps(
     const { clientWidth: width, clientHeight: height } = container
     return { x: ((projected.x + 1) / 2) * width, y: ((1 - projected.y) / 2) * height }
   }
-  // 2026-12-05 (docs/KART-PERF.md §33): the other karts' names, drawn over the finished picture
+  // 2026-12-05 (docs/KART-PERF.md §34): the other karts' names, drawn over the finished picture
   const tags = createNameTags()
   const tagAt = (id: number): ScreenPoint => {
     const at = otherKarts.get(id)?.group.position

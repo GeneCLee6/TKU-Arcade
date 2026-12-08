@@ -104,6 +104,9 @@ const frameRate = option('rate', 'auto')
 // 2026-12-03 (docs/KART-PERF.md §26): `--fixed` turns the race's own shedding off (settings
 // `autoQuality`), so that two tracks are compared at the same picture, the quality's own
 const fixedQuality = args.includes('--fixed')
+// 2026-12-05 (docs/KART-PERF.md §33): `--body magpie` races the player in that vehicle (the garage's
+// pick, `tku-arcade.kart.body`), so that one vehicle's model is weighed against another's
+const bodyOption = option('body', '')
 const inRoom = args.includes('--room')
 // 2026-12-04 (docs/KART-PERF.md §29): `--trial` races the time trial alone (/kart?track=…, the free
 // run's own trial, driven by the autopilot) instead of a race against the computer
@@ -276,7 +279,7 @@ function countWebGL() {
 const MB = (bytes) => Number((bytes / 1e6).toFixed(1))
 
 /**
- * 2026-12-05 (docs/KART-PERF.md §33): the page's composited layers as the compositor has them now
+ * 2026-12-05 (docs/KART-PERF.md §34): the page's composited layers as the compositor has them now
  * (CDP LayerTree), all and those drawing content of their own; null when none came in 3 s
  */
 async function countLayers(cdp) {
@@ -377,13 +380,14 @@ async function newPage(screenName, quality) {
   if (traceSeconds > 0) await context.addInitScript(reactCounter)
   await context.addInitScript(countSockets)
   if (netRtt > 0 || netJitter > 0) await context.addInitScript(slowSocket, [netRtt, netJitter])
-  await context.addInitScript(([level, jank, rate, fixed]) => {
+  await context.addInitScript(([level, jank, rate, fixed, body]) => {
     localStorage.setItem('tku-arcade.kart.quality', level)
+    if (body) localStorage.setItem('tku-arcade.kart.body', body)
     localStorage.setItem('tku-arcade.language', 'en')
     const settings = { ...(rate !== 'auto' ? { frameRate: rate } : {}), ...(fixed ? { autoQuality: false } : {}) }
     if (Object.keys(settings).length > 0) localStorage.setItem('tku-arcade.kart.settings', JSON.stringify(settings))
     if (jank) window.__kartJank = true
-  }, [quality, sceneName === 'jank' || sceneName === 'entry' || sceneName === 'small', frameRate, fixedQuality])
+  }, [quality, sceneName === 'jank' || sceneName === 'entry' || sceneName === 'small', frameRate, fixedQuality, bodyOption])
   const page = await context.newPage()
   // A page that fails mid-run says so (a race that stops early is otherwise a short, odd row)
   page.on('pageerror', (error) => console.log(`  page error: ${error.message}`))

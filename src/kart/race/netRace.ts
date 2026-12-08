@@ -96,7 +96,7 @@ const UNSTABLE_AFTER_MS = 1_500
 export interface NameTag {
   readonly seat: number
   /**
-   * 2026-12-05 (docs/KART-PERF.md §33): where its name tag was drawn (the scene draws the tags, by
+   * 2026-12-05 (docs/KART-PERF.md §34): where its name tag was drawn (the scene draws the tags, by
    * WebGL), CSS pixels from the canvas's top left; null when not drawn (off screen)
    */
   readonly box: TagRect | null
@@ -160,7 +160,7 @@ export interface RaceNetOptions {
    * it on its place on the grid before any frame of its own has come; null when not known
    */
   readonly lookOf?: (seat: number) => { kart: KartBody; driver: DriverId; outfit?: OutfitId } | null
-  /** 2026-12-05 (docs/KART-PERF.md §33): the names the scene draws over the other karts */
+  /** 2026-12-05 (docs/KART-PERF.md §34): the names the scene draws over the other karts */
   readonly tagLabels?: () => readonly TagLabel[]
 }
 
@@ -228,7 +228,7 @@ export interface RaceDebug {
    * that its name tag sits right over it, hills included)
    */
   wheels: { seat: number; x: number; y: number }[]
-  /** 2026-12-05 (docs/KART-PERF.md §33): the name tags as the scene drew them, CSS pixels */
+  /** 2026-12-05 (docs/KART-PERF.md §34): the name tags as the scene drew them, CSS pixels */
   tags: readonly TagRect[]
 }
 

@@ -1,5 +1,5 @@
 /**
- * 2026-12-05 (docs/KART-PERF.md §33): a running time to the tenth of a second (`1:23.4`), cut down
+ * 2026-12-05 (docs/KART-PERF.md §34): a running time to the tenth of a second (`1:23.4`), cut down
  * rather than rounded (it never shows a time not reached yet). Written each frame to the thousandth,
  * the text changed every frame, and the page under the race was painted and its layers sorted out
  * again every frame; to the tenth it changes ten times a second. Times that stand (a lap, the

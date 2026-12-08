@@ -288,7 +288,7 @@ export default function RaceView({
   const foreseenAt = useRef(-Infinity)
   const minimap = useRef<MinimapHandle>(null)
   const clock = useRef<RaceClockHandle>(null)
-  /** 2026-12-05 (docs/KART-PERF.md §33): the names the scene draws over the other karts */
+  /** 2026-12-05 (docs/KART-PERF.md §34): the names the scene draws over the other karts */
   const tagLabels = useRef<readonly TagLabel[]>([])
   /** Where the scene drew them in the last frame (the emotes float by them) */
   const shownTags = useRef<readonly NameTag[]>([])

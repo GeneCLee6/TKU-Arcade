@@ -1,4 +1,4 @@
-// 2026-12-05 (docs/KART-PERF.md §33): the name tags over the other karts, drawn by WebGL on top of
+// 2026-12-05 (docs/KART-PERF.md §34): the name tags over the other karts, drawn by WebGL on top of
 // the finished picture instead of as page elements moved every frame. A tag moved by a CSS transform
 // that is not on a layer of its own made the browser sort the page's layers out again every frame
 // (layerize), and the canvas's frame then waited on that. Here every tag is one quad of a single mesh

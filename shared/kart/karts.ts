@@ -72,6 +72,8 @@ export const KART_IDS = [
   'cormorant',
   // 2026-11-21: the first season's flagship (KART_SEASONS)
   'kite',
+  // 2026-11-23: the second season's (KART_SEASONS); the kite is back within the budget
+  'magpie',
 ] as const
 export type KartId = (typeof KART_IDS)[number]
 
@@ -202,6 +204,32 @@ export const FLAGSHIP_TRAITS: KartTraits = {
   wallGaugeKeep: 0.4,
   // 2026-11-22: and it slides along a wall only half as steep (walls.ts): a wall hurts it more
   wallSlideAngle: 0.5,
+}
+
+/**
+ * What makes the second season's flagship what it is (2026-12-05, docs/KART-META.md §7), on top of
+ * its stats (over the budget like the first's: top speed, acceleration and drift charge two points
+ * each, and a point of weight). Where the first season's was a straight-line machine, this one
+ * pulls: the hardest out of a corner and off a wall of all (`acceleration` +4.9% on its two
+ * points), heavy enough to hold its line on a descent, and only a touch faster on a straight
+ * (`topSpeed`: 2.6% over the standard, the egret and the black kite 2%). And it is a handful: the
+ * steering follows the stick at once (2.2 times: a hand that shakes, shakes the kart), a drift lets
+ * go of its slip slowly (held too long it swings on past the corner), it scrubs more speed in a
+ * drift, and a wall takes far more of its speed. Measured, not guessed: 32 tracks (each and its
+ * reversed one), nine races each, about 90 sets tried; the master driver is quickest in it on 21,
+ * by 0.34% on the mean and 3.07% at most; a novice is not (npm run kart:meta)
+ */
+export const FLAGSHIP_2_TRAITS: KartTraits = {
+  topSpeed: 1.006,
+  acceleration: 1.049,
+  steerResponse: 2.199,
+  turnRate: 1.005,
+  driftScrub: 1.046,
+  driftRecoverRate: 0.829,
+  wallImpactLoss: 1.478,
+  wallScrapeDrag: 1.405,
+  wallGaugeKeep: 0.65,
+  wallSlideAngle: 0.726,
 }
 
 /**
@@ -390,6 +418,17 @@ export const KARTS: readonly KartSpec[] = [
     stats: { speed: 2, acceleration: 2, handling: 0, charge: 2, weight: 0 },
     traits: FLAGSHIP_TRAITS,
   },
+  // 2026-12-05, the second season's flagship (KART_SEASONS): over the budget on purpose, a drift
+  // machine that pulls out of a corner, and a handful to drive
+  {
+    id: 'magpie',
+    kind: 'kart',
+    series: 'drift',
+    tier: 'flagship',
+    season: 2,
+    stats: { speed: 2, acceleration: 2, handling: 0, charge: 2, weight: 1 },
+    traits: FLAGSHIP_2_TRAITS,
+  },
 ]
 
 // ── Seasons (2026-11-21, docs/KART-WORLD.md §4.4) ──────────────────────────────────────────────
@@ -416,17 +455,34 @@ export const KART_SEASONS: readonly KartSeason[] = [
   {
     season: 1,
     flagship: 'kite',
-    // Back within the budget: still a top-speed machine, still sharp, no longer over the points
+    // Back within the budget: still a top-speed machine, no longer over the points. 2026-12-05 (the
+    // second season, docs/KART-META.md §7): without the sharp steering it was to keep
+    // (`steerResponse` 1.3): exact hands made it the quickest of the rest on 12 of the 32 tracks,
+    // by up to 2.4%; without, on about as many but within 1.1%, a top expert and no more
     retired: {
       tier: 'expert',
       stats: { speed: 2, acceleration: 1, handling: -2, charge: -1, weight: -1 },
-      traits: { steerResponse: 1.3, wallImpactLoss: 1.2 },
+      traits: { wallImpactLoss: 1.2 },
+    },
+  },
+  // 2026-12-05 (owner: "an era has one kart everyone agrees is the quickest"): the second season.
+  // When a third begins, the magpie comes back within the budget as a drift machine
+  {
+    season: 2,
+    flagship: 'magpie',
+    retired: {
+      tier: 'expert',
+      stats: { speed: 1, acceleration: -1, handling: -2, charge: 2, weight: 1 },
+      traits: { driftRecoverRate: 0.9, wallImpactLoss: 1.2 },
     },
   },
 ]
 
-/** The season now: its flagship is the one over the budget */
-export const CURRENT_SEASON = 1
+/**
+ * The season now: its flagship is the one over the budget. 2026-12-05: the second (the blue magpie;
+ * the kite back within the budget, inSeason)
+ */
+export const CURRENT_SEASON = 2
 
 /**
  * A machine as it stands in season `now`: a flagship of an earlier season in its retired form, any

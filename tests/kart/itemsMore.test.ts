@@ -242,6 +242,8 @@ describe('when a computer kart uses the new items', () => {
   })
 })
 
+const PINNED_KARTS = ['comet', 'otter', 'whale', 'hermit', 'otter', 'kite', 'squid'] as const
+
 describe('computer karts race with the new items (2026-11-20)', () => {
   it('experts in a team item race use them, and every one finishes', () => {
     let now = 1_000_000
@@ -256,7 +258,13 @@ describe('computer karts race with the new items (2026-11-20)', () => {
       room,
       track: raceTrack(id)!,
       laps: 3,
-      bots: botSeats(drawBots(7, 11), 0, 'expert'),
+      // The vehicles the draw gave before 2026-12-05, pinned: a new vehicle at the end of KART_IDS
+      // reshuffles every draw (and put the humpback, the slowest to pick up speed, at the back)
+      bots: botSeats(
+        drawBots(7, 11).map((entry, seat) => ({ ...entry, kart: PINNED_KARTS[seat]! })),
+        0,
+        'expert',
+      ),
       players: [],
       seed: 11,
       now,

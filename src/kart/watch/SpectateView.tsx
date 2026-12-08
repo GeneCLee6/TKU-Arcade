@@ -88,7 +88,7 @@ export interface SpectateViewProps {
 export default function SpectateView({ view, realtime, nameOf, onClose, outfitOf }: SpectateViewProps) {
   const t = useT()
   const stage = useRef<HTMLDivElement>(null)
-  /** 2026-12-05 (docs/KART-PERF.md §33): the names the scene draws, and where it drew them */
+  /** 2026-12-05 (docs/KART-PERF.md §34): the names the scene draws, and where it drew them */
   const tagLabels = useRef<readonly TagLabel[]>([])
   const shownTags = useRef<readonly TagRect[]>([])
   const minimap = useRef<MinimapHandle>(null)
@@ -348,7 +348,7 @@ export default function SpectateView({ view, realtime, nameOf, onClose, outfitOf
           }
         },
         drawn(scene, frame) {
-          // 2026-12-05 (docs/KART-PERF.md §33): the scene draws the names over the karts
+          // 2026-12-05 (docs/KART-PERF.md §34): the scene draws the names over the karts
           scene.nameTags(tagLabels.current)
           scene.hideTag(frame.follow)
           shownTags.current = scene.tagRects()

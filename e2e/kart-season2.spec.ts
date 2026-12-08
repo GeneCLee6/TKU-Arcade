@@ -23,16 +23,20 @@ const prepare = async (page: Page) => {
   })
 }
 
-test('the two season 2 tracks open from the course picker', async ({ page }) => {
+// 2026-12-05 (docs/KART-WORLD.md §4.4): season 2 is the season now: the menu says so and marks its
+// two tracks (and their reversed ones) NEW
+test('the season and its two new tracks open from the course picker', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   await prepare(page)
   await page.goto('/kart')
   await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.getByTestId('kart-season-now')).toHaveText('Season 2')
   const picker = page.getByTestId('kart-course')
+  await expect(picker.locator('option[data-new]')).toHaveCount(4)
   for (const [id, name] of [
-    ['beitou', 'Beitou Hot Spring Climb'],
-    ['bali', 'Bali Left Bank'],
+    ['beitou', 'Beitou Hot Spring Climb · NEW'],
+    ['bali', 'Bali Left Bank · NEW'],
   ] as const) {
     await picker.selectOption(id)
     await expect(page).toHaveURL(new RegExp(`track=${id}`))

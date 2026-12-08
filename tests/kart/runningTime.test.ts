@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { formatRunning } from '../../src/kart/ui/runningTime.ts'
 
-describe('formatRunning (docs/KART-PERF.md §33)', () => {
+describe('formatRunning (docs/KART-PERF.md §34)', () => {
   it('shows a running time to the tenth, cut down rather than rounded', () => {
     expect(formatRunning(0)).toBe('0:00.0')
     expect(formatRunning(-1)).toBe('0:00.0')

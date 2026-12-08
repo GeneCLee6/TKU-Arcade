@@ -23,7 +23,7 @@ const spike = (page: Page): Promise<SpikeReading | null> =>
 /**
  * 2026-11-22 (#129): each name tag shown and its kart's wheels as drawn, in the canvas's pixels: the
  * tag's bottom centre and how far above the wheels it is. On a hill a tag at a fixed height sat
- * metres under (or over) its kart, off towards the distance. 2026-12-05 (docs/KART-PERF.md §33): the
+ * metres under (or over) its kart, off towards the distance. 2026-12-05 (docs/KART-PERF.md §34): the
  * scene draws the tags (WebGL) and says where it drew them in the same frame as the wheels
  */
 interface Box {

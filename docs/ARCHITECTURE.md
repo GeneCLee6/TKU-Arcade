@@ -2122,6 +2122,17 @@ AC-11.3 原本排在帳號（F1）之後；擁有者 2026-11-22 要「電競化�
 - **大獎賽與挑戰**：`cups.ts` 的 `season2`（北投 → 竹圍 → 廠區 → 八里）；`missions.ts` 多 `leftbank`（技巧，兩座高台）、`moongates`（大師，兩條直切）、`hotspring`（王者，一對一專家）。
 - **拿掉**：第二季旗艦、`CURRENT_SEASON` 2、`season.ts`（NEW 標記）、選單與車庫的「第 2 季」標籤——旗艦數值沒量過，留在 `wip/kart-season-2-flagship`（`KART-WORLD.md` §4.5）。
 
+### 4.102 第二季旗艦與換季（2026-12-05，`feat/kart-season-2-flagship`）
+
+從 `wip/kart-season-2-flagship`（`d3eddc2`，基於舊的 `73968fd`）挑出旗艦與賽季的部分移植到現在的 main，數值重調（`KART-META.md` §7）。
+
+- **車款**（`shared/kart/karts.ts`）：`KART_IDS` 最後加 `magpie`（第 22 號；loadout byte 低四位 6、第五位在 bit 7）；`FLAGSHIP_2_TRAITS`；`KART_SEASONS` 第二筆（旗艦 `magpie`、退役版迴流系高階）；`CURRENT_SEASON` 2。第一季的退役版拿掉 `steerResponse` ×1.3。`inSeason` 讓 `kartSpec`、`applyKart`、`speedCapFor`、車庫、電腦車都讀到當季的樣子；`KARTS` 原始表裡兩台都還是 `tier: 'flagship'`。
+- **賽季標記**（`shared/kart/season.ts`，新）：`SEASON_RELEASES`（每季的賽道與車）、`isNewTrack`（含 `-rev`）、`isNewKart`，預設讀 `CURRENT_SEASON`。`SpikePage` 的賽道選單（`data-new`、「名稱 · NEW」、`kart-season-now`）與 `RosterPicker`（`kart-roster-season`、卡片「· NEW」、`kart-new` 標籤）用它。
+- **造型**：`flagshipBodies.ts` 的 `magpie`（同一個 lazy chunk、`BODY_FAMILY` 是 `flagship`），顏色 `kartTokens.ts` 的 `kartBodies.magpie`，標誌 `kartModel.ts` 的 `MARKS.magpie`；材質全是 `BodyKit` 共用的那幾種，沒有新的 shader。
+- **推薦**：`shared/kart/meta.ts` 32 張的前三名重跑（退役黑鳶進榜）。成就的車款清單（`src/achievements/kartLists.ts`）加 `magpie`。
+- **多人**：伺服器不用改：`speedCapFor` 照車款算、`loadoutOfByte` 讀得到第 22 號、紀錄與排行榜照車款 id（#93）。
+- **測試**：`flagship.test.ts` 改成當季旗艦（滬尾砲台坡反向、八里領先 0–3.5%，山城坡巷新手雨燕比較快）；`meta.test.ts` 多「每季帶來什麼」；`karts.test.ts` 的一般車照當季（退役黑鳶守一般車的規則）；`itemsMore.test.ts` 的電腦車陣容釘住（`KART_IDS` 變長會重抽）；e2e `kart-spike`、`kart-season2`。
+
 ## 5. i18n
 
 - `t(key, params)`，key 以語意命名（`lobby.newRoom`）；`en.ts` 是來源，`zh-TW.ts` 必須 key 完全一致（`check-i18n` 在 CI 擋）。

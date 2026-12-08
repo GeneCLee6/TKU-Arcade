@@ -6,6 +6,7 @@ import {
   DRIVER_IDS,
   KART_BODY_RADIUS,
   KART_IDS,
+  KART_SEASONS,
   KART_SERIES,
   KART_STATS,
   KART_TIERS,
@@ -52,8 +53,9 @@ function flatOut(id: (typeof KART_IDS)[number]): number {
 
 const OLD_SIX = ['tide', 'comet', 'ray', 'crab', 'heron', 'flyfish'] as const
 // 2026-11-21: a season's flagship stands apart, over the budget on purpose (tests/kart/meta.test.ts
-// and flagship.test.ts hold it); every rule here is for the others
-const REGULAR = KARTS.filter((one) => one.tier !== 'flagship')
+// and flagship.test.ts hold it); every rule here is for the others. 2026-12-05: as they stand this
+// season (inSeason): season 1's flagship is an expert again and keeps every rule
+const REGULAR = KARTS.map((one) => kartSpec(one.id)).filter((one) => one.tier !== 'flagship')
 const REGULAR_IDS = REGULAR.map((one) => one.id)
 const REGULAR_TIERS = KART_TIERS.filter((tier) => tier !== 'flagship')
 const ONLY_KARTS = REGULAR.filter((one) => one.kind === 'kart')
@@ -63,7 +65,8 @@ describe('the vehicles and four drivers (e10-t05, and the series and bikes of 20
   it('has twenty vehicles: seventeen karts and three bikes, and four drivers', () => {
     expect(KARTS.map((one) => one.id)).toEqual([...KART_IDS])
     expect(new Set(KART_IDS).size).toBe(KART_IDS.length)
-    expect(ONLY_KARTS).toHaveLength(17)
+    // 2026-12-05: and season 1's flagship, back among them
+    expect(ONLY_KARTS).toHaveLength(18)
     expect(BIKES).toHaveLength(3)
     expect(DRIVER_IDS).toHaveLength(4)
   })
@@ -90,7 +93,9 @@ describe('the vehicles and four drivers (e10-t05, and the series and bikes of 20
     for (const series of KART_SERIES) {
       const members = ONLY_KARTS.filter((one) => one.series === series)
       expect(members.length, series).toBeGreaterThanOrEqual(2)
-      expect(new Set(members.map((one) => one.tier)).size, series).toBe(members.length)
+      // Of different tiers, a retired flagship aside (2026-12-05: the kite, a second Tailwind expert)
+      const born = members.filter((one) => !KART_SEASONS.some((season) => season.flagship === one.id))
+      expect(new Set(born.map((one) => one.tier)).size, series).toBe(born.length)
     }
     expect(BIKES.map((one) => one.tier).sort()).toEqual([...REGULAR_TIERS].sort())
     for (const tier of REGULAR_TIERS) {
