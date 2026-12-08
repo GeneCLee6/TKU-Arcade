@@ -1,3 +1,4 @@
+import { OUTFIT_IDS } from '../shared/kart/outfits.ts'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { manualClock, step, stepUntil } from './kartClock.ts'
@@ -1174,8 +1175,9 @@ test('the garage narrows the vehicles by tab, previews the pick, and a bike race
   await page.getByTestId('kart-garage-open').click()
   const garage = page.getByTestId('kart-garage')
   // 2026-11-20 (§4.48): 20 vehicles with the item series, 2026-11-21 the season flagship, and the
-  // drivers; 2026-12-05 the second season's flagship
-  await expect(garage.getByRole('radio')).toHaveCount(22 + 4)
+  // drivers; 2026-12-05 the second season's flagship, and the three outfits (2026-11-23, outfits.ts:
+  // this count had not been raised for them and failed on main too)
+  await expect(garage.getByRole('radio')).toHaveCount(22 + 4 + OUTFIT_IDS.length)
   // The pick, drawn in 3D: its own canvas, and a switch for its N2O shape
   const preview = garage.getByTestId('kart-preview')
   await expect(preview.locator('canvas')).toBeVisible()

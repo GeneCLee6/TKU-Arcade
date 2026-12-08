@@ -231,7 +231,7 @@ describe('draw cost', () => {
   // 2026-12-03 (docs/KART-PERF.md §26, ROADMAP Q6): a new track draws no more of its own than the
   // heaviest there was (Datun Hill): every visible mesh of the track's scene, an instanced one with
   // instances counted once
-  // 2026-12-05 (docs/KART-PERF.md §32): the second season's flagship, near (every part its own draw)
+  // 2026-12-05 (docs/KART-PERF.md §33): the second season's flagship, near (every part its own draw)
   it('the blue magpie draws no more parts, nor more triangles, than the black kite', async () => {
     await loadBodies(['kite', 'magpie'])
     const count = (body: 'kite' | 'magpie') => {

@@ -260,7 +260,7 @@ function magpie(kit: BodyKit, chassis: Object3D): BodyFit {
     thruster(kit, chassis, side * 0.18, 0.06, 1.3, 0.14, 0.24)
   }
   // The long tail: three streamers, the middle one longest, each with a white tip, laid close
-  // together behind; open, they fan out and lift. 2026-12-05 (docs/KART-PERF.md §32): no number on
+  // together behind; open, they fan out and lift. 2026-12-05 (docs/KART-PERF.md §33): no number on
   // the tail and no glow bar on the wings, so that it draws no more parts than the black kite (31)
   for (const way of [-1, 0, 1]) {
     const long = way === 0 ? 1.15 : 0.95

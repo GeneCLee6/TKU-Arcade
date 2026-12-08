@@ -274,7 +274,7 @@ worktree 開分支、只讀需要的段落、lint+typecheck+test+build 只看最
 
 | PR | 日期 | 分支 | 內容 |
 | --- | --- | --- | --- |
-| #PRNUM | 2026-12-05 | `feat/kart-season-2-flagship` | 第二季旗艦「藍鵲」上任、`CURRENT_SEASON` 2、選單與車庫「第 2 季」／NEW；黑鳶退回高階；32 張含反向重量（`KART-META.md` §7、`KART-PERF.md` §32） |
+| #PRNUM | 2026-12-05 | `feat/kart-season-2-flagship` | 第二季旗艦「藍鵲」上任、`CURRENT_SEASON` 2、選單與車庫「第 2 季」／NEW；黑鳶退回高階；32 張含反向重量（`KART-META.md` §7、`KART-PERF.md` §33） |
 
 ---
 

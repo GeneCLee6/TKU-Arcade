@@ -104,7 +104,7 @@ const frameRate = option('rate', 'auto')
 // 2026-12-03 (docs/KART-PERF.md §26): `--fixed` turns the race's own shedding off (settings
 // `autoQuality`), so that two tracks are compared at the same picture, the quality's own
 const fixedQuality = args.includes('--fixed')
-// 2026-12-05 (docs/KART-PERF.md §32): `--body magpie` races the player in that vehicle (the garage's
+// 2026-12-05 (docs/KART-PERF.md §33): `--body magpie` races the player in that vehicle (the garage's
 // pick, `tku-arcade.kart.body`), so that one vehicle's model is weighed against another's
 const bodyOption = option('body', '')
 const inRoom = args.includes('--room')
