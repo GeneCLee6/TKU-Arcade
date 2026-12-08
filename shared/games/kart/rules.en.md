@@ -68,6 +68,8 @@ A kart that is hit spins and slows for about a second. Nothing that reaches a ka
 
 **Item vehicles** (the Beachcomber series in the garage) spend part of their points on items instead of on driving: the Pelican's Bubble stops two hits; the Otter finds the strong items a little more often and its own items last a quarter longer; the Cormorant is the luckiest at the boxes and its Bubble stops two. In a speed race they are simply a little slower. The room decides all of it from the vehicle you picked.
 
+**Season flagship**: each season has one vehicle over the points every other one shares: in exact hands the quickest of all, by a little, and hard to drive (a beginner is not necessarily quicker in it). This is season 2, and its flagship is the **Blue Magpie**; season 1's Black Kite is back among the expert vehicles. Speed limits, records and leaderboards go by the vehicle, and the room judges them from the one you picked.
+
 ## Team race
 
 Set **Sides** to **Team race** and the karts race as two teams, **Sunset** and **Estuary**. Either mode can be a team race.
