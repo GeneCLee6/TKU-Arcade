@@ -35,12 +35,12 @@ async function openNight(page: Page, quality: 'low' | 'medium') {
   await manualClock(page)
   await page.goto('/kart?track=danhai')
   await expect.poll(async () => (await reading(page))?.frames ?? 0, { timeout: 45_000 }).toBeGreaterThan(20)
-  await expect(page.locator('canvas').first()).toBeVisible()
+  await expect(page.locator('canvas[data-engine]').first()).toBeVisible()
 }
 
 /** The mean brightness, 0 to 255, of the road just ahead of the kart (the canvas's middle, low down) */
 async function roadAhead(page: Page): Promise<number> {
-  const png = (await page.locator('canvas').first().screenshot()).toString('base64')
+  const png = (await page.locator('canvas[data-engine]').first().screenshot()).toString('base64')
   return page.evaluate(async (data) => {
     // Decoded here, not fetched: the site's CSP (connect-src 'self') blocks fetch() of a data: URL
     const blob = new Blob([Uint8Array.from(atob(data), (char) => char.charCodeAt(0))], { type: 'image/png' })

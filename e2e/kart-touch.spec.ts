@@ -139,7 +139,7 @@ async function openTrial(
   // whole suite in one go, other work on the machine): what to wait for is the race drawing, as long
   // as loading takes, not a canvas within the default 5 s
   await drawing(page)
-  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.locator('canvas[data-engine]')).toBeVisible()
   await expect(page.getByTestId('kart-touch')).toBeVisible()
 }
 
@@ -405,7 +405,7 @@ test.describe('the drift by touch, the settings and the keyboard', () => {
     // A driving key: this player has a keyboard, the buttons go; a touch brings them back
     await page.keyboard.press('ArrowUp')
     await expect(page.getByTestId('kart-touch')).toHaveCount(0)
-    await page.locator('canvas').tap()
+    await page.locator('canvas[data-engine]').tap()
     await expect(page.getByTestId('kart-touch')).toBeVisible()
   })
 })
@@ -501,8 +501,8 @@ test.describe('a mouse and keyboard', () => {
   test('show no buttons', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('tku-arcade.kart.quality', 'low'))
     await page.goto('/kart?track=oval')
-    await expect(page.locator('canvas')).toBeVisible()
-    await page.locator('canvas').click()
+    await expect(page.locator('canvas[data-engine]')).toBeVisible()
+    await page.locator('canvas[data-engine]').click()
     await expect(page.getByTestId('kart-touch')).toHaveCount(0)
   })
 })

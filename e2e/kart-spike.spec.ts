@@ -80,12 +80,12 @@ async function openSpike(page: Page) {
   test.info().setTimeout(test.info().timeout + LOADING_MS)
   await page.goto('/kart/spike?fps=1')
   await expect.poll(() => framesOf(page), { timeout: LOADING_MS }).toBeGreaterThan(5)
-  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.locator('canvas[data-engine]')).toBeVisible()
 }
 
 /** What share of the screenshot is the commonest colour, and how many colours there are */
 async function screenshotColours(page: Page) {
-  const png = (await page.locator('canvas').screenshot()).toString('base64')
+  const png = (await page.locator('canvas[data-engine]').screenshot()).toString('base64')
   return page.evaluate(async (data) => {
     // Decoded here, not fetched: the site's CSP (connect-src 'self') blocks fetch() of a data: URL
     const blob = new Blob([Uint8Array.from(atob(data), (char) => char.charCodeAt(0))], { type: 'image/png' })
@@ -180,9 +180,9 @@ for (const [name, viewport] of [
       await expect(page.getByTestId('kart-hud')).toBeVisible()
       await expect(page.getByTestId('kart-fps')).toHaveText(/^\d+$/)
 
-      const before = (await page.locator('canvas').screenshot()).toString('base64')
+      const before = (await page.locator('canvas[data-engine]').screenshot()).toString('base64')
       await drive(page)
-      const after = (await page.locator('canvas').screenshot()).toString('base64')
+      const after = (await page.locator('canvas[data-engine]').screenshot()).toString('base64')
       expect(after).not.toBe(before)
 
       const { scrollWidth, clientWidth } = await page.evaluate(() => ({
@@ -229,7 +229,7 @@ test.describe("the drivers' skeleton", () => {
           [pose, gesture] as const,
         )
         await page.waitForTimeout(name === 'cheer' ? 1200 : 700)
-        const png = await page.locator('canvas').screenshot()
+        const png = await page.locator('canvas[data-engine]').screenshot()
         shots[name] = png.toString('base64')
         await info.attach(`${driver}-${name}`, { body: png, contentType: 'image/png' })
       }
@@ -252,11 +252,11 @@ test.describe('on a phone', () => {
   // the automatic throttle waits for a button
   test('shows the touch buttons, and a tap on the race does not drive', async ({ page }) => {
     await page.goto('/kart/spike')
-    await expect(page.locator('canvas')).toBeVisible()
+    await expect(page.locator('canvas[data-engine]')).toBeVisible()
     await expect(page.getByTestId('kart-touch-gas')).toBeVisible()
     await expect(page.getByText('把手機轉橫')).toBeVisible()
 
-    await page.locator('canvas').tap()
+    await page.locator('canvas[data-engine]').tap()
     await expect.poll(() => framesOf(page)).toBeGreaterThan(5)
     const { state } = await reading(page)
     expect(state.x).toBe(0)
@@ -269,7 +269,7 @@ test.describe('the numbers', () => {
 
   test('toggle with F and with the button', async ({ page }) => {
     await page.goto('/kart/spike')
-    await expect(page.locator('canvas')).toBeVisible()
+    await expect(page.locator('canvas[data-engine]')).toBeVisible()
     await expect(page.getByTestId('kart-numbers')).toBeHidden()
 
     await page.keyboard.press('f')
@@ -308,7 +308,7 @@ test.describe('without WebGL', () => {
         const errors = watchConsole(page)
         await page.goto('/kart/spike')
         await expect(page.getByRole('alert')).toContainText(message)
-        await expect(page.locator('canvas')).toHaveCount(0)
+        await expect(page.locator('canvas[data-engine]')).toHaveCount(0)
         expect(errors).toEqual([])
       })
     })
@@ -343,11 +343,11 @@ test.describe('leaving the route', () => {
     })
     const errors = watchConsole(page)
     await openSpike(page)
-    await expect(page.locator('canvas')).toHaveCount(1)
+    await expect(page.locator('canvas[data-engine]')).toHaveCount(1)
 
     await page.getByRole('link', { name: 'Back to the lobby' }).click()
     await expect(page).toHaveURL(/\/$/)
-    await expect(page.locator('canvas')).toHaveCount(0)
+    await expect(page.locator('canvas[data-engine]')).toHaveCount(0)
 
     const stopped = await reading(page)
     expect(stopped.running).toBe(false)
@@ -851,20 +851,20 @@ test('drives the test oval: a countdown, then the minimap follows and the line i
 }) => {
   const errors = watchConsole(page)
   await page.goto('/kart/spike?track=oval')
-  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.locator('canvas[data-engine]')).toBeVisible()
   await expect.poll(() => framesOf(page)).toBeGreaterThan(5)
   const minimap = page.getByRole('img', { name: 'Track map' })
   await expect(minimap).toBeVisible()
   await expect(page.getByTestId('kart-lap')).toHaveText('Lap 1/3')
   // 3, 2, 1, then GO (on a slow software renderer it may be over already)
-  await page.locator('canvas').click()
+  await page.locator('canvas[data-engine]').click()
   await page.keyboard.down('ArrowUp')
   // That the car is held still during it is tests/kart/timeTrial.test.ts's: here the countdown can
   // be over before the key goes down, on a slow software renderer
   await expect(page.getByTestId('kart-countdown')).toHaveCount(0, { timeout: 6000 })
-  // The car's own layer, moved by a CSS transform (2026-12-02, docs/KART-PERF.md §25)
+  // The car, drawn on the map's own canvas (2026-12-08, docs/KART-PERF.md §35): the pose it last drew
   const marker = page.getByTestId('kart-minimap-car')
-  const pose = () => marker.evaluate((element) => (element as HTMLElement).style.transform)
+  const pose = () => marker.evaluate((element) => (element as HTMLElement & { kartPose?: string }).kartPose)
   const before = await pose()
   const crossings = () =>
     page.evaluate(
@@ -901,7 +901,7 @@ test('the harbour track opens from the kart page picker and races', async ({ pag
   test.setTimeout(60_000)
   const errors = watchConsole(page)
   await page.goto('/kart')
-  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.locator('canvas[data-engine]')).toBeVisible()
   await page.getByTestId('kart-course').selectOption('harbour')
   await expect(page).toHaveURL(/track=harbour/)
   await expect(page.getByRole('img', { name: 'Track map' })).toBeVisible()
@@ -918,7 +918,7 @@ test('the Tamkang campus opens from the picker and races in the kart picked', as
   test.setTimeout(60_000)
   const errors = watchConsole(page)
   await page.goto('/kart')
-  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.locator('canvas[data-engine]')).toBeVisible()
   await expect(page.getByTestId('kart-body').locator('option')).toHaveText([
     'Ferry',
     'Agei',
@@ -972,7 +972,7 @@ test('the old street item track opens from the picker, its fork on the map', asy
   test.setTimeout(60_000)
   const errors = watchConsole(page)
   await page.goto('/kart')
-  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.locator('canvas[data-engine]')).toBeVisible()
   await page.getByTestId('kart-course').selectOption('oldstreet')
   await expect(page).toHaveURL(/track=oldstreet/)
   await expect(page.getByTestId('kart-course').locator('option:checked')).toHaveText(
@@ -998,7 +998,7 @@ test('the kart page races on Riverside without the tuning tools, and the sound s
   await manualClock(page)
   await page.goto('/kart')
   await expect.poll(() => framesOf(page), { timeout: LOADING_MS }).toBeGreaterThan(5)
-  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.locator('canvas[data-engine]')).toBeVisible()
   await expect(page.getByTestId('kart-course')).toHaveValue('riverside')
   await expect(page.getByTestId('kart-course').locator('option')).toHaveText([
     'Test oval',
@@ -1050,7 +1050,7 @@ test('the kart page races on Riverside without the tuning tools, and the sound s
   // Drive and drift a moment: the kart, its smoke and its marks run without a complaint
   await step(page, 5 * 60)
   await expect(page.getByTestId('kart-countdown')).toHaveCount(0)
-  await page.locator('canvas').click()
+  await page.locator('canvas[data-engine]').click()
   await page.keyboard.down('ArrowUp')
   await step(page, 150)
   await page.keyboard.down('ArrowLeft')
@@ -1102,7 +1102,7 @@ test('a kept best run shows as the record, its ghost racing along', async ({ pag
     { track: 'test-oval', format: 1, total: 3600, laps: [1300, 1200, 1100], samples },
   )
   await page.goto('/kart?track=oval')
-  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.locator('canvas[data-engine]')).toBeVisible()
   await expect(page.getByTestId('kart-record')).toHaveText('1:00.000')
   // Some frames with the ghost drawn: a slow software renderer manages few
   await expect.poll(() => framesOf(page), { timeout: 15_000 }).toBeGreaterThan(30)
@@ -1131,7 +1131,7 @@ for (const [width, height] of [
     await page.setViewportSize({ width, height })
     await page.addInitScript(() => localStorage.setItem('tku-arcade.kart.quality', 'low'))
     await page.goto('/kart')
-    await expect(page.locator('canvas')).toBeVisible()
+    await expect(page.locator('canvas[data-engine]')).toBeVisible()
     await expect(page.getByTestId('kart-help')).not.toHaveAttribute('open')
     const menu = page.getByTestId('kart-menu')
     await expect(page.getByTestId('kart-garage-open')).toBeHidden()
@@ -1171,7 +1171,7 @@ test('the garage narrows the vehicles by tab, previews the pick, and a bike race
     localStorage.setItem('tku-arcade.kart.body', 'tide')
   })
   await page.goto('/kart?track=oval')
-  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.locator('canvas[data-engine]')).toBeVisible()
   await page.getByTestId('kart-garage-open').click()
   const garage = page.getByTestId('kart-garage')
   // 2026-11-20 (§4.48): 20 vehicles with the item series, 2026-11-21 the season flagship, and the
@@ -1180,7 +1180,7 @@ test('the garage narrows the vehicles by tab, previews the pick, and a bike race
   await expect(garage.getByRole('radio')).toHaveCount(22 + 4 + OUTFIT_IDS.length)
   // The pick, drawn in 3D: its own canvas, and a switch for its N2O shape
   const preview = garage.getByTestId('kart-preview')
-  await expect(preview.locator('canvas')).toBeVisible()
+  await expect(preview.locator('canvas[data-engine]')).toBeVisible()
   await expect(preview).toHaveAttribute('data-kart', 'tide')
   await preview.getByRole('button', { name: 'N2O shape' }).click()
   await expect(preview).toHaveAttribute('data-open', 'true')
@@ -1218,7 +1218,7 @@ test('the garage recommends the track’s quickest karts, and the season flagshi
     localStorage.setItem('tku-arcade.kart.body', 'tide')
   })
   await page.goto('/kart?track=harbour')
-  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.locator('canvas[data-engine]')).toBeVisible()
   await expect(page.getByTestId('kart-course-meta')).toContainText('Marlin · Swift · Hornet')
   await page.getByTestId('kart-garage-open').click()
   const garage = page.getByTestId('kart-garage')
@@ -1241,7 +1241,7 @@ test('the garage recommends the track’s quickest karts, and the season flagshi
   await expect(garage.getByTestId('kart-season')).toHaveText('Season 2')
   await expect(garage.getByTestId('kart-new')).toHaveText('NEW')
   await expect(garage.getByTestId('kart-flagship-note')).toBeVisible()
-  await expect(garage.getByTestId('kart-preview').locator('canvas')).toBeVisible()
+  await expect(garage.getByTestId('kart-preview').locator('canvas[data-engine]')).toBeVisible()
   await page.getByRole('button', { name: 'Close the garage' }).click()
   await expect(page.getByTestId('kart-body')).toHaveValue('magpie')
   await expect(page.getByTestId('kart-countdown')).toBeVisible({ timeout: 15_000 })
@@ -1258,7 +1258,7 @@ test('a kart picked in the garage races once the garage closes', async ({ page }
     localStorage.setItem('tku-arcade.kart.body', 'tide')
   })
   await page.goto('/kart?track=oval')
-  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.locator('canvas[data-engine]')).toBeVisible()
   await expect(page.getByTestId('kart-countdown')).toHaveCount(0, { timeout: 15_000 })
   await page.getByTestId('kart-garage-open').click()
   await page.getByRole('radio', { name: 'Agei' }).click()

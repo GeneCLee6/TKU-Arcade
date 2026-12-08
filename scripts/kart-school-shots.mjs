@@ -76,7 +76,7 @@ for (const size of sizes) {
   await shot('list')
   for (const id of only) {
     await page.goto(`${base}/kart?school=${id}&autopilot`)
-    await page.locator('canvas').waitFor()
+    await page.locator('canvas[data-engine]').waitFor()
     // The "how" folded open, so that its key caps show
     if (size === 'desktop') await page.locator('details summary').click()
     await page.waitForTimeout(WAIT[id] ?? 6000)
