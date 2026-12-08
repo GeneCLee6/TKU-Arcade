@@ -275,6 +275,25 @@ function countWebGL() {
 
 const MB = (bytes) => Number((bytes / 1e6).toFixed(1))
 
+/**
+ * 2026-12-05 (docs/KART-PERF.md §33): the page's composited layers as the compositor has them now
+ * (CDP LayerTree), all and those drawing content of their own; null when none came in 3 s
+ */
+async function countLayers(cdp) {
+  const tree = new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), 3000)
+    cdp.once('LayerTree.layerTreeDidChange', (event) => {
+      clearTimeout(timer)
+      resolve(event)
+    })
+  })
+  await cdp.send('LayerTree.enable')
+  const event = await tree
+  await cdp.send('LayerTree.disable').catch(() => {})
+  const layers = event?.layers
+  return layers ? { all: layers.length, drawing: layers.filter((one) => one.drawsContent).length } : null
+}
+
 const browser = await chromium.launch({
   args: [
     '--use-angle=d3d11',
@@ -943,6 +962,7 @@ async function measureJank(screenName, track, quality) {
     await page.waitForTimeout(10_000)
     reactCounts = await countReact(page, 10)
     trace = await traceRace(cdp, traceSeconds)
+    if (trace) trace.layers = await countLayers(cdp)
   }
   const heap = heapSeconds > 0 ? await heapRace(page, cdp) : null
   await waitPhase(page, 'finished', 900_000, 1000)
@@ -1169,6 +1189,7 @@ async function measureJank(screenName, track, quality) {
     row.trace = trace
     row.reactCounts = reactCounts
     printTrace(trace, reactCounts)
+    if (trace?.layers) console.log(`  composited layers: ${trace.layers.all} (${trace.layers.drawing} drawing content)`)
   }
   const qs = (one, unit = 'ms') => `n ${one.n} p50 ${one.p50} p95 ${one.p95} p99 ${one.p99} max ${one.max} ${unit}`
   console.log(`  key to step: ${qs(keys.toStep)}; to drawn: ${qs(keys.toDrawn)}; waited a frame or more: ${keys.waited}`)

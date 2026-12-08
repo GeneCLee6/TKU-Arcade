@@ -42,6 +42,7 @@ import { createKartEffects, type KartEffects } from './art/effects.ts'
 import { kartEnvironmentSteps } from './art/kartParts.ts'
 import { createPost, type PostFrame } from './post.ts'
 import { createSpeedLines } from './art/speedLines.ts'
+import { createNameTags, TAG_HEIGHT, type TagLabel, type TagRect } from './art/nameTags.ts'
 import {
   buildKartModel,
   type KartFinish,
@@ -233,6 +234,15 @@ export interface KartScene {
    * sat off its kart wherever the road is not at 0 m). Null for one not drawn or off screen
    */
   tagPoints(ids: readonly number[], above: number): ScreenPoint[]
+  /**
+   * 2026-12-05 (docs/KART-PERF.md §33, art/nameTags.ts): the names drawn over the other karts, by
+   * WebGL on top of every frame (`TAG_HEIGHT` over each kart, a fixed size on the screen)
+   */
+  nameTags(labels: readonly TagLabel[]): void
+  /** A kart whose name tag is not drawn (the one a watcher follows); null for none */
+  hideTag(id: number | null): void
+  /** Where the name tags were drawn in the last frame, CSS pixels from the canvas's top left */
+  tagRects(): readonly TagRect[]
   /**
    * 2026-11-23 (director.ts's `pickGroupAngle`): whether the track's art stands between two points
    * (always false on the test yard, which has none)
@@ -602,6 +612,16 @@ export function* kartSceneSteps(
     const { clientWidth: width, clientHeight: height } = container
     return { x: ((projected.x + 1) / 2) * width, y: ((1 - projected.y) / 2) * height }
   }
+  // 2026-12-05 (docs/KART-PERF.md §33): the other karts' names, drawn over the finished picture
+  const tags = createNameTags()
+  const tagAt = (id: number): ScreenPoint => {
+    const at = otherKarts.get(id)?.group.position
+    if (!at) return null
+    projected.set(at.x, at.y + TAG_HEIGHT, at.z).project(camera)
+    if (projected.z > 1 || Math.abs(projected.x) > 1.1 || Math.abs(projected.y) > 1.1) return null
+    return { x: ((projected.x + 1) / 2) * viewWidth, y: ((1 - projected.y) / 2) * viewHeight }
+  }
+  const drawTags = () => tags.draw(renderer, camera, tagAt, viewWidth, viewHeight)
   /** Stunned by a hit (hitFx.ts): the driver sways for as long as the kart spins */
   const dazedBy = (spin: SpinPose | undefined) => (spin && (spin.yaw !== 0 || spin.lift !== 0) ? 1 : 0)
   let time = 0
@@ -620,6 +640,7 @@ export function* kartSceneSteps(
     }
     if (!post) {
       renderer.render(scene, camera)
+      drawTags()
       return
     }
     time += frameSeconds
@@ -639,6 +660,7 @@ export function* kartSceneSteps(
       }
     }
     post.render(scene, camera, { boost, heat, time })
+    drawTags()
   }
 
   // One box per wall, along its centre line: the test yard's. A track's art draws its own barriers
@@ -668,9 +690,15 @@ export function* kartSceneSteps(
   // Held (`hold`), and whether the canvas has changed since the last frame drawn
   let held = false
   let stale = true
+  // The canvas's size in CSS pixels as of the last resize: read every frame for the name tags,
+  // without asking the page (a read after the frame's DOM writes would lay the page out)
+  let viewWidth = 1
+  let viewHeight = 1
   const resize = () => {
     const { clientWidth: width, clientHeight: height } = container
     if (width === 0 || height === 0) return
+    viewWidth = width
+    viewHeight = height
     stale = true
     renderer.setSize(width, height)
     post?.resize()
@@ -1012,6 +1040,9 @@ export function* kartSceneSteps(
       } finally {
         if (!disposed) items?.update([], [], 0, [], [])
       }
+      // The name tags' program, for the screen itself (drawn over the finished picture)
+      await compileRoots(renderer, tags.scene, camera, [tags.mesh], null)
+      if (disposed) return
       // The picture's development (post.ts) and the scene as it now is, once
       renderer.info.reset()
       present(0, 0, false)
@@ -1022,6 +1053,9 @@ export function* kartSceneSteps(
         const at = otherKarts.get(id)?.group.position
         return at ? onScreen(at.x, at.y + above, at.z) : null
       }),
+    nameTags: (labels) => tags.label(labels),
+    hideTag: (id) => tags.hide(id),
+    tagRects: () => tags.rects(),
     sightBlocked: (from, to) => (sight ??= art ? createSightTest(art.group) : () => false)(from, to),
     drawingBuffer: () => `${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`,
     drawn: () => renderer.info.render,
@@ -1067,6 +1101,7 @@ export function* kartSceneSteps(
       streetLights?.dispose()
       nightKit?.dispose()
       speedLines.dispose()
+      tags.dispose()
       kart.dispose()
       ghostKart?.dispose()
       for (const fx of otherEffects.values()) fx.dispose()

@@ -60,10 +60,8 @@ import {
   Fallback,
   MapCorner,
   WatchTop,
-  NameTag,
   Note,
   Row,
-  TagLayer,
   TopLeft,
   WatchControls,
   WatchedItem,
@@ -71,7 +69,8 @@ import {
   WatchPage,
   WatchStage,
 } from './WatchParts.tsx'
-import { placeTags, TAG_HEIGHT, unlockOnGesture, useWatchKeys } from './watchDom.ts'
+import { unlockOnGesture, useWatchKeys } from './watchDom.ts'
+import type { TagLabel } from '../art/nameTags.ts'
 import type { Highlight } from '../../../shared/kart/highlights.ts'
 import type { BroadcastReadout, BroadcastRun } from './broadcast/broadcastRun.ts'
 import { prefersReducedMotion, useBroadcastKit } from './broadcastSwitch.ts'
@@ -185,7 +184,8 @@ export default function ReplayView({
 }: ReplayViewProps) {
   const t = useT()
   const stage = useRef<HTMLDivElement>(null)
-  const tagLayer = useRef<HTMLDivElement>(null)
+  /** 2026-12-05 (docs/KART-PERF.md §33): the names the scene draws over the karts */
+  const tagLabels = useRef<readonly TagLabel[]>([])
   const minimap = useRef<MinimapHandle>(null)
   const [failure, setFailure] = useState(() => !supportsWebGL2())
   const reel = useMemo(() => openReplay(replay), [replay])
@@ -211,6 +211,10 @@ export default function ReplayView({
     outfitRef.current = outfitOf
   })
   const seats = useMemo(() => [...reel.samples.keys()], [reel])
+  useLayoutEffect(() => {
+    const labels = seats.map((seat): TagLabel => ({ id: seat, text: nameOf(seat), look: 'watch' }))
+    if (JSON.stringify(labels) !== JSON.stringify(tagLabels.current)) tagLabels.current = labels
+  })
   const [follow, setFollow] = useState<number | null>(() =>
     you !== null && reel.samples.has(you) ? you : (seats[0] ?? null),
   )
@@ -451,15 +455,9 @@ export default function ReplayView({
           }
         },
         drawn(scene, frame) {
-          const others = frame.karts.filter((kart) => kart.id !== frame.follow)
-          const points = scene.tagPoints(
-            others.map((kart) => kart.id),
-            TAG_HEIGHT,
-          )
-          placeTags(
-            tagLayer.current,
-            others.map((kart, i) => ({ seat: kart.id, at: points[i] ?? null })),
-          )
+          // 2026-12-05 (docs/KART-PERF.md §33): the scene draws the names over the karts
+          scene.nameTags(tagLabels.current)
+          scene.hideTag(frame.follow)
           const followed = frame.karts.find((kart) => kart.id === frame.follow)
           const samples = frame.follow === null ? undefined : reel.samples.get(frame.follow)
           if (followed && samples) {
@@ -612,13 +610,6 @@ export default function ReplayView({
           onRetry={load.retry}
         />
       )}
-      <TagLayer ref={tagLayer} aria-hidden="true">
-        {seats.map((seat) => (
-          <NameTag key={seat} data-tag={seat} style={{ display: 'none' }}>
-            {nameOf(seat)}
-          </NameTag>
-        ))}
-      </TagLayer>
       <WatchTop>
         <TopLeft>
           {!directing && <Title>{t('games.kart.replay.title')}</Title>}

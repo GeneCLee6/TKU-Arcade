@@ -7,7 +7,7 @@ import {
   useState,
   type ComponentProps,
 } from 'react'
-import { SOCIAL_SEAT } from '../../components/social/bus.ts'
+import { addSeatAnchor } from '../../components/social/bus.ts'
 import styled, { css, keyframes } from 'styled-components'
 import type { KartAction, KartItemEvent, KartView } from '../../../shared/games/kart/types.ts'
 import { actionKeys } from '../../../shared/kart/input.ts'
@@ -51,6 +51,7 @@ import { ITEM_SLOT_UPRIGHT_TOP, ItemNote, ItemSlot, MAP_UNDER_ITEM_SLOT } from '
 import { effectsOf, FORESEEN_LATE_MS } from '../hitFx.ts'
 import { FogVeil, StunHud } from './HitHud.tsx'
 import { createRaceNet, type NameTag, type RaceNet } from './netRace.ts'
+import type { TagLabel } from '../art/nameTags.ts'
 import { teamColor } from '../team/teamColor.ts'
 import { TeamPanel, TeamScore, TeamVeil } from './TeamHud.tsx'
 import {
@@ -287,7 +288,10 @@ export default function RaceView({
   const foreseenAt = useRef(-Infinity)
   const minimap = useRef<MinimapHandle>(null)
   const clock = useRef<RaceClockHandle>(null)
-  const tagLayer = useRef<HTMLDivElement>(null)
+  /** 2026-12-05 (docs/KART-PERF.md §33): the names the scene draws over the other karts */
+  const tagLabels = useRef<readonly TagLabel[]>([])
+  /** Where the scene drew them in the last frame (the emotes float by them) */
+  const shownTags = useRef<readonly NameTag[]>([])
   const raceNet = useRef<RaceNet | null>(null)
   const track = useMemo(() => raceTrack(view.track), [view.track])
   const seat = view.you as number
@@ -309,7 +313,22 @@ export default function RaceView({
     tRef.current = t
     nameRef.current = nameOf
     lookRef.current = lookOf
+    // A new list only when a name or a side changed: the scene redraws its picture of them then
+    const labels = tagLabelsOf(view, seat, nameOf)
+    if (JSON.stringify(labels) !== JSON.stringify(tagLabels.current)) tagLabels.current = labels
   })
+  // The emotes of someone racing float by their kart's name tag, drawn by the scene
+  useEffect(
+    () =>
+      addSeatAnchor((one) => {
+        const box = shownTags.current.find((tag) => tag.seat === one)?.box
+        const where = stage.current?.getBoundingClientRect()
+        return box && where
+          ? new DOMRect(where.left + box.left, where.top + box.top, box.width, box.height)
+          : null
+      }),
+    [],
+  )
   // Testing a room alone: a second tab can drive itself
   const [autopiloted] = useState(() => new URLSearchParams(window.location.search).has('autopilot'))
   // `?autopilot=drift`: the same driver, drifting through the bends (a team race's gauges fill)
@@ -365,6 +384,7 @@ export default function RaceView({
       laps: latest.current.laps,
       view: () => latest.current,
       lookOf: (one) => lookRef.current?.(one) ?? null,
+      tagLabels: () => tagLabels.current,
       onItemPress: (item) => {
         pressed.current = TARGETED_ITEMS.has(item) ? { item, at: performance.now() } : null
       },
@@ -376,7 +396,7 @@ export default function RaceView({
     })
     raceNet.current = net
     net.onTags((tags) => {
-      placeTags(tagLayer.current, tags)
+      shownTags.current = tags
       minimap.current?.others?.(tags)
     })
     let stop: (() => void) | undefined
@@ -637,19 +657,6 @@ export default function RaceView({
           note={view.phase === 'loading' ? t('games.kart.race.waiting', { ready, total }) : null}
         />
       )}
-      <Tags ref={tagLayer} aria-hidden="true">
-        {others.map((racer) => (
-          <Tag
-            key={racer.seat}
-            data-tag={racer.seat}
-            {...{ [SOCIAL_SEAT]: racer.seat }}
-            $team={teamOf(racer.seat)}
-            style={{ display: 'none' }}
-          >
-            {nameOf(racer.seat)}
-          </Tag>
-        ))}
-      </Tags>
       <TouchControls
         t={t}
         touch={touch}
@@ -838,43 +845,13 @@ const LiveTeamPanel = memo(function LiveTeamPanel({
   return <TeamPanel {...rest} burning={burning} />
 })
 
-/** What each name tag was last given (placeTags writes only what changed) */
-const tagWritten = new WeakMap<HTMLElement, { shown: boolean; transform: string }>()
-
-/**
- * Moves each name tag over its kart, outside React: called every frame. 2026-12-02 (docs/KART-PERF.md
- * §25): writes a tag's style only when it changed (each write is a style recalculation the frame
- * pays after its own work). Not a layer of its own (`will-change`): seven more layers cost the frame
- * more to sort out than repainting the small tags saved
- */
-function placeTags(layer: HTMLDivElement | null, tags: readonly NameTag[]): void {
-  if (!layer) return
-  for (const element of layer.children as HTMLCollectionOf<HTMLElement>) {
-    if (element.dataset.tag === undefined) continue
-    const seat = Number(element.dataset.tag)
-    let tag: NameTag | undefined
-    for (const one of tags) {
-      if (one.seat === seat) {
-        tag = one
-        break
-      }
-    }
-    let written = tagWritten.get(element)
-    if (!written) {
-      written = { shown: element.style.display !== 'none', transform: element.style.transform }
-      tagWritten.set(element, written)
-    }
-    if (!tag?.at) {
-      if (written.shown) element.style.display = 'none'
-      written.shown = false
-      continue
-    }
-    const transform = `translate(${Math.round(tag.at.x)}px, ${Math.round(tag.at.y)}px) translate(-50%, -100%)`
-    if (!written.shown) element.style.display = ''
-    written.shown = true
-    if (transform !== written.transform) element.style.transform = transform
-    written.transform = transform
-  }
+/** The names over the other karts (the scene draws them): a team race's with their side's colour */
+function tagLabelsOf(view: KartView, seat: number, nameOf: (seat: number) => string): TagLabel[] {
+  return view.racers.flatMap((racer): TagLabel[] => {
+    if (racer.seat === seat) return []
+    const side = view.teams && isTeamId(racer.team) ? racer.team : null
+    return [{ id: racer.seat, text: nameOf(racer.seat), look: 'race', edge: side === null ? null : teamColor(side) }]
+  })
 }
 
 const Page = styled.main`
@@ -902,35 +879,6 @@ const Stage = styled.div`
   position: absolute;
   inset: 0;
   touch-action: none;
-`
-
-const Tags = styled.div`
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-`
-
-const Tag = styled.span<{ $team: TeamId | null }>`
-  /* A team race: the name over a bar of its side's colour */
-  ${({ $team }) =>
-    $team !== null &&
-    css`
-      border-bottom: 3px solid ${teamColor($team)};
-    `}
-  position: absolute;
-  top: 0;
-  left: 0;
-  max-width: 12em;
-  padding: 2px ${space.sm}px;
-  overflow: hidden;
-  border-left: 3px solid ${color.accent};
-  color: ${color.text};
-  background: color-mix(in srgb, ${color.bg} 78%, transparent);
-  font-size: ${fontSize.sm}px;
-  font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 `
 
 const TopLeft = styled.div`

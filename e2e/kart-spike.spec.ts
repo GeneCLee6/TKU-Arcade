@@ -873,7 +873,7 @@ test('drives the test oval: a countdown, then the minimap follows and the line i
   await expect.poll(crossings, { timeout: 5000 }).toBe(1)
   await page.keyboard.up('ArrowUp')
   expect(await pose()).not.toBe(before)
-  await expect(page.getByTestId('kart-race-clock')).not.toContainText('Time0:00.000')
+  await expect(page.getByTestId('kart-race-clock')).not.toContainText('Time0:00.0')
   // And back to the yard: no minimap, no clock
   await page.getByTestId('kart-course').selectOption('arena')
   await expect(minimap).toHaveCount(0)

@@ -19,3 +19,22 @@ export function onOpenPlayerCard(listener: (member: string) => void): () => void
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
+
+// 2026-12-05 (docs/KART-PERF.md §33): a race draws its name tags by WebGL, with no element to find by
+// SOCIAL_SEAT: the race says where a seat's tag is instead
+const seatAnchors = new Set<(seat: number) => DOMRect | null>()
+
+/** Where a seat's name tag is on the page, asked of each screen that knows; returns the way to stop */
+export function addSeatAnchor(find: (seat: number) => DOMRect | null): () => void {
+  seatAnchors.add(find)
+  return () => seatAnchors.delete(find)
+}
+
+/** Where `seat`'s name tag is on the page (a race's own tags), null when nowhere */
+export function seatAnchor(seat: number): DOMRect | null {
+  for (const find of seatAnchors) {
+    const rect = find(seat)
+    if (rect) return rect
+  }
+  return null
+}

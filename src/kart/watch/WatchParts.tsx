@@ -151,29 +151,6 @@ export const WatchStage = styled.div`
   inset: 0;
 `
 
-export const TagLayer = styled.div`
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-`
-
-export const NameTag = styled.span`
-  position: absolute;
-  top: 0;
-  left: 0;
-  max-width: 12em;
-  padding: 2px ${space.sm}px;
-  overflow: hidden;
-  border-radius: ${radius.component}px;
-  color: ${color.text};
-  background: color-mix(in srgb, ${color.bg} 70%, transparent);
-  font-size: ${fontSize.sm}px;
-  font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-`
-
 export const TopLeft = styled.div`
   position: absolute;
   top: ${space.sm}px;
