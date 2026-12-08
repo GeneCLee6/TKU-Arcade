@@ -169,9 +169,16 @@ export const Hud = memo(function Hud({ t, hud, maxStored, dense = false, speedSt
 /** The speed in km/h */
 const Speed = memo(function Speed({ t, speed }: { readonly t: KartT; readonly speed: number }) {
   return (
-    <SpeedNumber data-testid="kart-speed" role="img" aria-label={t('kart.hud.speedValue', { speed })}>
-      {speed}
-    </SpeedNumber>
+    <SpeedSlot>
+      <SpeedStrut aria-hidden="true">{SPEED_STRUT}</SpeedStrut>
+      <SpeedNumber
+        data-testid="kart-speed"
+        role="img"
+        aria-label={t('kart.hud.speedValue', { speed })}
+      >
+        {speed}
+      </SpeedNumber>
+    </SpeedSlot>
   )
 })
 
@@ -201,16 +208,31 @@ const LiveSpeed = memo(function LiveSpeed({
     return store.subscribe(write)
   }, [store, t])
   return (
-    <SpeedNumber
-      ref={element}
-      data-testid="kart-speed"
-      role="img"
-      aria-label={t('kart.hud.speedValue', { speed: first })}
-    >
-      {first}
-    </SpeedNumber>
+    <SpeedSlot>
+      <SpeedStrut aria-hidden="true">{SPEED_STRUT}</SpeedStrut>
+      <SpeedNumber
+        ref={element}
+        data-testid="kart-speed"
+        role="img"
+        aria-label={t('kart.hud.speedValue', { speed: first })}
+      >
+        {first}
+      </SpeedNumber>
+    </SpeedSlot>
   )
 })
+
+// 2026-12-05 (docs/KART-PERF.md §32): the speed's digits changed up to ten times a second, and each
+// change laid the whole page out from the document: the number stood in a row lined up by its
+// baseline (with "KM/H"), and a box that is the root of its own layout has no baseline to line up
+// by. Now the row lines up by a strut that never changes (three digits, hidden, in the same type),
+// and the number lies over the strut: absolutely, as big as the strut's box (its size never comes
+// from its digits), with `contain: size layout`. Its digits sit on the strut's baseline, and a
+// change lays out only that box. No size is read from the page (a held size, `holdBox`, read before
+// the web font has come in would stay too wide).
+
+/** The strut's text: as wide as the widest speed shown (the digits are tabular) */
+const SPEED_STRUT = '000'
 
 /**
  * 2026-12-02 (docs/KART-PERF.md §25): the gauge's twenty segments and the stored charges draw again
@@ -405,8 +427,10 @@ const SpeedPanel = styled.div<{ $boosting: boolean }>`
   }
 `
 
-const SpeedNumber = styled.span`
+/** The speed's place in the row: as big as the strut, lined up by its baseline */
+const SpeedSlot = styled.span`
   ${displayType}
+  position: relative;
   font-size: 72px;
   line-height: 0.85;
   font-variant-numeric: tabular-nums;
@@ -420,6 +444,18 @@ const SpeedNumber = styled.span`
   ${DENSE} {
     font-size: 34px;
   }
+`
+
+const SpeedStrut = styled.span`
+  visibility: hidden;
+`
+
+/** The digits, over the strut: a block of the slot's size, the root of its own layout */
+const SpeedNumber = styled.span`
+  position: absolute;
+  inset: 0;
+  display: block;
+  contain: size layout;
 `
 
 const Label = styled.span`

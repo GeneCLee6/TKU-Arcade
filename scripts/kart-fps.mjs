@@ -85,6 +85,8 @@ const TRACKS = [
 ]
 const SCREENS = {
   desktop: { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, label: '1280x720@1' },
+  // 2026-12-05 (docs/KART-PERF.md §32): a desktop's full HD screen, the owner's main target
+  fhd: { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, label: '1920x1080@1' },
   phone: { viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, label: '844x390@3' },
   upright: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, label: '390x844@3' },
   small: { viewport: { width: 667, height: 375 }, deviceScaleFactor: 2, label: '667x375@2' },
