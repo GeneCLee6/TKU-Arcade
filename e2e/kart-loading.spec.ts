@@ -41,9 +41,9 @@ test.describe('the loading screen', () => {
     await expect(loading).toContainText('Tip')
     await expect(loading.getByRole('progressbar')).toBeVisible()
     // Nothing drawn underneath meanwhile
-    await expect(page.locator('canvas')).toHaveCount(0)
+    await expect(page.locator('canvas[data-engine]')).toHaveCount(0)
     await expect(loading).toBeHidden({ timeout: 60_000 })
-    await expect(page.locator('canvas').first()).toBeVisible()
+    await expect(page.locator('canvas[data-engine]').first()).toBeVisible()
   })
 
   test('a track whose scenery does not come can be tried again', async ({ page }) => {
@@ -58,7 +58,7 @@ test.describe('the loading screen', () => {
     await expect(loading.getByRole('alert')).toContainText('could not load')
     await page.getByTestId('kart-loading-retry').click()
     await expect(loading).toBeHidden({ timeout: 60_000 })
-    await expect(page.locator('canvas').first()).toBeVisible()
+    await expect(page.locator('canvas[data-engine]').first()).toBeVisible()
     expect(refused).toBe(2)
   })
 })

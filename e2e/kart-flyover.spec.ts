@@ -35,7 +35,7 @@ test('the Zhuwei Flyover opens from the course picker, its viaduct drawn over th
   page.on('pageerror', (error) => errors.push(error.message))
   await prepare(page)
   await page.goto('/kart')
-  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.locator('canvas[data-engine]')).toBeVisible()
   await page.getByTestId('kart-course').selectOption('zhuwei')
   await expect(page).toHaveURL(/track=zhuwei/)
   await expect(page.getByTestId('kart-course').locator('option:checked')).toHaveText(

@@ -66,7 +66,7 @@ test('a one-race cup from the menu to the podium, kept across reloads', async ({
   await expect(podium).toBeVisible({ timeout: 30_000 })
   await podium.getByTestId('kart-cup-done').click()
 
-  await expect(page.locator('canvas')).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('canvas[data-engine]')).toBeVisible({ timeout: 30_000 })
   await page.getByTestId('kart-menu').click()
   await page.getByTestId('kart-bots-open').click()
   await page.getByTestId('kart-cup-open').click()

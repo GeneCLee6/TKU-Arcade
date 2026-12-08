@@ -209,7 +209,8 @@ function summarize(events) {
     : (last - first) / 1e6
   // CPU samples (V8's sampling profiler in the trace) on this thread: [time, stack of frames]
   const samples = profileSamples(events, pid, tid)
-  const perSecond = (us) => Math.round(us / 1000 / seconds)
+  // (2026-12-08, §35: to a tenth, so that a step of well under 1 ms/s, layerize, is still seen)
+  const perSecond = (us) => Math.round(us / 100 / seconds) / 10
   const table = new Map() // source -> { us, tasks, long, kinds: { js, style, layout, paint, commit, gc, other } }
   const add = (source, us, kinds, long) => {
     const row = table.get(source) ?? { us: 0, tasks: 0, long: 0, kinds: {} }

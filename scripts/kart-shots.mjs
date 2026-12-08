@@ -118,7 +118,7 @@ if (poses.length > 0) {
           )
           await page.waitForTimeout(set.wait ?? 900)
           const file = join(out, `${kart}-${who}-${name}-${view}-${quality}.png`)
-          await page.locator('canvas').first().screenshot({ path: file })
+          await page.locator('canvas[data-engine]').first().screenshot({ path: file })
           console.log(file)
           // Back to rest between poses, so that a gesture starts from its beginning
           await page.evaluate(() => {
@@ -158,7 +158,7 @@ for (const kart of karts) {
     timeout: 60_000,
   })
   const renderer = await page.evaluate(() => {
-    const canvas = document.querySelector('canvas')
+    const canvas = document.querySelector('canvas[data-engine]')
     const gl = canvas?.getContext('webgl2')
     const info = gl?.getExtension('WEBGL_debug_renderer_info')
     return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : 'unknown'
@@ -183,7 +183,7 @@ for (const kart of karts) {
       // Long enough for the shape to open and the burst to settle
       await page.waitForTimeout(kind === 'none' ? 500 : 650)
       const file = join(out, `${kart}-${kind}-${view}-${quality}${mobile ? '-mobile' : ''}.png`)
-      await page.locator('canvas').first().screenshot({ path: file })
+      await page.locator('canvas[data-engine]').first().screenshot({ path: file })
       console.log(file)
     }
   }

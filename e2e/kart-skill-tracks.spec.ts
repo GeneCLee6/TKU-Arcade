@@ -44,7 +44,7 @@ for (const [id, name] of TRACKS) {
     page.on('pageerror', (error) => errors.push(error.message))
     await prepare(page, false)
     await page.goto('/kart')
-    await expect(page.locator('canvas')).toBeVisible()
+    await expect(page.locator('canvas[data-engine]')).toBeVisible()
     await page.getByTestId('kart-course').selectOption(id)
     await expect(page).toHaveURL(new RegExp(`track=${id}`))
     await expect(page.getByTestId('kart-course').locator('option:checked')).toHaveText(name)
@@ -96,7 +96,7 @@ test('the driver who knows the wharf lands a drift jump on it', async ({ page })
   page.on('pageerror', (error) => errors.push(error.message))
   await prepare(page)
   await page.goto('/kart/spike?track=wharf&autopilot=master')
-  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.locator('canvas[data-engine]')).toBeVisible()
   // The loading ramp is ten seconds or so from GO; a slow machine drives the same steps, later
   await expect
     .poll(async () => (await spike(page))?.state.driftJumps ?? 0, { timeout: 150_000 })
@@ -111,7 +111,7 @@ test('the driver who knows the works takes its branches: the map draws them, the
   page.on('pageerror', (error) => errors.push(error.message))
   await prepare(page)
   await page.goto('/kart/spike?track=works&autopilot=master')
-  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.locator('canvas[data-engine]')).toBeVisible()
   // Three branches on the map, each a road of its own, and the long shed's roof (2026-11-23)
   await expect(page.getByTestId('kart-minimap-branch')).toHaveCount(4)
   // The loading deck is entered by a drift jump off the first ramp, a few seconds from GO

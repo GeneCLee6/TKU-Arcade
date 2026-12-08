@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, useMemo, useRef } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react'
 import styled from 'styled-components'
 import type { Fork } from '../../shared/kart/branches.ts'
 import { findCrossings } from '../../shared/kart/levels.ts'
@@ -69,9 +69,7 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
   )
   const obstacleLayer = useRef<SVGGElement>(null)
   const box = useMemo(() => trackBounds({ road, forks }), [road, forks])
-  const car = useRef<HTMLDivElement>(null)
-  const next = useRef<SVGLineElement>(null)
-  const nextOnForks = useRef<SVGPathElement>(null)
+  const moving = useRef<HTMLCanvasElement>(null)
   const forkPaths = useMemo(
     () =>
       (forks ?? []).map((fork) => ({
@@ -80,9 +78,9 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
       })),
     [forks],
   )
-  const dotLayer = useRef<SVGGElement>(null)
-  // What `place` last wrote (it writes only what changed: each write is SVG layout and a repaint)
-  const written = useRef<{ pose: string; gate: number }>({ pose: '', gate: -1 })
+  // What moves (2026-12-08, docs/KART-PERF.md §35): the car, the next gate and the other karts' dots,
+  // drawn on the canvas over the map, not moved in the DOM
+  const state = useRef<Moving>(freshMoving())
   const path = useMemo(
     () => `M${road.map((point) => `${point.x.toFixed(1)} ${point.z.toFixed(1)}`).join('L')}Z`,
     [road],
@@ -116,54 +114,91 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
     ],
     [box],
   )
+  // The canvas's backing store follows its box (the map is smaller on a phone held sideways) at the
+  // screen's pixels, so that the arrow is as sharp as the SVG it replaced
+  useEffect(() => {
+    const canvas = moving.current
+    if (!canvas || typeof ResizeObserver !== 'function') return undefined
+    const observer = new ResizeObserver(([entry]) => {
+      const ratio = window.devicePixelRatio || 1
+      const css = entry?.contentRect.width ?? 0
+      const width = Math.round(css * ratio)
+      const height = Math.round((entry?.contentRect.height ?? 0) * ratio)
+      // Half a CSS pixel on the map, in metres: what moves is drawn again only as it moves that far
+      state.current.step = css > 0 ? (0.5 * ACROSS(viewBox)) / css : SUBPIXEL
+      if (width === canvas.width && height === canvas.height) return
+      canvas.width = width
+      canvas.height = height
+      state.current.drawn = ''
+      drawMoving(canvas, state.current, viewBox)
+    })
+    observer.observe(canvas)
+    return () => observer.disconnect()
+  }, [viewBox])
+
   useImperativeHandle(ref, () => {
-    // A new handle (new gates or forks) writes everything once again
-    written.current = { pose: '', gate: -1 }
+    // A new handle (new gates or forks) draws everything once again
+    const now = state.current
+    now.drawn = ''
+    now.pose = ''
+    now.gate = -1
+    // The car, the gate and the dots may all change in one frame (a spectator's `place`, then its
+    // `others`): drawn once, after the frame's callback, and at most every DRAW_GAP ms (each new
+    // picture is a texture for the compositor to take on); a change held back is drawn by the
+    // first `place` (every frame) after the gap
+    const redraw = () => {
+      if (now.queued) return
+      if (performance.now() - now.drawnAt < DRAW_GAP) {
+        now.held = true
+        return
+      }
+      now.queued = true
+      now.held = false
+      queueMicrotask(() => {
+        now.queued = false
+        if (moving.current && drawMoving(moving.current, now, viewBox)) now.drawnAt = performance.now()
+      })
+    }
     return {
       place(x, z, heading, nextGate, tick) {
+        if (now.held) redraw()
         if (tick !== undefined && obstacleLayer.current) drawObstacles(obstacleLayer.current, obstacles, tick)
-        // Where the map's square box shows (x, z), as shares of its side (the viewBox fitted in it,
-        // centred, as `preserveAspectRatio="xMidYMid meet"` does), the car's layer moved there
-        const across = ACROSS(viewBox)
-        const left = (1 - viewBox[2]! / across) / 2 + (Number(x.toFixed(1)) - viewBox[0]!) / across
-        const top = (1 - viewBox[3]! / across) / 2 + (Number(z.toFixed(1)) - viewBox[1]!) / across
-        const pose = `translate(${(left * 100).toFixed(3)}%, ${(top * 100).toFixed(3)}%) rotate(${((heading * 180) / Math.PI).toFixed(0)}deg)`
-        if (pose !== written.current.pose && car.current) car.current.style.transform = pose
-        written.current.pose = pose
+        // Snapped to half a pixel and six degrees: a kart at speed crosses a pixel of the map in
+        // several frames, and a canvas drawn again is a new picture for the compositor to take on
+        const at = { x: snap(x, now.step), z: snap(z, now.step), degrees: snap((heading * 180) / Math.PI, TURN) }
+        const pose = `${at.x.toFixed(1)} ${at.z.toFixed(1)} ${at.degrees.toFixed(0)}`
+        if (pose !== now.pose) {
+          now.pose = pose
+          now.car = at
+          if (moving.current) (moving.current as PoseHolder).kartPose = pose
+          redraw()
+        }
         // The next gate only changes as one is passed
-        if (nextGate === written.current.gate) return
-        written.current.gate = nextGate
+        if (nextGate === now.gate) return
+        now.gate = nextGate
         const gate = gates[nextGate]
-        if (gate && next.current) {
-          next.current.setAttribute('x1', String(gate.ax))
-          next.current.setAttribute('y1', String(gate.az))
-          next.current.setAttribute('x2', String(gate.bx))
-          next.current.setAttribute('y2', String(gate.bz))
+        now.lines = gate ? [gate] : []
+        for (const fork of forks ?? []) {
+          const at = nextGate - fork.first
+          const line = at >= 0 && at < fork.count ? fork.gates[at] : undefined
+          if (line) now.lines.push(line)
         }
-        if (forks && nextOnForks.current) {
-          const stands = forks.flatMap((fork) => {
-            const at = nextGate - fork.first
-            const line = at >= 0 && at < fork.count ? fork.gates[at] : undefined
-            return line ? [`M${line.ax} ${line.az}L${line.bx} ${line.bz}`] : []
-          })
-          nextOnForks.current.setAttribute('d', stands.join(''))
-        }
+        redraw()
       },
       others(karts) {
-        const layer = dotLayer.current
-        if (!layer) return
         for (const kart of karts) {
-          const dot = layer.querySelector(`[data-dot="${kart.seat}"]`)
-          if (!dot) continue
-          const cx = kart.x.toFixed(1)
-          const cy = kart.z.toFixed(1)
-          if (dot.getAttribute('cx') !== cx) dot.setAttribute('cx', cx)
-          if (dot.getAttribute('cy') !== cy) dot.setAttribute('cy', cy)
-          if (dot.getAttribute('visibility') !== 'visible') dot.setAttribute('visibility', 'visible')
+          const fill = dots.find((dot) => dot.seat === kart.seat)?.fill
+          if (fill === undefined) continue
+          const x = snap(kart.x, now.step)
+          const z = snap(kart.z, now.step)
+          const last = now.dots.get(kart.seat)
+          if (last && last.x === x && last.z === z && last.fill === fill) continue
+          now.dots.set(kart.seat, { x, z, fill })
+          redraw()
         }
       },
     }
-  }, [gates, forks, obstacles, viewBox])
+  }, [gates, forks, obstacles, viewBox, dots])
 
   const finish = gates[0]
   return (
@@ -261,59 +296,127 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
         )}
       </svg>
       {/*
-        2026-12-02 (docs/KART-PERF.md §25): what moves (the next gate, the other karts) over the
-        rest in a layer of its own, so that a move repaints these few shapes and not the whole road,
-        dashed line and all
+        2026-12-08 (docs/KART-PERF.md §35): what moves (the car, the next gate, the other karts) is
+        drawn on a canvas of its own over the rest. A canvas's new picture goes to the compositor as
+        it is: no style, layout, paint or layer tree of the page's changes, as a CSS transform or an
+        SVG attribute did every frame
       */}
-      <svg viewBox={viewBox.join(' ')} preserveAspectRatio="xMidYMid meet" data-moving>
-        <line ref={next} stroke={kartScene.nextGate} strokeWidth={2.5} />
-        {forks && <path ref={nextOnForks} stroke={kartScene.nextGate} strokeWidth={2.5} />}
-        <g ref={dotLayer}>
-          {dots.map((dot) => (
-            <circle
-              key={dot.seat}
-              data-dot={dot.seat}
-              r={5}
-              fill={dot.fill}
-              stroke={kartScene.nose}
-              strokeWidth={1}
-              visibility="hidden"
-            />
-          ))}
-        </g>
-      </svg>
-      {/*
-        The car, moved every frame: a layer of its own moved by the compositor (a CSS transform in
-        shares of the box), not an SVG attribute (SVG layout and a repaint each frame). Its own
-        viewBox is the arrow's, drawn at the map's scale
-      */}
-      <CarClip aria-hidden="true">
-        <CarLayer ref={car} data-testid="kart-minimap-car">
-          <svg
-            viewBox="-8 -8 16 16"
-            style={{
-              left: `${(-800 / ACROSS(viewBox)).toFixed(4)}%`,
-              top: `${(-800 / ACROSS(viewBox)).toFixed(4)}%`,
-              width: `${(1600 / ACROSS(viewBox)).toFixed(4)}%`,
-              height: `${(1600 / ACROSS(viewBox)).toFixed(4)}%`,
-            }}
-          >
-            {/* An arrow pointing -z (heading 0) */}
-            <path
-              d="M0 -7L5 5L0 2L-5 5Z"
-              fill={kartScene.body}
-              stroke={kartScene.nose}
-              strokeWidth={1.2}
-            />
-          </svg>
-        </CarLayer>
-      </CarClip>
+      <canvas ref={moving} width={0} height={0} aria-hidden="true" data-testid="kart-minimap-car" />
     </Frame>
   )
 })
 
 /** The longer side of a viewBox: the map's box is square, so that side fills it */
 const ACROSS = (viewBox: readonly number[]) => Math.max(viewBox[2]!, viewBox[3]!)
+
+/** The car's pose as last placed (`x z degrees`, snapped), on the canvas for a test to read */
+type PoseHolder = HTMLCanvasElement & { kartPose?: string }
+
+/** What the moving canvas shows, and what it last drew */
+interface Moving {
+  pose: string
+  car: { x: number; z: number; degrees: number } | null
+  /** Half a CSS pixel of the map, metres (SUBPIXEL until the canvas's box is known) */
+  step: number
+  gate: number
+  /** The next gate and its stand-ins on the branches */
+  lines: { ax: number; az: number; bx: number; bz: number }[]
+  dots: Map<number, { x: number; z: number; fill: string }>
+  /** A key of what is on the canvas: a draw that would put the same there is skipped */
+  drawn: string
+  queued: boolean
+  /** When it last drew (performance.now()), and whether a change waits for DRAW_GAP to pass */
+  drawnAt: number
+  held: boolean
+}
+
+/** Before the canvas's size is known: a tenth of a metre, as the SVG's attributes were written */
+const SUBPIXEL = 0.1
+/** The arrow turns in steps of this many degrees: on its 3 px, 6 degrees moves its tip a third of a pixel */
+const TURN = 6
+/**
+ * The least time between two pictures, ms: 20 a second at most. The arrow (3 px) moves about 12 px
+ * a second at full speed on a desktop's map: in steps of half a pixel to a pixel, as before
+ */
+const DRAW_GAP = 48
+const snap = (value: number, step: number) => Math.round(value / step) * step
+
+const freshMoving = (): Moving => ({
+  pose: '',
+  car: null,
+  step: SUBPIXEL,
+  gate: -1,
+  lines: [],
+  dots: new Map(),
+  drawn: '',
+  queued: false,
+  drawnAt: -Infinity,
+  held: false,
+})
+
+/**
+ * The moving canvas drawn again, as the SVG it replaced drew it: the viewBox fitted in the square
+ * and centred (`xMidYMid meet`), the gate's line 2.5 m wide, each dot 5 m across its radius with a
+ * 1 m edge, the car's arrow at the map's scale (16 m across), on top
+ */
+function drawMoving(canvas: HTMLCanvasElement, now: Moving, viewBox: readonly number[]): boolean {
+  if (canvas.width === 0 || canvas.height === 0) return false
+  const key = `${canvas.width} ${now.pose} ${now.gate} ${[...now.dots].map(([seat, dot]) => `${seat}:${dot.x},${dot.z},${dot.fill}`).join(' ')}`
+  if (key === now.drawn) return false
+  const context = canvas.getContext('2d')
+  if (!context) return false
+  now.drawn = key
+  const across = ACROSS(viewBox)
+  const scale = Math.min(canvas.width, canvas.height) / across
+  context.setTransform(1, 0, 0, 1, 0, 0)
+  context.clearRect(0, 0, canvas.width, canvas.height)
+  context.setTransform(
+    scale,
+    0,
+    0,
+    scale,
+    (canvas.width - viewBox[2]! * scale) / 2 - viewBox[0]! * scale,
+    (canvas.height - viewBox[3]! * scale) / 2 - viewBox[1]! * scale,
+  )
+  if (now.lines.length > 0) {
+    context.strokeStyle = kartScene.nextGate
+    context.lineWidth = 2.5
+    context.lineCap = 'butt'
+    context.beginPath()
+    for (const line of now.lines) {
+      context.moveTo(line.ax, line.az)
+      context.lineTo(line.bx, line.bz)
+    }
+    context.stroke()
+  }
+  context.lineWidth = 1
+  context.strokeStyle = kartScene.nose
+  for (const dot of now.dots.values()) {
+    context.beginPath()
+    context.arc(dot.x, dot.z, 5, 0, Math.PI * 2)
+    context.fillStyle = dot.fill
+    context.fill()
+    context.stroke()
+  }
+  if (now.car) {
+    // An arrow pointing -z (heading 0), turned to the car's heading
+    context.translate(now.car.x, now.car.z)
+    context.rotate((now.car.degrees * Math.PI) / 180)
+    context.beginPath()
+    context.moveTo(0, -7)
+    context.lineTo(5, 5)
+    context.lineTo(0, 2)
+    context.lineTo(-5, 5)
+    context.closePath()
+    context.fillStyle = kartScene.body
+    context.fill()
+    context.lineWidth = 1.2
+    context.lineJoin = 'miter'
+    context.strokeStyle = kartScene.nose
+    context.stroke()
+  }
+  return true
+}
 
 /** What an obstacle is doing at `tick`, as the map shows it: a state name, a colour and a width */
 function obstacleLook(
@@ -360,7 +463,10 @@ function drawObstacles(layer: SVGGElement, obstacles: readonly Obstacle[], tick:
       shape.setAttribute(obstacle.json.kind === 'boom' ? 'stroke' : 'fill', look.color)
       if (obstacle.json.kind === 'boom') shape.setAttribute('stroke-width', String(look.width))
     }
-    if (obstacle.json.kind === 'slider') shape.setAttribute('d', sliderPath(obstacle, tick))
+    if (obstacle.json.kind !== 'slider') return
+    // A container held still keeps its outline: written only as it moves
+    const outline = sliderPath(obstacle, tick)
+    if (shape.getAttribute('d') !== outline) shape.setAttribute('d', outline)
   })
 }
 
@@ -385,40 +491,13 @@ const Frame = styled.div`
     height: 100%;
   }
 
-  /* Exactly over the one beneath (inside the padding) */
-  & > svg[data-moving] {
+  /* Exactly over the map's square (inside the padding) */
+  & > canvas {
     position: absolute;
     top: 4px;
     left: 4px;
     width: calc(100% - 8px);
     height: calc(100% - 8px);
     pointer-events: none;
-    /* The other karts' dots move every frame in a team race: repainted apart from the road */
-    will-change: transform;
-  }
-`
-
-/** Over the map's square (inside the padding), clipped to it as the map's own SVG is */
-const CarClip = styled.div`
-  position: absolute;
-  top: 4px;
-  left: 4px;
-  width: calc(100% - 8px);
-  height: calc(100% - 8px);
-  overflow: hidden;
-  pointer-events: none;
-`
-
-/** As big as the square, its top left corner moved to the car (the arrow's centre) and turned */
-const CarLayer = styled.div`
-  position: absolute;
-  inset: 0;
-  transform-origin: 0 0;
-  will-change: transform;
-
-  & > svg {
-    position: absolute;
-    display: block;
-    overflow: visible;
   }
 `

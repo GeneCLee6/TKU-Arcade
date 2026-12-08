@@ -60,13 +60,13 @@ await page.getByTestId('kart-challenge-medal-go-riverside').click()
 await page.getByTestId('kart-challenge-medal-setup').waitFor()
 await page.screenshot({ path: join(out, 'medal-setup.png') })
 await page.getByTestId('kart-challenge-medal-start').click()
-await page.locator('canvas').waitFor({ timeout: 60_000 })
+await page.locator('canvas[data-engine]').waitFor({ timeout: 60_000 })
 await page.waitForTimeout(wait)
 await page.screenshot({ path: join(out, 'medal-run.png') })
 
 for (const id of only) {
   await page.goto(`${base}/kart?challenge=${id}&autopilot`)
-  await page.locator('canvas').waitFor({ timeout: 60_000 })
+  await page.locator('canvas[data-engine]').waitFor({ timeout: 60_000 })
   await page.waitForTimeout(wait)
   await page.screenshot({ path: join(out, `mission-${id}.png`) })
 }

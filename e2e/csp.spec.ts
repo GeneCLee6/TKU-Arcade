@@ -77,7 +77,7 @@ test('the kart in WebGL, with its sound', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 600 })
   await page.addInitScript(() => localStorage.setItem('tku-arcade.kart.quality', 'low'))
   await page.goto('/kart/spike?track=riverside&autopilot=expert')
-  await expect(page.locator('canvas').first()).toBeVisible({ timeout: 60_000 })
+  await expect(page.locator('canvas[data-engine]').first()).toBeVisible({ timeout: 60_000 })
   // A key press starts the Web Audio context; then a few seconds of driving
   await page.keyboard.press('ArrowUp')
   await page.waitForTimeout(6_000)

@@ -30,7 +30,7 @@ test('the season and its two new tracks open from the course picker', async ({ p
   page.on('pageerror', (error) => errors.push(error.message))
   await prepare(page)
   await page.goto('/kart')
-  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.locator('canvas[data-engine]')).toBeVisible()
   await expect(page.getByTestId('kart-season-now')).toHaveText('Season 2')
   const picker = page.getByTestId('kart-course')
   await expect(picker.locator('option[data-new]')).toHaveCount(4)

@@ -66,14 +66,14 @@ for (const driver of ['spade', 'heart', 'diamond', 'club'] as const) {
         [driver, outfit],
       )
       await page.goto('/kart/spike?track=riverside')
-      await expect(page.locator('canvas')).toBeVisible()
+      await expect(page.locator('canvas[data-engine]')).toBeVisible()
       await page.addStyleTag({
         content: 'body *:not(canvas):not(:has(canvas)) { visibility: hidden !important }',
       })
       await expect.poll(() => framesOf(page), { timeout: 60_000 }).toBeGreaterThan(5)
       await set(page, { pose: { steer: 0, drift: 0 }, gesture: null, view: FRONT })
       await page.waitForTimeout(900)
-      const png = await page.locator('canvas').screenshot()
+      const png = await page.locator('canvas[data-engine]').screenshot()
       shots.add(png.toString('base64'))
       await keep(info, `${driver}-${outfit}`, png)
       if (outfit !== 'race') continue
@@ -83,7 +83,7 @@ for (const driver of ['spade', 'heart', 'diamond', 'club'] as const) {
       for (const at of [550, 1500, 3000]) {
         await page.waitForTimeout(at - since)
         since = at
-        const moment = await page.locator('canvas').screenshot()
+        const moment = await page.locator('canvas[data-engine]').screenshot()
         shots.add(moment.toString('base64'))
         await keep(info, `${driver}-win-${at}`, moment)
       }
@@ -101,7 +101,7 @@ test.describe('the garage', () => {
   test("the garage's driver card: a profile, an outfit picked and kept", async ({ page }, info) => {
     const errors = watchConsole(page)
     await page.goto('/kart')
-    await expect(page.locator('canvas')).toBeVisible()
+    await expect(page.locator('canvas[data-engine]')).toBeVisible()
     await page.getByTestId('kart-garage-open').click()
     await page.getByRole('radio', { name: 'Hartie' }).click()
     const card = page.getByTestId('kart-driver-profile')

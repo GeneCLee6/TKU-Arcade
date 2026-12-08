@@ -42,7 +42,7 @@ test('/kart’s menu opens the challenges: chapters, and the medal wall', async 
   await expect(page.getByTestId('kart-challenge-medals').getByRole('article')).toHaveCount(28)
 
   await page.getByTestId('kart-challenge-exit').click()
-  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.locator('canvas[data-engine]')).toBeVisible()
 })
 
 test('a mission, driven by the master’s hands, is passed and its stars kept', async ({ page }) => {

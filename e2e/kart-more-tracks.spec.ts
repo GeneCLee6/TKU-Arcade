@@ -43,7 +43,7 @@ for (const [id, name] of TRACKS) {
     page.on('pageerror', (error) => errors.push(error.message))
     await prepare(page, false)
     await page.goto('/kart')
-    await expect(page.locator('canvas')).toBeVisible()
+    await expect(page.locator('canvas[data-engine]')).toBeVisible()
     await page.getByTestId('kart-course').selectOption(id)
     await expect(page).toHaveURL(new RegExp(`track=${id}`))
     await expect(page.getByTestId('kart-course').locator('option:checked')).toHaveText(name)
