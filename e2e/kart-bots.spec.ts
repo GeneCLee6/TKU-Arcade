@@ -165,6 +165,11 @@ test('one person races a computer kart in an item race, from the menu to the res
   await expect(picker.getByTestId('kart-replay-problem')).toHaveAttribute('data-problem', 'notReplay')
   await picker.getByTestId('kart-replay-file-input').setInputFiles(file)
   await expect(page.getByTestId('kart-replay')).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByTestId('kart-replay')).toContainText('(CPU)')
+  // Both karts by name. 2026-12-10: the name over a kart is drawn by the scene now (art/nameTags.ts,
+  // docs/KART-PERF.md §34), so the computer's is read where the page says who is followed
+  const replay = page.getByTestId('kart-replay')
+  await expect(replay).toContainText('Watching You')
+  await replay.getByRole('button', { name: 'Next kart' }).click()
+  await expect(replay).toContainText(/Watching .*\(CPU\)/)
   await expect(page.getByTestId('kart-replay-notice')).toHaveCount(0)
 })
