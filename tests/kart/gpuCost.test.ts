@@ -43,7 +43,7 @@ describe('GPU cost', () => {
   // A flat one with a river over the grass, a hilly one, the sea under the land, the campus, the
   // night market's river
   it.each(['riverside', 'datun', 'harbour', 'tamkang', 'oldstreet'])(
-    '%s: water, ground and sky after all that covers them, the sky last',
+    '%s: sky, water and ground after all that covers them, the sky the first of them',
     async (id) => {
       const track = raceTrack(id) as Track
       const [scenery, features] = await Promise.all([loadTrackScenery(track), loadTrackFeatures(track)])
@@ -51,9 +51,10 @@ describe('GPU cost', () => {
       try {
         const wide: Mesh[] = []
         art.group.traverse((object) => {
-          if (object instanceof Mesh && object.renderOrder >= DRAW_WATER_OVER) wide.push(object)
+          if (object instanceof Mesh && object.renderOrder >= DRAW_SKY) wide.push(object)
         })
-        const order = [DRAW_WATER_OVER, DRAW_GROUND, DRAW_PLAIN, DRAW_WATER_UNDER, DRAW_SKY]
+        const order = [DRAW_SKY, DRAW_WATER_OVER, DRAW_GROUND, DRAW_PLAIN, DRAW_WATER_UNDER]
+        expect(order).toEqual([...order].sort((a, b) => a - b))
         for (const mesh of wide) {
           expect(order).toContain(mesh.renderOrder)
           // Among the opaque things: the order means nothing to the see-through ones' list
@@ -62,7 +63,7 @@ describe('GPU cost', () => {
         const skies = wide.filter((mesh) => mesh.renderOrder === DRAW_SKY)
         expect(skies).toHaveLength(1)
         expect((skies[0]!.material as Material).side).toBe(BackSide)
-        // Last, so it must not reach in front of anything: it writes no depth of its own
+        // The ground is drawn over it: it writes no depth of its own
         expect((skies[0]!.material as Material).depthWrite).toBe(false)
         expect(wide.some((mesh) => mesh.renderOrder === DRAW_GROUND || mesh.renderOrder === DRAW_PLAIN)).toBe(true)
       } finally {

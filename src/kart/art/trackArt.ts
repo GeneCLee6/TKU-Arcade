@@ -251,8 +251,8 @@ function sky(theme: KartTheme): Mesh {
     fog: false,
     depthWrite: false,
   })
-  // 2026-12-10 (docs/KART-PERF.md): at the very back of the depth buffer, so that drawn last
-  // (drawOrder.ts) it fills only what nothing else covers: the ground reaches past the dome's radius
+  // 2026-12-10 (docs/KART-PERF.md): at the very back of the depth buffer, so that drawn late
+  // (drawOrder.ts) what already covers it keeps it from being shaded (some of it stands past the dome's radius)
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace(
       '#include <project_vertex>',
