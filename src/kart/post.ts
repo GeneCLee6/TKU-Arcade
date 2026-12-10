@@ -11,6 +11,11 @@
 // 3. one last pass: the glow added, heat shimmer behind the thrusters and a streak towards the edges
 //    while a boost runs (high only), a gentle tone curve that leaves colours as they were and rolls
 //    the highlights off, a slight vignette, and the screen's colour space.
+//
+// 2026-12-10 (docs/KART-PERF.md): of the scene's smoothed buffer only the colour is resolved to the
+// one the passes read. three.js resolves the depth as well unless told not to, and on Direct3D that
+// is a pass of its own over every sample: 6 ms a frame at 1080p on an Intel UHD 770, half the
+// picture's whole cost, for a depth nothing here reads.
 import {
   ClampToEdgeWrapping,
   HalfFloatType,
@@ -232,6 +237,7 @@ export function createPost(renderer: WebGLRenderer, level: PostLevel, samples: n
       wrapT: ClampToEdgeWrapping,
       depthBuffer: depth,
       samples: msaa,
+      resolveDepthBuffer: false,
     })
   const sceneTarget = target(size.x, size.y, true, samples)
   const levels = LEVELS[level]
