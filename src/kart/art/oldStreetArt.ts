@@ -32,6 +32,7 @@ import {
   islandSpan,
 } from '../../../shared/kart/tracks/oldstreet.ts'
 import { oldStreetScene } from '../../styles/kartTokens.ts'
+import { DRAW_GROUND, DRAW_WATER_UNDER } from './drawOrder.ts'
 import { grain, painted } from './textures.ts'
 import type { ArtKit } from './trackArt.ts'
 
@@ -248,6 +249,7 @@ export function buildOldStreet(kit: ArtKit): { update(seconds: number): void } {
   paving.repeat.set((pavedEast - pavedWest) / 16, (pavedSouth - pavedNorth) / 16)
   paved.rotation.x = -Math.PI / 2
   paved.position.set((pavedWest + pavedEast) / 2, 0.02, (pavedNorth + pavedSouth) / 2)
+  paved.renderOrder = DRAW_GROUND
   group.add(shadowed(paved, false))
 
   // ── The river, its bank and railing, the light on the water ──
@@ -262,6 +264,7 @@ export function buildOldStreet(kit: ArtKit): { update(seconds: number): void } {
   )
   river.rotation.x = -Math.PI / 2
   river.position.set((OLDSTREET_RIVER_EAST + RIVER_WEST) / 2, -0.6, riverMiddle)
+  river.renderOrder = DRAW_WATER_UNDER
   group.add(river)
   const glint = new Mesh(
     keep(new PlaneGeometry(70, riverLength)),

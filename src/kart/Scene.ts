@@ -41,6 +41,7 @@ import { createShed, SHED_LEVELS, SHEDDING, steadyThirty } from './shed.ts'
 import { createKartEffects, type KartEffects } from './art/effects.ts'
 import { kartEnvironmentSteps } from './art/kartParts.ts'
 import { createPost, type PostFrame } from './post.ts'
+import { createShadowMap } from './shadowMap.ts'
 import { createSpeedLines } from './art/speedLines.ts'
 import { createNameTags, TAG_HEIGHT, type TagLabel, type TagRect } from './art/nameTags.ts'
 import {
@@ -376,6 +377,7 @@ export function* kartSceneSteps(
   if (shadows) {
     sun.castShadow = true
     sun.shadow.mapSize.set(settings.shadowMap, settings.shadowMap)
+    sun.shadow.map = createShadowMap(settings.shadowMap)
     // A box round the car, moved with it: sharp shadows near, none far off where nobody looks
     const reach = 45
     Object.assign(sun.shadow.camera, {
@@ -386,6 +388,8 @@ export function* kartSceneSteps(
       near: 1,
       far: 200,
     })
+    // (three.js does this where it makes the map itself)
+    sun.shadow.camera.updateProjectionMatrix()
     sun.shadow.bias = -0.0005
     sun.shadow.normalBias = 0.04
   }

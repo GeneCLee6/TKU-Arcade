@@ -4,6 +4,7 @@
 // sea, breakwaters, boats and hillside town at sunset (harbourArt.ts). All of it original: a
 // low-poly look of our own (the PRD's Q4), no model or image files.
 import { themeNameOf } from './themeName.ts'
+import { DRAW_GROUND, DRAW_PLAIN, DRAW_SKY } from './drawOrder.ts'
 import {
   BackSide,
   DoubleSide,
@@ -250,8 +251,16 @@ function sky(theme: KartTheme): Mesh {
     fog: false,
     depthWrite: false,
   })
+  // 2026-12-10 (docs/KART-PERF.md): at the very back of the depth buffer, so that drawn last
+  // (drawOrder.ts) it fills only what nothing else covers: the ground reaches past the dome's radius
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <project_vertex>',
+      '#include <project_vertex>\n\tgl_Position.z = gl_Position.w;',
+    )
+  }
   const dome = new Mesh(geometry, material)
-  dome.renderOrder = -1
+  dome.renderOrder = DRAW_SKY
   return dome
 }
 
@@ -435,6 +444,7 @@ export function* trackArtSteps(
   // The campus brings its own ground, with the hillside in it; a hill track its height field, over
   // a plain a little lower
   if (roadHeights && !tamkang) ground.position.y = Math.min(0, ...roadHeights) - 0.6
+  ground.renderOrder = roadHeights ? DRAW_PLAIN : DRAW_GROUND
   if (!tamkang) group.add(shadowed(ground, false))
   const dome = sky(theme)
   keep(dome.geometry)
