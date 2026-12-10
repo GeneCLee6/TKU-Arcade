@@ -37,6 +37,7 @@ import { DRIVER_DETAIL } from './art/driverModel.ts'
 import { releaseSharedTextures } from './art/sharedTextures.ts'
 import { createKartPools } from './art/kartPools.ts'
 import { nextResolution, SHED_SECONDS, startResolution } from './resolution.ts'
+import { recallResolution, rememberResolution, resolutionKey, type RaceKind } from './resolutionMemory.ts'
 import { createShed, SHED_LEVELS, SHEDDING, steadyThirty } from './shed.ts'
 import { createKartEffects, type KartEffects } from './art/effects.ts'
 import { kartEnvironmentSteps } from './art/kartParts.ts'
@@ -320,6 +321,8 @@ export function* kartSceneSteps(
   driver: DriverId = 'spade',
   /** 2026-11-23 (shared/kart/outfits.ts): what this kart's driver wears */
   outfit: OutfitId = DEFAULT_OUTFIT,
+  /** 2026-12-10 (resolutionMemory.ts): start at, and leave, the pixel ratio a race of this kind settles at */
+  kind: RaceKind | null = null,
 ): Steps<KartScene> {
   const settings = QUALITY[quality]
   let farAt = FAR_KART[quality]
@@ -338,10 +341,16 @@ export function* kartSceneSteps(
   // phone). `npm run dev` (and the browser tests run on it) still checks every shader
   if (import.meta.env.PROD) renderer.debug.checkShaderErrors = false
   const topRatio = Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO, settings.pixelRatio)
-  renderer.setPixelRatio(topRatio)
+  // 2026-12-10 (docs/KART-PERF.md §37): what the last race like this one settled at, if known
+  const memoryKey = (width: number, height: number) =>
+    software || !kind
+      ? null
+      : resolutionKey({ kind, quality, post: postLevel, frameRate: loadSettings().frameRate, top: topRatio, width, height })
+  const startKey = memoryKey(container.clientWidth, container.clientHeight)
   // 2026-11-20 (resolution.ts): fewer pixels when the frames cannot keep up; not where the processor
   // draws (the browser tests), which never keeps up and whose pictures should stay as they are
-  let resolution = software ? null : startResolution(topRatio)
+  let resolution = software ? null : startResolution(topRatio, startKey === null ? null : recallResolution(startKey, topRatio))
+  renderer.setPixelRatio(resolution?.ratio ?? topRatio)
   // 2026-12-01 (shed.ts): and less to draw on the processor when it is the processor that is slow
   const shed = software ? null : createShed()
   let shedding = SHEDDING[0]!
@@ -744,6 +753,12 @@ export function* kartSceneSteps(
     renderer.info.reset()
     return true
   }
+  /** The race over or left: what it settled at, unless its conditions changed on the way */
+  const remember = () => {
+    if (startKey !== null && resolution && memoryKey(viewWidth, viewHeight) === startKey) rememberResolution(startKey, resolution)
+  }
+  // (A closed tab takes nothing down)
+  window.addEventListener('pagehide', remember)
   const observer = new ResizeObserver(resize)
   observer.observe(container)
 
@@ -1087,6 +1102,8 @@ export function* kartSceneSteps(
     steady,
     dispose() {
       disposed = true
+      remember()
+      window.removeEventListener('pagehide', remember)
       observer.disconnect()
       releaseSharedTextures(renderer, scene)
       for (const geometry of [groundGeometry, grid.geometry, wallGeometry]) {

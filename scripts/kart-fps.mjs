@@ -59,6 +59,9 @@
 // 2026-12-01 (docs/KART-PERF.md §22): `--scene entry --moments` also profiles the way in (its longest
 // busy stretches by function); `--scene small --small garage|podium|lobby` a small 3D scene's opening
 // (the longest frame, the frames over 50 ms), `--screens upright` a phone held upright (390x844@3)
+// 2026-12-10 (docs/KART-PERF.md §37): `--scene jank --again 2` races that many times in a row in one
+// browser (a page each, the same localStorage: what the race before left is there), each line saying
+// the frames over 33 ms in the first 10 s after GO, and the pixel ratio's steps down before and then
 // Those other counts take frames from the page's own requestAnimationFrame, draw calls from the
 // wrapped WebGL, and JS time from the DevTools protocol (`Performance.getMetrics`, ScriptDuration)
 import { writeFileSync } from 'node:fs'
@@ -121,6 +124,8 @@ const verbose = args.includes('--verbose')
 // 2026-12-08 (docs/KART-PERF.md §36): `--gpu` times the GPU's work a frame (a timer query)
 const measureGpu = args.includes('--gpu')
 const profileSeconds = Number(option('profile', '0'))
+// 2026-12-10 (docs/KART-PERF.md §37): races in a row in one browser
+const again = Number(option('again', '1'))
 // A network between the page and the room: round trip and jitter, ms
 const [netRtt, netJitter] = option('net', '0,0').split(',').map(Number)
 // With `--profile`: who calls these functions (comma separated), by their self time
@@ -412,21 +417,14 @@ function slowSocket([rtt, jitter]) {
   window.WebSocket = Slow
 }
 
-async function newPage(screenName, quality) {
-  const screen = SCREENS[screenName]
-  if (!screen) throw new Error(`No screen ${screenName}`)
-  const context = await browser.newContext({
-    viewport: screen.viewport,
-    deviceScaleFactor: screen.deviceScaleFactor,
-    hasTouch: !DESKTOPS.has(screenName),
-    locale: 'en-US',
-  })
+async function prepare(context, quality) {
   if (measureGpu) await context.addInitScript(() => (window.__measureGpu = true))
   await context.addInitScript(countWebGL)
   if (traceSeconds > 0) await context.addInitScript(reactCounter)
   await context.addInitScript(countSockets)
   if (netRtt > 0 || netJitter > 0) await context.addInitScript(slowSocket, [netRtt, netJitter])
   await context.addInitScript(([level, jank, rate, fixed, body]) => {
+    if (location.protocol === 'about:') return
     localStorage.setItem('tku-arcade.kart.quality', level)
     if (body) localStorage.setItem('tku-arcade.kart.body', body)
     localStorage.setItem('tku-arcade.language', 'en')
@@ -434,6 +432,18 @@ async function newPage(screenName, quality) {
     if (Object.keys(settings).length > 0) localStorage.setItem('tku-arcade.kart.settings', JSON.stringify(settings))
     if (jank) window.__kartJank = true
   }, [quality, sceneName === 'jank' || sceneName === 'entry' || sceneName === 'small', frameRate, fixedQuality, bodyOption])
+}
+
+async function newPage(screenName, quality, shared = null) {
+  const screen = SCREENS[screenName]
+  if (!screen) throw new Error(`No screen ${screenName}`)
+  const context = shared ?? await browser.newContext({
+    viewport: screen.viewport,
+    deviceScaleFactor: screen.deviceScaleFactor,
+    hasTouch: !DESKTOPS.has(screenName),
+    locale: 'en-US',
+  })
+  if (!shared) await prepare(context, quality)
   const page = await context.newPage()
   // A page that fails mid-run says so (a race that stops early is otherwise a short, odd row)
   page.on('pageerror', (error) => console.log(`  page error: ${error.message}`))
@@ -936,8 +946,8 @@ async function measureSmall(screenName, quality) {
   await context.close()
 }
 
-async function measureJank(screenName, track, quality) {
-  const { context, page, cdp, screen } = await newPage(screenName, quality)
+async function measureJank(screenName, track, quality, shared = null, nth = 1) {
+  const { context, page, cdp, screen } = await newPage(screenName, quality, shared)
   const started = Date.now()
   let pageAtStart = 0
   if (moments) {
@@ -987,6 +997,16 @@ async function measureJank(screenName, track, quality) {
     })
     return { ...log, script: await script(), wall: Date.now() }
   }
+  // §36: the pixel ratio (resolution.ts) and the shed level from the race's first frames, as it goes
+  // (the page's clock; §37: from its opening, not only from GO)
+  await page.evaluate(() => {
+    const steps = (window.__ratioSteps = [])
+    setInterval(() => {
+      const now = window.__kartSpike?.render
+      const last = steps.at(-1)
+      if (now && (!last || last[1] !== now.pixelRatio || last[2] !== now.shed)) steps.push([performance.now(), now.pixelRatio, now.shed])
+    }, 100)
+  })
   await waitPhase(page, 'racing', 300_000, 100)
   const go = await atGo()
   let momentProfile = null
@@ -1005,17 +1025,6 @@ async function measureJank(screenName, track, quality) {
       await page.keyboard.up('ArrowLeft').catch(() => {})
     }
   })()
-  // §36: the pixel ratio (resolution.ts) and the shed level as the race goes, every half second
-  const ratios = []
-  let polling = true
-  const poller = (async () => {
-    while (polling) {
-      const now = await page.evaluate(() => [window.__kartSpike?.render?.pixelRatio, window.__kartSpike?.render?.shed]).catch(() => null)
-      const last = ratios.at(-1)
-      if (now && (!last || last[1] !== now[0] || last[2] !== now[1])) ratios.push([Math.round((Date.now() - go.wall) / 100) / 10, now[0], now[1]])
-      await page.waitForTimeout(500)
-    }
-  })()
   const profile = profileSeconds > 0 ? await profileRace(page, cdp) : null
   let reactCounts = null
   let trace = null
@@ -1028,9 +1037,9 @@ async function measureJank(screenName, track, quality) {
   const heap = heapSeconds > 0 ? await heapRace(page, cdp) : null
   await waitPhase(page, 'finished', 900_000, 1000)
   pressing = false
-  polling = false
   await presser
-  await poller
+  const steps = await page.evaluate(() => window.__ratioSteps)
+  const ratios = steps.map(([at, ratio, shed]) => [Math.round((at - go.pageNow) / 100) / 10, ratio, shed])
   console.log(`  pixel ratio, shed (s from GO): ${ratios.map(([at, ratio, shed]) => `${ratio}/${shed}@${at}`).join(' ')}`)
   const end = await atGo()
   // §24: the pacing as the race left it
@@ -1197,11 +1206,21 @@ async function measureJank(screenName, track, quality) {
         ),
       }
     : null
+  // §37: the opening and the first 10 s after GO
+  const stepsDown = (from, to) => ratios.filter(([at, ratio], i) => i > 0 && ratio < ratios[i - 1][1] && at >= from && at < to).length
+  const firstTen = []
+  for (let i = 0, ms = 0; i < racing.length && ms < 10_000; i++) {
+    firstTen.push(racing[i])
+    ms += racing[i]
+  }
+  const start = { ten: spread(firstTen), downBefore: stepsDown(-Infinity, 0), downAfter: stepsDown(0, 10), from: ratios[0]?.[1] }
   const row = {
     scene: 'jank',
     gpu,
     pixelRatio: render?.pixelRatio,
     ratios,
+    nth,
+    start,
     keys,
     net, screen: screen.label, track, quality, cpu: cpuRate, room: inRoom, laps: lapsOption,
     wallSeconds: Math.round((Date.now() - started) / 1000),
@@ -1258,6 +1277,7 @@ async function measureJank(screenName, track, quality) {
     `  ${name.padEnd(10)} n ${String(one.frames).padStart(5)}  p50 ${one.p50}  p95 ${one.p95}  p99 ${one.p99}  max ${one.max}  >33 ${one.over33}  >50 ${one.over50}`
   const even = (one) => `sd ${one.sd} ms; 1/2/3/4+ vsyncs ${one.vsyncs.join(' / ')} %`
   console.log(`${label}  (${row.wallSeconds}s)  load: longest ${row.load.longest} ms, ${row.load.over50} over 50`)
+  console.log(`  race ${nth}: starts at ratio ${start.from}; steps down ${start.downBefore} before GO, ${start.downAfter} in the first 10 s, where ${start.ten.over33} frames over 33 ms, ${start.ten.over50} over 50; opening ${row.opening.over33} over 33`)
   console.log(`  long tasks from GO: ${row.longTasks.count} (${row.longTasks.ms} ms)`)
   console.log(`  from GO: ${outsideFrames.hudPerSecond} HUD changes/s, ${outsideFrames.rendersPerSecond} race-screen renders/s, JS ${outsideFrames.scriptMsPerSecond} ms/s all told, ${outsideFrames.frameJsMsPerSecond} ms/s in the frames, ${outsideFrames.callsPerFrame} draw calls a frame, ${outsideFrames.socketPerSecond} socket messages/s (${outsideFrames.binaryPerSecond} binary)`)
   if (profile) {
@@ -1340,7 +1360,10 @@ async function measureJank(screenName, track, quality) {
   for (const cause of row.causes) {
     console.log(`  cause ${String(cause.count).padStart(4)} x  +${cause.excessMs} ms  ${cause.cause}   e.g. ${cause.examples.join(' | ')}`)
   }
-  await context.close()
+  // (Left as a player leaves, so that the page keeps what it keeps)
+  await page.goto('about:blank')
+  await page.close()
+  return context
 }
 
 function print(row) {
@@ -1481,7 +1504,11 @@ for (const screenName of screens) {
     else {
       for (const track of tracks) {
         if (sceneName === 'podium') await measurePodium(screenName, track, quality)
-        else if (sceneName === 'jank') await measureJank(screenName, track, quality)
+        else if (sceneName === 'jank') {
+          let shared = null
+          for (let nth = 1; nth <= again; nth++) shared = await measureJank(screenName, track, quality, shared, nth)
+          await shared?.close()
+        }
         else if (sceneName === 'entry') await measureEntry(screenName, track, quality)
         else await measureRace(screenName, track, quality)
       }

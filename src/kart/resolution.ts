@@ -17,6 +17,10 @@
 // one under LOW_FPS), and each failed trial in a row keeps the ratio out of reach twice as long as the
 // last (up to MAX_BLOCK_SECONDS), a cap of its own that a later step down (with its own, shorter
 // block) does not lift. A machine that keeps up never steps, so never tries: as before.
+//
+// 2026-12-10 (docs/KART-PERF.md §37): a race may start at the ratio the last one settled at
+// (resolutionMemory.ts) instead of stepping down to it again; the step above is tried after
+// BLOCK_SECONDS as if it had just been left. `settledRatio` is what a race leaves to remember.
 
 /** Frames a second below which the picture gets smaller */
 export const LOW_FPS = 50
@@ -38,6 +42,8 @@ export const MIN_SHARE = 0.6
 const HITCH_SECONDS = 0.25
 /** Seconds in a row too slow at the smallest ratio before the smoothing goes */
 export const SHED_SECONDS = 3
+/** Seconds in a row at a ratio before it counts as one the race settled at */
+export const HOLD_SECONDS = 10
 
 export interface Resolution {
   /** The quality's own pixel ratio, the most */
@@ -61,24 +67,64 @@ export interface Resolution {
   /** The lowest ratio whose trial failed, and how many more seconds it stays out of reach */
   readonly cap: number
   readonly capped: number
+  /** Seconds at this ratio since the last step, and those of them in a row at STEADY_FPS or more */
+  readonly stay: number
+  readonly even: number
+  /**
+   * The highest ratio held HOLD_SECONDS in a row at STEADY_FPS (or steady enough to step up from), and
+   * the last one merely stayed at that long (0: none)
+   */
+  readonly held: number
+  readonly stayed: number
+  /** The highest ratio stepped down from (0: none) */
+  readonly left: number
 }
 
-export const startResolution = (top: number): Resolution => ({
-  top,
-  ratio: top,
-  frames: 0,
-  seconds: 0,
-  steady: 0,
-  ceiling: Infinity,
-  blocked: 0,
-  starved: 0,
-  trial: 0,
-  blockFor: BLOCK_SECONDS,
-  cap: Infinity,
-  capped: 0,
-})
-
 const round = (ratio: number) => Math.round(ratio * 100) / 100
+
+/** The ratio a step up from `ratio` (within a hair of the top, the top itself: the steps are rounded) */
+function above(ratio: number, top: number): number {
+  const raised = round(ratio / STEP)
+  return raised >= top - 0.03 ? top : raised
+}
+
+/** The smallest ratio a quality whose own is `top` is drawn at */
+export const floorRatio = (top: number): number => round(top * MIN_SHARE)
+
+/**
+ * The start of a race: at the quality's own ratio, or at `from` (below it), where the last race like
+ * this one settled; the step above `from` then stays out of reach as if it had just been left
+ */
+export function startResolution(top: number, from: number | null = null): Resolution {
+  const ratio = from !== null && from < top ? Math.max(floorRatio(top), from) : top
+  const below = ratio < top
+  return {
+    top,
+    ratio,
+    frames: 0,
+    seconds: 0,
+    steady: 0,
+    ceiling: below ? above(ratio, top) : Infinity,
+    blocked: below ? BLOCK_SECONDS : 0,
+    starved: 0,
+    trial: 0,
+    blockFor: BLOCK_SECONDS,
+    cap: Infinity,
+    capped: 0,
+    stay: 0,
+    even: 0,
+    held: 0,
+    stayed: 0,
+    left: 0,
+  }
+}
+
+/**
+ * The ratio the race settled at: the highest one that held, so that a slow spell (something else
+ * busy for a while) is not what is remembered; with none that held, the last one it stayed at; null
+ * when it was too short to say
+ */
+export const settledRatio = (state: Resolution): number | null => state.held || state.stayed || null
 
 /** After a frame that took `frameSeconds` */
 export function nextResolution(state: Resolution, frameSeconds: number): Resolution {
@@ -89,7 +135,7 @@ export function nextResolution(state: Resolution, frameSeconds: number): Resolut
   const fps = frames / seconds
   const blocked = Math.max(0, state.blocked - seconds)
   const ceiling = blocked > 0 ? state.ceiling : Infinity
-  const floor = round(state.top * MIN_SHARE)
+  const floor = floorRatio(state.top)
   const trial = Math.max(0, state.trial - seconds)
   const capped = Math.max(0, state.capped - seconds)
   const cap = capped > 0 ? state.cap : Infinity
@@ -97,7 +143,12 @@ export function nextResolution(state: Resolution, frameSeconds: number): Resolut
   const failed = state.trial > 0 && fps < STEADY_FPS
   // A trial passed with no failed one still in force: the failures in a row are over
   const blockFor = state.trial > 0 && trial === 0 && !failed && cap === Infinity ? BLOCK_SECONDS : state.blockFor
-  const fresh = { ...state, frames: 0, seconds: 0, blocked, ceiling, starved: 0, trial, blockFor, cap, capped }
+  const stay = state.stay + seconds
+  const even = fps < STEADY_FPS ? 0 : state.even + seconds
+  const held = even >= HOLD_SECONDS ? Math.max(state.held, state.ratio) : state.held
+  const stayed = stay >= HOLD_SECONDS ? state.ratio : state.stayed
+  const settling = { stay, even, held, stayed }
+  const fresh = { ...state, ...settling, frames: 0, seconds: 0, blocked, ceiling, starved: 0, trial, blockFor, cap, capped }
   if (fps < LOW_FPS || failed) {
     if (state.ratio <= floor) return { ...fresh, steady: 0, starved: state.starved + seconds, trial: 0 }
     const down = {
@@ -108,6 +159,9 @@ export function nextResolution(state: Resolution, frameSeconds: number): Resolut
       ceiling: state.ratio,
       blocked: BLOCK_SECONDS,
       trial: 0,
+      stay: 0,
+      even: 0,
+      left: Math.max(state.left, state.ratio),
     }
     if (!failed) return down
     // A failed trial: its ratio stays out of reach twice as long as the last failed one's
@@ -117,9 +171,8 @@ export function nextResolution(state: Resolution, frameSeconds: number): Resolut
   if (fps < STEADY_FPS || state.ratio >= state.top) return { ...fresh, steady: 0 }
   const steady = state.steady + seconds
   if (steady < STEADY_SECONDS) return { ...fresh, steady }
-  // (Within a hair of the top, the top itself: the steps are rounded)
-  const raised = round(state.ratio / STEP)
-  const up = raised >= state.top - 0.03 ? state.top : raised
+  const up = above(state.ratio, state.top)
   if (up >= Math.min(ceiling, cap) - 0.03) return { ...fresh, steady: 0 }
-  return { ...fresh, ratio: up, steady: 0, trial: TRIAL_SECONDS }
+  // Steady enough to be left for a larger one: it held, however short the race is cut after this
+  return { ...fresh, ratio: up, steady: 0, trial: TRIAL_SECONDS, stay: 0, even: 0, held: Math.max(held, state.ratio) }
 }
