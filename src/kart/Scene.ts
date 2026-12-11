@@ -36,7 +36,7 @@ import { BODY_DETAIL } from './art/bodyDetail.ts'
 import { DRIVER_DETAIL } from './art/driverModel.ts'
 import { releaseSharedTextures } from './art/sharedTextures.ts'
 import { createKartPools } from './art/kartPools.ts'
-import { nextResolution, SHED_SECONDS, startResolution } from './resolution.ts'
+import { floorShare, nextResolution, SHED_SECONDS, startResolution } from './resolution.ts'
 import { createShed, SHED_LEVELS, SHEDDING, steadyThirty } from './shed.ts'
 import { createKartEffects, type KartEffects } from './art/effects.ts'
 import { kartEnvironmentSteps } from './art/kartParts.ts'
@@ -719,7 +719,11 @@ export function* kartSceneSteps(
   const tune = (frameSeconds: number) => {
     if (!resolution) return
     // §24: paced at 30, a frame on time is 33 ms: measured against 30 rather than 60
-    const next = nextResolution(resolution, steady() ? frameSeconds / 2 : frameSeconds)
+    const next = nextResolution(
+      resolution,
+      steady() ? frameSeconds / 2 : frameSeconds,
+      floorShare(window.devicePixelRatio, topRatio, viewWidth, viewHeight),
+    )
     const changed = next.ratio !== resolution.ratio
     resolution = next
     // Still too slow with the fewest pixels: the edges' smoothing goes, once (post.ts)
