@@ -36,7 +36,16 @@ import { BODY_DETAIL } from './art/bodyDetail.ts'
 import { DRIVER_DETAIL } from './art/driverModel.ts'
 import { releaseSharedTextures } from './art/sharedTextures.ts'
 import { createKartPools } from './art/kartPools.ts'
-import { floorShare, nextResolution, SHED_SECONDS, startResolution } from './resolution.ts'
+import {
+  floorShare,
+  GAUGE_FRAMES,
+  gauged,
+  nextResolution,
+  openingGrace,
+  openingRatio,
+  SHED_SECONDS,
+  startResolution,
+} from './resolution.ts'
 import { createShed, SHED_LEVELS, SHEDDING, steadyThirty } from './shed.ts'
 import { createKartEffects, type KartEffects } from './art/effects.ts'
 import { kartEnvironmentSteps } from './art/kartParts.ts'
@@ -273,6 +282,12 @@ export interface KartScene {
    * a slice a frame; `progress` hears the share done after each. Resolves when done (or disposed)
    */
   prewarm(plan: WarmPlan, progress?: (share: number) => void): Promise<void>
+  /**
+   * 2026-12-11 (docs/KART-PERF.md §39): the frame just drawn, still behind the loading screen, drawn a
+   * few more times and the GPU waited for: where that says it cannot keep up at the quality's own
+   * pixel ratio, the race opens at one it can. Only on a canvas well over full HD (resolution.ts)
+   */
+  gauge(): void
   /**
    * 2026-12-01 (docs/KART-PERF.md §23, shed.ts): after a frame, its gap since the last one and the
    * JS it took, ms: a processor that cannot keep up has the picture's dearer parts shed, a level at
@@ -1054,6 +1069,31 @@ export function* kartSceneSteps(
       // The picture's development (post.ts) and the scene as it now is, once
       renderer.info.reset()
       present(0, 0, false)
+    },
+    gauge() {
+      if (!resolution || disposed) return
+      const grace = openingGrace(topRatio, viewWidth, viewHeight)
+      resolution = startResolution(topRatio, topRatio, grace)
+      if (!gauged(topRatio, viewWidth, viewHeight)) return
+      const pixel = new Uint8Array(4)
+      /** Waits until the GPU has done all it was asked for */
+      const finish = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+      finish()
+      const times: number[] = []
+      for (let i = 0; i < GAUGE_FRAMES; i++) {
+        present(0, 0, false)
+        const asked = performance.now()
+        finish()
+        times.push(performance.now() - asked)
+      }
+      const share = floorShare(window.devicePixelRatio, topRatio, viewWidth, viewHeight)
+      resolution = startResolution(topRatio, openingRatio(topRatio, times, share), grace)
+      if (resolution.ratio === topRatio) return
+      renderer.setPixelRatio(resolution.ratio)
+      resize()
+      // (The smaller buffers made here too, not in the first frame on screen)
+      present(0, 0, false)
+      finish()
     },
     project: (points) => points.map(([x, y, z]) => onScreen(x, y, z)),
     tagPoints: (ids, above) =>

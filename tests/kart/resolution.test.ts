@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest'
 import {
   BLOCK_SECONDS,
   floorShare,
+  gauged,
   MAX_BLOCK_SECONDS,
   MIN_SHARE,
   MIN_SHARE_HIGH_DPI,
   nextResolution,
+  openingGrace,
+  openingRatio,
   SHED_SECONDS,
   startResolution,
   TRIAL_SECONDS,
@@ -133,6 +136,58 @@ describe('dynamic resolution (docs/KART-PERF.md)', () => {
     let state = startResolution(2)
     for (let frame = 0; frame < 40 * 60; frame++) state = nextResolution(state, 1 / 40, MIN_SHARE_HIGH_DPI)
     expect(state.ratio).toBe(1.02)
+  })
+
+  // 2026-12-11 (docs/KART-PERF.md §39): the GPU timed behind the loading screen
+  describe('the ratio a race opens at', () => {
+    it('is asked only on a canvas well over full HD', () => {
+      expect(gauged(1, 1920, 1080)).toBe(false)
+      expect(gauged(1.25, 1536, 864)).toBe(false)
+      expect(gauged(1, 1920, 1200)).toBe(false)
+      expect(gauged(2, 844, 390)).toBe(false)
+      expect(gauged(1, 2560, 1440)).toBe(true)
+      expect(gauged(1.5, 2560, 1440)).toBe(true)
+      expect(gauged(2, 1920, 1080)).toBe(true)
+    })
+
+    it('is the top where the GPU has room, and the highest step that fits where it has not', () => {
+      expect(openingRatio(2, [6, 7, 6, 6], MIN_SHARE_HIGH_DPI)).toBe(2)
+      expect(openingRatio(1, [14, 15, 14, 16])).toBe(0.85)
+      expect(openingRatio(1, [16, 17, 16, 18])).toBe(0.72)
+      expect(openingRatio(1, [20, 21, 22, 20])).toBe(0.72)
+      // Never under the floor, however slow
+      expect(openingRatio(1.5, [35, 36, 34, 35], MIN_SHARE_HIGH_DPI)).toBe(0.77)
+      expect(openingRatio(1, [200, 210])).toBe(MIN_SHARE)
+    })
+
+    it('goes by the quickest frame: one spike, or several, take nothing down', () => {
+      expect(openingRatio(2, [90, 6, 120, 80], MIN_SHARE_HIGH_DPI)).toBe(2)
+      expect(openingRatio(2, [])).toBe(2)
+    })
+
+    it('does not count the first second on a desktop, and then does', () => {
+      expect(openingGrace(1, 1920, 1080)).toBe(1)
+      expect(openingGrace(1, 1920, 940)).toBe(1)
+      expect(openingGrace(2, 844, 390)).toBe(0)
+      const opened = startResolution(1, 1, 1)
+      expect(run(run(opened, 25, 0.96), 60, 10).ratio).toBe(1)
+      expect(run(opened, 25, 2.2).ratio).toBe(0.85)
+    })
+
+    it('tries the step above only after a while, as if it had just been left', () => {
+      const opened = startResolution(1, 0.72)
+      expect(opened.ratio).toBe(0.72)
+      expect(run(opened, 60, BLOCK_SECONDS - 2).ratio).toBe(0.72)
+      expect(run(opened, 60, BLOCK_SECONDS + 3).ratio).toBe(0.85)
+    })
+  })
+
+  it('steps straight to the floor from within a hair of it', () => {
+    // 0.92 * 0.85 = 0.78, and the floor 0.77: one step, not two
+    const next = run({ ...startResolution(1.5), ratio: 0.92 }, 40, 0.1)
+    let state = next
+    for (let frame = 0; frame < 40; frame++) state = nextResolution(state, 1 / 40, MIN_SHARE_HIGH_DPI)
+    expect(state.ratio).toBe(0.77)
   })
 
   it('does not count a hitch (a hidden tab, a stall)', () => {

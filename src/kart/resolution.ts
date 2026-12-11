@@ -21,6 +21,11 @@
 // 2026-12-11 (docs/KART-PERF.md §38): on a big high-DPI screen (a 4K one at 150 or 200 %) that smallest
 // ratio was still more pixels than full HD, more than an integrated GPU draws in time: one step lower
 // there (`floorShare`), a quarter fewer pixels. Phones, smaller windows and screens at 100 % keep theirs.
+//
+// 2026-12-11 (docs/KART-PERF.md §39): stepping down a second at a time took a 4K screen's whole opening
+// (four steps of slow frames, and each step's new buffers a frame of 60 to 150 ms). On a canvas well over
+// full HD the GPU is timed behind the loading screen (Scene.ts `gauge`), and the race opens at the
+// highest step it should hold (`openingRatio`); from there on the rules above.
 
 /** Frames a second below which the picture gets smaller */
 export const LOW_FPS = 50
@@ -44,6 +49,23 @@ export const MIN_SHARE_HIGH_DPI = 0.51
 const HIGH_DPI = 1.5
 /** The most pixels MIN_SHARE may still leave before a high-DPI screen goes lower: full HD's */
 const FULL_HD = 1920 * 1080
+/**
+ * The race's first moments on screen, seconds: the page puts its race screen up then, half a second of
+ * uneven frames whatever the resolution. On a desktop's canvas they are not counted (a full HD one that
+ * holds the top could lose a step to them)
+ */
+const GRACE_SECONDS = 1
+/** A canvas of this many pixels or more at the top is a desktop's */
+const DESKTOP_PIXELS = FULL_HD * 0.8
+/** The GPU is timed before the race where the top is more pixels than this */
+const GAUGE_PIXELS = FULL_HD * 1.25
+/** Frames timed */
+export const GAUGE_FRAMES = 4
+/**
+ * What a frame may take the GPU at the ratio a race opens at, ms: 60 Hz's 16.7 less room for the road,
+ * whose views are dearer than the grid's the GPU is timed on
+ */
+const GPU_BUDGET_MS = 10.5
 /** A frame longer than this (the tab hidden, a stall) is not counted */
 const HITCH_SECONDS = 0.25
 /** Seconds in a row too slow at the smallest ratio before the smoothing goes */
@@ -71,24 +93,46 @@ export interface Resolution {
   /** The lowest ratio whose trial failed, and how many more seconds it stays out of reach */
   readonly cap: number
   readonly capped: number
+  /** Seconds still not counted: the race has just come on screen */
+  readonly grace: number
 }
 
-export const startResolution = (top: number): Resolution => ({
-  top,
-  ratio: top,
-  frames: 0,
-  seconds: 0,
-  steady: 0,
-  ceiling: Infinity,
-  blocked: 0,
-  starved: 0,
-  trial: 0,
-  blockFor: BLOCK_SECONDS,
-  cap: Infinity,
-  capped: 0,
-})
-
 const round = (ratio: number) => Math.round(ratio * 100) / 100
+
+/** The ratio a step up from `ratio` (within a hair of the top, the top itself: the steps are rounded) */
+function above(ratio: number, top: number): number {
+  const raised = round(ratio / STEP)
+  return raised >= top - 0.03 ? top : raised
+}
+
+/** The ratio a step down from `ratio` (within a hair of the floor, the floor itself: each step is a stall) */
+function below(ratio: number, floor: number): number {
+  const lowered = round(ratio * STEP)
+  return lowered <= floor + 0.03 ? floor : lowered
+}
+
+/**
+ * The start of a race: at the quality's own ratio, or at `from` below it (`openingRatio`); the step above
+ * `from` then stays out of reach as if it had just been left. The first `grace` seconds are not counted
+ */
+export function startResolution(top: number, from: number = top, grace: number = 0): Resolution {
+  const lower = from < top
+  return {
+    top,
+    ratio: lower ? from : top,
+    frames: 0,
+    seconds: 0,
+    steady: 0,
+    ceiling: lower ? above(from, top) : Infinity,
+    blocked: lower ? BLOCK_SECONDS : 0,
+    starved: 0,
+    trial: 0,
+    blockFor: BLOCK_SECONDS,
+    cap: Infinity,
+    capped: 0,
+    grace,
+  }
+}
 
 /**
  * The smallest ratio as a share of the quality's own (`top`), on a screen of this devicePixelRatio with a
@@ -100,9 +144,32 @@ export function floorShare(devicePixelRatio: number, top: number, width: number,
   return width * height * ratio * ratio > FULL_HD ? MIN_SHARE_HIGH_DPI : MIN_SHARE
 }
 
+/** How long the race's first moments are not counted on a canvas of this size (CSS pixels), seconds */
+export const openingGrace = (top: number, width: number, height: number): number =>
+  width * height * top * top > DESKTOP_PIXELS ? GRACE_SECONDS : 0
+
+/** Whether the GPU is timed before a race on a canvas of this size (CSS pixels): well over full HD only */
+export const gauged = (top: number, width: number, height: number): boolean =>
+  width * height * top * top > GAUGE_PIXELS
+
+/**
+ * The ratio a race opens at, from what the GPU took for a few frames at `top` (ms): the highest step whose
+ * share of the pixels fits in GPU_BUDGET_MS, or the floor. The quickest frame counts, so that something
+ * else busy for a moment takes nothing down
+ */
+export function openingRatio(top: number, times: readonly number[], share: number = MIN_SHARE): number {
+  const quickest = Math.min(...times)
+  if (!(quickest > 0) || quickest === Infinity) return top
+  const floor = round(top * share)
+  let ratio = top
+  while (ratio > floor && quickest * (ratio / top) ** 2 > GPU_BUDGET_MS) ratio = below(ratio, floor)
+  return ratio
+}
+
 /** After a frame that took `frameSeconds`; `share` is the floor (`floorShare`) */
 export function nextResolution(state: Resolution, frameSeconds: number, share: number = MIN_SHARE): Resolution {
   if (!(frameSeconds > 0) || frameSeconds > HITCH_SECONDS) return state
+  if (state.grace > 0) return { ...state, grace: Math.max(0, state.grace - frameSeconds) }
   const frames = state.frames + 1
   const seconds = state.seconds + frameSeconds
   if (seconds < 1) return { ...state, frames, seconds }
@@ -122,7 +189,7 @@ export function nextResolution(state: Resolution, frameSeconds: number, share: n
     if (state.ratio <= floor) return { ...fresh, steady: 0, starved: state.starved + seconds, trial: 0 }
     const down = {
       ...fresh,
-      ratio: Math.max(floor, round(state.ratio * STEP)),
+      ratio: below(state.ratio, floor),
       steady: 0,
       // The ratio just left was too slow: not again for a while
       ceiling: state.ratio,
@@ -137,9 +204,7 @@ export function nextResolution(state: Resolution, frameSeconds: number, share: n
   if (fps < STEADY_FPS || state.ratio >= state.top) return { ...fresh, steady: 0 }
   const steady = state.steady + seconds
   if (steady < STEADY_SECONDS) return { ...fresh, steady }
-  // (Within a hair of the top, the top itself: the steps are rounded)
-  const raised = round(state.ratio / STEP)
-  const up = raised >= state.top - 0.03 ? state.top : raised
+  const up = above(state.ratio, state.top)
   if (up >= Math.min(ceiling, cap) - 0.03) return { ...fresh, steady: 0 }
   return { ...fresh, ratio: up, steady: 0, trial: TRIAL_SECONDS }
 }
