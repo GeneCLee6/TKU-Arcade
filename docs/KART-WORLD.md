@@ -35,7 +35,7 @@
 - 世界觀：河口盃懸浮車大賽（Rivermouth Cup）、橋藝社四人一桌；角色不用真人、不做語音（只有音效）。
 - 車：魟魚 Stingray、白鷺 Egret、飛魚 Flying Fish、海豚 Dolphin、彈塗魚 Mudskipper、蝦蛄 Mantis Shrimp、旗魚 Marlin、鰻魚 Eel、小卷 Squid、寄居蟹 Hermit Crab、座頭鯨 Humpback、雨燕 Swift、虎頭蜂 Hornet、海燕 Petrel、鵜鶘 Pelican、水獺 Otter、鸕鶿 Cormorant。
 - 車系：河口系 Estuary、湧浪系 Surge、順風系 Tailwind、迴流系 Eddy、礁岩系 Reef、拾貝系 Beachcomber；等級：入門、進階、高階、賽季旗艦。
-- 賽季旗艦：第一季 黑鳶 Black Kite（`kite`，2026-12-05 起退回高階）；第二季 藍鵲 Blue Magpie（`magpie`，暫名，§4.4）。
+- 賽季旗艦：第一季 黑鳶 Black Kite（`kite`，2026-12-05 起退回高階）；第二季 藍鵲 Blue Magpie（`magpie`，§4.4）。
 - 道具：順風 Tailwind、泡泡罩 Bubble、回浪板 Rebound、海霧 Sea Fog、打水漂 Skip Stone、靜電 Static、加油旗 Rally Flag、假箱子 Fake Box。
 - 賽道：燈籠老街 Lantern Old Street（兩個選項裡的「不改」）、觀音山坡道 Guanyin Hill Road、紅樹林水道 Mangrove Channel、滬尾砲台坡 Hobe Fort Hill、淡海夜城 Danhai Night Circuit、大屯稜線 Datun Ridgeline、碼頭倉庫 Wharf Warehouses、山城坡巷 Hillside Lanes、高架廠區 Viaduct Works；挑戰賽道 針眼巷 Needle Lane、跳台場 Hop Yard（2026-11-22 加的閘門巷 Lock Gate Lane、老街的燈籠巷 Lantern Alley 是暫名）。
 - 盃：退潮盃 Ebb Tide Cup、山崗盃 Hilltop Cup、河口盃 Rivermouth Cup、漲潮盃 Flood Tide Cup、巷弄盃 Backstreet Cup。（藍色噴射「漲潮」和「漲潮盃」共用兩個字：一個是噴射、一個是盃，意思都是潮水推著走，照留。英文 High Tide 與 Flood Tide Cup 不同。）
@@ -299,7 +299,7 @@
 | 造型（`src/kart/art/flagshipBodies.ts`） | 霧面黑＋鉑金色面板＋紫色發光：長箭頭車身、鉤狀霓虹鳥喙、座艙脊上的發光條與冠羽、沿車側後掠的長折翼、叉形雙尾刃壓在兩個噴口上、車底發光龍骨 |
 | N2O 變身 | 折翼往外擺平、翼尖上翹；叉尾張成大 V；冠羽立起；鳥喙下壓前伸；龍骨核心變亮變寬；背上蓋板滑開 |
 
-**第二季旗艦：藍鵲／Blue Magpie（id `magpie`，暫名，2026-12-05）**。臺灣藍鵲：淡水河口兩岸山坡上常見的留鳥，黑色的頭、紅嘴、比身體還長的白尖尾羽（一般名詞，原創的造型與名稱）。上任的同時黑鳶退回順風系高階（`inSeason`，退役版拿掉了轉向跟手 ×1.3，`KART-META.md` §7.1）。
+**第二季旗艦：藍鵲／Blue Magpie（id `magpie`，2026-12-05；名稱 2026-12-10 擁有者定案）**。臺灣藍鵲：淡水河口兩岸山坡上常見的留鳥，黑色的頭、紅嘴、比身體還長的白尖尾羽（一般名詞，原創的造型與名稱）。上任的同時黑鳶退回順風系高階（`inSeason`，退役版拿掉了轉向跟手 ×1.3，`KART-META.md` §7.1）。
 
 | | 內容 |
 | --- | --- |

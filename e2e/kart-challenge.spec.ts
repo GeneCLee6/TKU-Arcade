@@ -38,8 +38,11 @@ test('/kart’s menu opens the challenges: chapters, and the medal wall', async 
   const riverside = page.getByTestId('kart-challenge-medal-riverside')
   await expect(riverside).toContainText('Bronze')
   await expect(riverside).toContainText('???')
-  // 2026-11-23 (#131): and each reversed track
-  await expect(page.getByTestId('kart-challenge-medals').getByRole('article')).toHaveCount(28)
+  // 2026-11-23 (#131): and each reversed track; season 2's two with theirs (2026-12-03, #206)
+  for (const id of ['beitou', 'beitou-rev', 'bali', 'bali-rev']) {
+    await expect(page.getByTestId(`kart-challenge-medal-${id}`)).toBeVisible()
+  }
+  await expect(page.getByTestId('kart-challenge-medals').getByRole('article')).toHaveCount(32)
 
   await page.getByTestId('kart-challenge-exit').click()
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
