@@ -3,12 +3,14 @@ import {
   BLOCK_SECONDS,
   floorShare,
   gauged,
+  LOST_BLOCK_SECONDS,
   MAX_BLOCK_SECONDS,
   MIN_SHARE,
   MIN_SHARE_HIGH_DPI,
   nextResolution,
   openingGrace,
   openingRatio,
+  reachOf,
   SHED_SECONDS,
   startResolution,
   TRIAL_SECONDS,
@@ -169,16 +171,59 @@ describe('dynamic resolution (docs/KART-PERF.md)', () => {
       expect(openingGrace(1, 1920, 1080)).toBe(1)
       expect(openingGrace(1, 1920, 940)).toBe(1)
       expect(openingGrace(2, 844, 390)).toBe(0)
-      const opened = startResolution(1, 1, 1)
+      const opened = startResolution(1, { grace: 1 })
       expect(run(run(opened, 25, 0.96), 60, 10).ratio).toBe(1)
       expect(run(opened, 25, 2.2).ratio).toBe(0.85)
     })
 
     it('tries the step above only after a while, as if it had just been left', () => {
-      const opened = startResolution(1, 0.72)
+      const opened = startResolution(1, { from: 0.72 })
       expect(opened.ratio).toBe(0.72)
       expect(run(opened, 60, BLOCK_SECONDS - 2).ratio).toBe(0.72)
       expect(run(opened, 60, BLOCK_SECONDS + 3).ratio).toBe(0.85)
+    })
+  })
+
+  // 2026-12-11 (docs/KART-PERF.md §40): a step up that holds by the second but loses a few frames in each
+  describe('a step up at the limit', () => {
+    /** `seconds` at 60 Hz with `lost(ratio)` frames a second taking two refreshes; every ratio it had */
+    function drive(state: Resolution, lost: (ratio: number) => number, seconds: number) {
+      let next = state
+      const ratios = [state.ratio]
+      for (let second = 0; second < seconds; second++) {
+        const slow = lost(next.ratio)
+        for (let frame = 0; frame < 60 - slow; frame++) {
+          next = nextResolution(next, frame < slow ? 2 / 60 : 1 / 60)
+          if (next.ratio !== ratios.at(-1)) ratios.push(next.ratio)
+        }
+      }
+      return { state: next, ratios }
+    }
+    const opened = startResolution(1, { from: 0.72 })
+
+    it('goes back to the step before within seconds, and stays there', () => {
+      const { state, ratios } = drive(opened, (ratio) => (ratio > 0.8 ? 2 : 0), BLOCK_SECONDS + 20)
+      expect(ratios).toEqual([0.72, 0.85, 0.72])
+      expect(drive(state, (ratio) => (ratio > 0.8 ? 2 : 0), LOST_BLOCK_SECONDS - 30).ratios).toEqual([0.72])
+    })
+
+    it('is kept when it loses only a frame now and then', () => {
+      let second = 0
+      const { state } = drive(opened, (ratio) => (ratio > 0.8 && second++ % 4 === 0 ? 1 : 0), BLOCK_SECONDS + 60)
+      expect(state.ratio).toBeGreaterThanOrEqual(0.85)
+    })
+
+    it('never takes the ratio the race opened at lower', () => {
+      expect(drive(startResolution(1), () => 2, 120).ratios).toEqual([1])
+      expect(drive(opened, () => 2, 120).ratios[0]).toBe(0.72)
+      expect(Math.min(...drive(opened, () => 2, 120).ratios)).toBe(0.72)
+    })
+
+    it('is not tried where the GPU, as timed before the race, is far from holding it', () => {
+      expect(reachOf(2, [35, 36])).toBeCloseTo(1.265, 2)
+      expect(reachOf(1, [])).toBe(Infinity)
+      const gauge = startResolution(2, { from: 1.02, reach: reachOf(2, [35, 36]) })
+      expect(drive(gauge, () => 0, 120).state.ratio).toBe(1.2)
     })
   })
 

@@ -26,6 +26,11 @@
 // (four steps of slow frames, and each step's new buffers a frame of 60 to 150 ms). On a canvas well over
 // full HD the GPU is timed behind the loading screen (Scene.ts `gauge`), and the race opens at the
 // highest step it should hold (`openingRatio`); from there on the rules above.
+//
+// 2026-12-11 (docs/KART-PERF.md §40): a step up could pass its trial and then sit at the GPU's limit, a few
+// frames lost every second: never under 50 a second, so it stayed. Two things stop that. Above the ratio the
+// race is known to hold (`base`) the frames lost are counted, and too many in a short while take it back.
+// And where the GPU was timed, a step far over what it can do (`reach`) is not tried at all.
 
 /** Frames a second below which the picture gets smaller */
 export const LOW_FPS = 50
@@ -66,6 +71,15 @@ export const GAUGE_FRAMES = 4
  * whose views are dearer than the grid's the GPU is timed on
  */
 const GPU_BUDGET_MS = 10.5
+/** A step up the GPU would take longer than this over, as timed before the race, ms, is not tried */
+const GPU_LIMIT_MS = 14
+/** A frame longer than this missed a screen refresh at 60 Hz, seconds */
+const LOST_SECONDS = 1.5 / 60
+/** Above `base`: this many lost frames, less LOST_LEAK forgotten each second, is more than a step up is worth */
+const LOST_LIMIT = 8
+const LOST_LEAK = 0.5
+/** Seconds a ratio taken back that way stays out of reach */
+export const LOST_BLOCK_SECONDS = 120
 /** A frame longer than this (the tab hidden, a stall) is not counted */
 const HITCH_SECONDS = 0.25
 /** Seconds in a row too slow at the smallest ratio before the smoothing goes */
@@ -95,6 +109,14 @@ export interface Resolution {
   readonly capped: number
   /** Seconds still not counted: the race has just come on screen */
   readonly grace: number
+  /** The ratio the race is known to hold: where it opened, or the lowest it has had to step down to */
+  readonly base: number
+  /** Frames lost lately at a ratio above `base` */
+  readonly lost: number
+  /** Whether the first second at this ratio is over (its new buffers cost a frame or two) */
+  readonly settled: boolean
+  /** The highest ratio worth trying (`reachOf`) */
+  readonly reach: number
 }
 
 const round = (ratio: number) => Math.round(ratio * 100) / 100
@@ -115,7 +137,10 @@ function below(ratio: number, floor: number): number {
  * The start of a race: at the quality's own ratio, or at `from` below it (`openingRatio`); the step above
  * `from` then stays out of reach as if it had just been left. The first `grace` seconds are not counted
  */
-export function startResolution(top: number, from: number = top, grace: number = 0): Resolution {
+export function startResolution(
+  top: number,
+  { from = top, grace = 0, reach = Infinity }: { from?: number; grace?: number; reach?: number } = {},
+): Resolution {
   const lower = from < top
   return {
     top,
@@ -131,6 +156,10 @@ export function startResolution(top: number, from: number = top, grace: number =
     cap: Infinity,
     capped: 0,
     grace,
+    base: lower ? from : top,
+    lost: 0,
+    settled: false,
+    reach,
   }
 }
 
@@ -166,13 +195,22 @@ export function openingRatio(top: number, times: readonly number[], share: numbe
   return ratio
 }
 
+/** The highest ratio whose share of the pixels, by the same times, fits in GPU_LIMIT_MS */
+export function reachOf(top: number, times: readonly number[]): number {
+  const quickest = Math.min(...times)
+  if (!(quickest > 0) || quickest === Infinity) return Infinity
+  return top * Math.sqrt(GPU_LIMIT_MS / quickest)
+}
+
 /** After a frame that took `frameSeconds`; `share` is the floor (`floorShare`) */
 export function nextResolution(state: Resolution, frameSeconds: number, share: number = MIN_SHARE): Resolution {
   if (!(frameSeconds > 0) || frameSeconds > HITCH_SECONDS) return state
   if (state.grace > 0) return { ...state, grace: Math.max(0, state.grace - frameSeconds) }
   const frames = state.frames + 1
   const seconds = state.seconds + frameSeconds
-  if (seconds < 1) return { ...state, frames, seconds }
+  const counted = state.settled && state.ratio > state.base && frameSeconds > LOST_SECONDS
+  const total = counted ? state.lost + 1 : state.lost
+  if (seconds < 1) return { ...state, frames, seconds, lost: total }
   const fps = frames / seconds
   const blocked = Math.max(0, state.blocked - seconds)
   const ceiling = blocked > 0 ? state.ceiling : Infinity
@@ -184,12 +222,18 @@ export function nextResolution(state: Resolution, frameSeconds: number, share: n
   const failed = state.trial > 0 && fps < STEADY_FPS
   // A trial passed with no failed one still in force: the failures in a row are over
   const blockFor = state.trial > 0 && trial === 0 && !failed && cap === Infinity ? BLOCK_SECONDS : state.blockFor
-  const fresh = { ...state, frames: 0, seconds: 0, blocked, ceiling, starved: 0, trial, blockFor, cap, capped }
+  const lost = Math.max(0, total - LOST_LEAK * seconds)
+  const held = { blocked, ceiling, starved: 0, trial, blockFor, cap, capped, lost, settled: true }
+  const fresh = { ...state, frames: 0, seconds: 0, ...held }
   if (fps < LOW_FPS || failed) {
     if (state.ratio <= floor) return { ...fresh, steady: 0, starved: state.starved + seconds, trial: 0 }
+    const ratio = below(state.ratio, floor)
     const down = {
       ...fresh,
-      ratio: below(state.ratio, floor),
+      ratio,
+      base: Math.min(state.base, ratio),
+      lost: 0,
+      settled: false,
       steady: 0,
       // The ratio just left was too slow: not again for a while
       ceiling: state.ratio,
@@ -201,10 +245,17 @@ export function nextResolution(state: Resolution, frameSeconds: number, share: n
     const block = Math.min(MAX_BLOCK_SECONDS, state.blockFor * 2)
     return { ...down, blocked: block, blockFor: block, cap: Math.min(cap, state.ratio), capped: block }
   }
+  // Fast enough by the second, but at the limit: back to the step before, and not here again for long
+  if (lost >= LOST_LIMIT) {
+    const block = { ceiling: state.ratio, blocked: LOST_BLOCK_SECONDS, cap: state.ratio, capped: LOST_BLOCK_SECONDS }
+    const ratio = Math.max(state.base, below(state.ratio, floor))
+    return { ...fresh, ...block, ratio, lost: 0, settled: false, steady: 0, trial: 0 }
+  }
   if (fps < STEADY_FPS || state.ratio >= state.top) return { ...fresh, steady: 0 }
   const steady = state.steady + seconds
   if (steady < STEADY_SECONDS) return { ...fresh, steady }
   const up = above(state.ratio, state.top)
-  if (up >= Math.min(ceiling, cap) - 0.03) return { ...fresh, steady: 0 }
-  return { ...fresh, ratio: up, steady: 0, trial: TRIAL_SECONDS }
+  // (Not from a step up that is losing frames itself, either)
+  if (up >= Math.min(ceiling, cap) - 0.03 || up > state.reach || lost > 1) return { ...fresh, steady: 0 }
+  return { ...fresh, ratio: up, lost: 0, settled: false, steady: 0, trial: TRIAL_SECONDS }
 }
