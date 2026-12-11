@@ -1116,9 +1116,18 @@ export function* trackArtSteps(
   // the same as three.js's: its one shared depth material, drawn instanced and not by turns, changed
   // its shader back and forth every frame (looked up afresh each time)
   if (level.shadows) {
-    const instancedDepth = own(new MeshDepthMaterial())
+    // 2026-12-11 (docs/KART-PERF.md §41): and one for each kind of them. three.js looks the shader up again
+    // only where the instances' colours come or go, but picks it by the material's texture and sides too: with
+    // one material for all, which shaders were built hung on the order they were drawn in, and on the campus
+    // one of them was first needed eight seconds into the race
+    const depths = new Map<string, MeshDepthMaterial>()
     group.traverse((object) => {
-      if (object instanceof InstancedMesh && object.castShadow) object.customDepthMaterial = instancedDepth
+      if (!(object instanceof InstancedMesh) || !object.castShadow) return
+      const faces = [object.material].flat() as (Material & { map?: unknown })[]
+      const kind = [object.instanceColor !== null, ...faces.map((one) => `${!!one.map}/${one.side}`)].join()
+      const depth = depths.get(kind) ?? own(new MeshDepthMaterial())
+      depths.set(kind, depth)
+      object.customDepthMaterial = depth
     })
   }
 

@@ -69,7 +69,9 @@ const Banner = styled.p`
 /**
  * 2026-11-20: driven into a bank of sea fog (shared/kart/shots.ts): the screen clouds over from the
  * edges for `ms`, thickest at first and thinning out; the middle of the road stays readable through
- * it (never fully white), so nobody drives blind
+ * it (never fully white), so nobody drives blind. 2026-12-11 (docs/KART-PERF.md §41): the picture under
+ * it is blurred by the scene (fogBlur.ts): blurred here (`backdrop-filter`), the browser took longer over
+ * it than the race over a whole frame
  */
 export const FogVeil = memo(function FogVeil({ t, ms }: { t: Translate; ms: number }) {
   return (
@@ -96,7 +98,6 @@ const Fog = styled.div`
     color-mix(in srgb, ${color.surface} 62%, transparent) 70%,
     color-mix(in srgb, ${color.surface} 82%, transparent) 100%
   );
-  backdrop-filter: blur(3px);
   animation: ${thin} ease-out forwards;
 
   /* No fade: a steady veil, gone when it unmounts */

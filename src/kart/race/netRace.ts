@@ -162,6 +162,8 @@ export interface RaceNetOptions {
   readonly lookOf?: (seat: number) => { kart: KartBody; driver: DriverId; outfit?: OutfitId } | null
   /** 2026-12-05 (docs/KART-PERF.md §34): the names the scene draws over the other karts */
   readonly tagLabels?: () => readonly TagLabel[]
+  /** 2026-12-11 (fogBlur.ts): how thick the sea fog round this racer is now, 0 (none) to 1 */
+  readonly fogged?: () => number
 }
 
 /** A kart on the grid with no frame of its own yet (onGrid): standing still, the default kart */
@@ -822,6 +824,7 @@ export function createRaceNet(options: RaceNetOptions): RaceNet {
     drawn(scene) {
       // The scene draws the names over the karts as it drew them (their height on a hill)
       scene.nameTags(options.tagLabels?.() ?? [])
+      scene.fogged(options.fogged?.() ?? 0)
       if (!tagListener) return
       const seats = poses.map((pose) => pose.seat)
       const wheels = scene.tagPoints(seats, 0)

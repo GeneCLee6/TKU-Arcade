@@ -401,7 +401,7 @@ export interface SpikeNet {
   /** Each frame: the other karts to draw */
   others(): readonly OtherKart[]
   /** After each frame is drawn: the name tags the scene draws, and where they were drawn */
-  drawn(scene: Pick<KartScene, 'tagPoints' | 'nameTags' | 'tagRects'>): void
+  drawn(scene: Pick<KartScene, 'tagPoints' | 'nameTags' | 'tagRects' | 'fogged'>): void
   /** Drives the kart instead of the keys (testing a room alone, `?autopilot`) */
   readonly autopilot?: (trial: Trial) => KartInput
   /**
