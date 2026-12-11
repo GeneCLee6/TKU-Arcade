@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { BackSide, LessEqualCompare, Mesh, RedFormat, Vector2, type Material, type WebGLRenderer } from 'three'
+import { BackSide, InstancedMesh, LessEqualCompare, Mesh, RedFormat, Vector2, type Material, type WebGLRenderer } from 'three'
 import { raceTrack } from '../../shared/kart/tracks/registry.ts'
 import type { Track } from '../../shared/kart/track.ts'
 import { DRAW_GROUND, DRAW_PLAIN, DRAW_SKY, DRAW_WATER_OVER, DRAW_WATER_UNDER } from '../../src/kart/art/drawOrder.ts'
@@ -72,4 +72,24 @@ describe('GPU cost', () => {
     },
     30_000,
   )
+
+  // 2026-12-11 (§41): a depth material shared by instances of different kinds builds its shaders in the
+  // order they happen to be drawn, some of them in the middle of a race
+  it.each(['tamkang', 'harbour', 'works'])('%s: the instanced casters of one depth material are of one kind', async (id) => {
+    const track = raceTrack(id) as Track
+    const [scenery, features] = await Promise.all([loadTrackScenery(track), loadTrackFeatures(track)])
+    const art = buildTrackArt(track, { density: 1, shadows: true, anisotropy: 1, water: 0 }, scenery, features)
+    const kinds = new Map<Material, Set<string>>()
+    art.group.traverse((object) => {
+      if (!(object instanceof InstancedMesh) || !object.castShadow) return
+      const depth = object.customDepthMaterial!
+      expect(depth).toBeDefined()
+      const faces = [object.material].flat() as (Material & { map?: unknown })[]
+      const seen = kinds.get(depth) ?? new Set()
+      kinds.set(depth, seen.add([object.instanceColor !== null, ...faces.map((one) => `${!!one.map}/${one.side}`)].join()))
+    })
+    expect(kinds.size).toBeGreaterThan(1)
+    for (const seen of kinds.values()) expect([...seen]).toHaveLength(1)
+    art.dispose()
+  })
 })

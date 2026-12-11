@@ -49,6 +49,7 @@ import { createAutopilot } from './autopilot.ts'
 import { useRaceFullscreen } from './useRaceFullscreen.ts'
 import { ITEM_SLOT_UPRIGHT_TOP, ItemNote, ItemSlot, MAP_UNDER_ITEM_SLOT } from './ItemHud.tsx'
 import { effectsOf, FORESEEN_LATE_MS } from '../hitFx.ts'
+import { fogThickness, STILL_FOG } from './fogTime.ts'
 import { FogVeil, StunHud } from './HitHud.tsx'
 import { createRaceNet, type NameTag, type RaceNet } from './netRace.ts'
 import type { TagLabel } from '../art/nameTags.ts'
@@ -282,6 +283,8 @@ export default function RaceView({
   const [stun, setStun] = useState<{ ms: number; id: number }>()
   /** 2026-11-20: driven into sea fog: the view clouds over a moment */
   const [fog, setFog] = useState<number>()
+  /** When it closed in (performance.now): the scene blurs the picture under the veil by it (fogBlur.ts) */
+  const fogFrom = useRef(-Infinity)
   const seenEvents = useRef(view.used)
   const pressed = useRef<{ item: ItemId; at: number } | null>(null)
   /** #86: when this browser last foresaw a hit on its kart (performance.now), shown at once */
@@ -385,6 +388,10 @@ export default function RaceView({
       view: () => latest.current,
       lookOf: (one) => lookRef.current?.(one) ?? null,
       tagLabels: () => tagLabels.current,
+      fogged: () => {
+        const thick = fogThickness(performance.now() - fogFrom.current, SHOT_TUNING.fogBlindMs)
+        return thick > 0 && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? STILL_FOG : thick
+      },
       onItemPress: (item) => {
         pressed.current = TARGETED_ITEMS.has(item) ? { item, at: performance.now() } : null
       },
@@ -543,6 +550,7 @@ export default function RaceView({
 
   useEffect(() => {
     if (fog === undefined) return
+    fogFrom.current = performance.now()
     const timer = window.setTimeout(() => setFog(undefined), SHOT_TUNING.fogBlindMs)
     return () => window.clearTimeout(timer)
   }, [fog])
@@ -640,6 +648,7 @@ export default function RaceView({
     <Page
       data-testid="kart-race"
       data-items={view.mode === 'items' || undefined}
+      data-fogged={fog !== undefined || undefined}
       style={touch.shown ? touchSpace(touch.settings) : undefined}
     >
       <RaceBackdropOff />
@@ -664,7 +673,7 @@ export default function RaceView({
         hud={hudStore}
         maxStored={settings.tuning.maxStoredBoosts}
       />
-      <TopLeft>
+      <TopLeft data-fog-soft="">
         <PlacePanel
           data-testid="kart-place"
           data-shift={placeShift ? (placeShift.up ? 'up' : 'down') : undefined}
@@ -854,12 +863,29 @@ function tagLabelsOf(view: KartView, seat: number, nameOf: (seat: number) => str
   })
 }
 
+const soften = keyframes`
+  0% { filter: blur(0); }
+  12% { filter: blur(3px); }
+  60% { filter: blur(2.25px); }
+  100% { filter: blur(0); }
+`
+
 const Page = styled.main`
   position: fixed;
   inset: 0;
   z-index: 20;
   overflow: hidden;
   background: ${color.bg};
+
+  /* In sea fog the scene blurs the picture itself (fogBlur.ts); this corner lies under the fog too */
+  &[data-fogged] [data-fog-soft] {
+    animation: ${soften} ${SHOT_TUNING.fogBlindMs}ms ease-out;
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+      filter: blur(2px);
+    }
+  }
 
   /* An item race has the item slot at the top centre: the big words go under it */
   &[data-items] {

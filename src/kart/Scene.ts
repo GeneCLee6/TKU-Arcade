@@ -54,6 +54,7 @@ import { createPost, type PostFrame } from './post.ts'
 import { createShadowMap } from './shadowMap.ts'
 import { createSpeedLines } from './art/speedLines.ts'
 import { createNameTags, TAG_HEIGHT, type TagLabel, type TagRect } from './art/nameTags.ts'
+import { createFogBlur, type FogBlur } from './fogBlur.ts'
 import {
   buildKartModel,
   type KartFinish,
@@ -252,6 +253,8 @@ export interface KartScene {
   nameTags(labels: readonly TagLabel[]): void
   /** A kart whose name tag is not drawn (the one a watcher follows); null for none */
   hideTag(id: number | null): void
+  /** 2026-12-11 (fogBlur.ts): in sea fog, how far the picture blurs from the next frame on, 0 (not) to 1 */
+  fogged(amount: number): void
   /** Where the name tags were drawn in the last frame, CSS pixels from the canvas's top left */
   tagRects(): readonly TagRect[]
   /**
@@ -641,7 +644,13 @@ export function* kartSceneSteps(
     if (projected.z > 1 || Math.abs(projected.x) > 1.1 || Math.abs(projected.y) > 1.1) return null
     return { x: ((projected.x + 1) / 2) * viewWidth, y: ((1 - projected.y) / 2) * viewHeight }
   }
-  const drawTags = () => tags.draw(renderer, camera, tagAt, viewWidth, viewHeight)
+  // 2026-12-11 (docs/KART-PERF.md §41): in sea fog, the finished picture blurred, its tags too
+  let fogBlur: FogBlur | null = null
+  let fogged = 0
+  const drawTags = () => {
+    tags.draw(renderer, camera, tagAt, viewWidth, viewHeight)
+    if (fogged > 0) (fogBlur ??= createFogBlur()).draw(renderer, fogged)
+  }
   /** Stunned by a hit (hitFx.ts): the driver sways for as long as the kart spins */
   const dazedBy = (spin: SpinPose | undefined) => (spin && (spin.yaw !== 0 || spin.lift !== 0) ? 1 : 0)
   let time = 0
@@ -1067,6 +1076,14 @@ export function* kartSceneSteps(
       // The name tags' program, for the screen itself (drawn over the finished picture)
       await compileRoots(renderer, tags.scene, camera, [tags.mesh], null)
       if (disposed) return
+      // An item race may have fog to drive into: its blur's programs and buffers, drawn once unseen
+      if (plan.items && !software) {
+        const blur = (fogBlur ??= createFogBlur())
+        await compileRoots(renderer, blur.scene, camera, blur.passes, blur.target())
+        await compileRoots(renderer, blur.scene, camera, [blur.screen], null)
+        if (disposed) return
+        blur.draw(renderer, 0)
+      }
       // The picture's development (post.ts) and the scene as it now is, once
       renderer.info.reset()
       present(0, 0, false)
@@ -1108,6 +1125,9 @@ export function* kartSceneSteps(
       }),
     nameTags: (labels) => tags.label(labels),
     hideTag: (id) => tags.hide(id),
+    fogged(amount) {
+      fogged = amount
+    },
     tagRects: () => tags.rects(),
     sightBlocked: (from, to) => (sight ??= art ? createSightTest(art.group) : () => false)(from, to),
     drawingBuffer: () => `${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`,
@@ -1155,6 +1175,7 @@ export function* kartSceneSteps(
       nightKit?.dispose()
       speedLines.dispose()
       tags.dispose()
+      fogBlur?.dispose()
       kart.dispose()
       ghostKart?.dispose()
       for (const fx of otherEffects.values()) fx.dispose()
