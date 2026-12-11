@@ -16,6 +16,7 @@ import { pathDirection } from '../../../shared/kart/branches.ts'
 import { groundAt, lowestRoadNear, terrainOf, type Terrain } from '../../../shared/kart/terrain.ts'
 import { roadDirection, trackBounds, type Track } from '../../../shared/kart/track.ts'
 import { kartScene } from '../../styles/kartTokens.ts'
+import { DRAW_GROUND } from './drawOrder.ts'
 import type { ArtKit } from './trackArt.ts'
 
 /** The ground under the road's edges sits this far below the road */
@@ -139,6 +140,7 @@ export function* hillGroundSteps(
   )
   const mesh = new Mesh(geometry, material)
   mesh.receiveShadow = kit.level.shadows
+  mesh.renderOrder = DRAW_GROUND
   return mesh
 }
 

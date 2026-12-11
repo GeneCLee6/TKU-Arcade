@@ -2,8 +2,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   BLOCK_SECONDS,
-  floorRatio,
   HOLD_SECONDS,
+  MIN_SHARE,
   nextResolution,
   settledRatio,
   startResolution,
@@ -50,7 +50,7 @@ beforeEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('the resolution a race settled at, remembered (docs/KART-PERF.md §37)', () => {
+describe('the resolution a race settled at, remembered (docs/KART-PERF.md §39)', () => {
   it('starts at the top with nothing kept, then where the last race settled', () => {
     expect(recallResolution(KEY, 1, NOW)).toBeNull()
     expect(play(integrated, 90).from).toBe(1)
@@ -133,14 +133,14 @@ describe('the resolution a race settled at, remembered (docs/KART-PERF.md §37)'
     it('remembers the ratio that held, not a slow spell at the end of the race', () => {
       // Something else busy from 40 s on: down to the floor, where the race ends
       const state = race(startResolution(1), (ratio, time) => (time > 40 ? 30 : integrated(ratio)), 60)
-      expect(state.ratio).toBe(floorRatio(1))
+      expect(state.ratio).toBe(MIN_SHARE)
       expect(settledRatio(state)).toBe(0.85)
     })
 
     it('climbs back in the next race when the whole of one was slow', () => {
       play(() => 30, 60)
       const next = play(() => 60, 90)
-      expect(next.from).toBe(floorRatio(1))
+      expect(next.from).toBe(MIN_SHARE)
       expect(next.state.ratio).toBe(1)
       // Back at the top: nothing kept, the race after starts there
       expect(window.localStorage.getItem(RESOLUTION_KEY)).toBe('{}')

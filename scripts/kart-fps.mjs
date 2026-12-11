@@ -59,7 +59,7 @@
 // 2026-12-01 (docs/KART-PERF.md §22): `--scene entry --moments` also profiles the way in (its longest
 // busy stretches by function); `--scene small --small garage|podium|lobby` a small 3D scene's opening
 // (the longest frame, the frames over 50 ms), `--screens upright` a phone held upright (390x844@3)
-// 2026-12-10 (docs/KART-PERF.md §37): `--scene jank --again 2` races that many times in a row in one
+// 2026-12-10 (docs/KART-PERF.md §39): `--scene jank --again 2` races that many times in a row in one
 // browser (a page each, the same localStorage: what the race before left is there), each line saying
 // the frames over 33 ms in the first 10 s after GO, and the pixel ratio's steps down before and then
 // Those other counts take frames from the page's own requestAnimationFrame, draw calls from the
@@ -124,7 +124,7 @@ const verbose = args.includes('--verbose')
 // 2026-12-08 (docs/KART-PERF.md §36): `--gpu` times the GPU's work a frame (a timer query)
 const measureGpu = args.includes('--gpu')
 const profileSeconds = Number(option('profile', '0'))
-// 2026-12-10 (docs/KART-PERF.md §37): races in a row in one browser
+// 2026-12-10 (docs/KART-PERF.md §39): races in a row in one browser
 const again = Number(option('again', '1'))
 // A network between the page and the room: round trip and jitter, ms
 const [netRtt, netJitter] = option('net', '0,0').split(',').map(Number)
@@ -998,7 +998,7 @@ async function measureJank(screenName, track, quality, shared = null, nth = 1) {
     return { ...log, script: await script(), wall: Date.now() }
   }
   // §36: the pixel ratio (resolution.ts) and the shed level from the race's first frames, as it goes
-  // (the page's clock; §37: from its opening, not only from GO)
+  // (the page's clock; §39: from its opening, not only from GO)
   await page.evaluate(() => {
     const steps = (window.__ratioSteps = [])
     setInterval(() => {
@@ -1206,7 +1206,7 @@ async function measureJank(screenName, track, quality, shared = null, nth = 1) {
         ),
       }
     : null
-  // §37: the opening and the first 10 s after GO
+  // §39: the opening and the first 10 s after GO
   const stepsDown = (from, to) => ratios.filter(([at, ratio], i) => i > 0 && ratio < ratios[i - 1][1] && at >= from && at < to).length
   const firstTen = []
   for (let i = 0, ms = 0; i < racing.length && ms < 10_000; i++) {

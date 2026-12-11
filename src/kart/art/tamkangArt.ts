@@ -38,6 +38,7 @@ import { createRng } from '../../../shared/games/rng.ts'
 import { scatter } from '../../../shared/kart/scenery.ts'
 import { TAMKANG_SCALE } from '../../../shared/kart/tracks/tamkang.ts'
 import { kartScene, kartThemes, tamkangScene } from '../../styles/kartTokens.ts'
+import { DRAW_GROUND, DRAW_WATER_UNDER } from './drawOrder.ts'
 import { grain, painted } from './textures.ts'
 import type { ArtKit } from './trackArt.ts'
 
@@ -381,7 +382,7 @@ export function buildTamkang(kit: ArtKit): { update(seconds: number): void } {
       ),
     ),
     false,
-  )
+  ).renderOrder = DRAW_GROUND
 
   // The river, under all the land (the land hides it where it rises above)
   const water = textures.water
@@ -392,6 +393,7 @@ export function buildTamkang(kit: ArtKit): { update(seconds: number): void } {
   )
   river.rotation.x = -Math.PI / 2
   river.position.set(metres(-300), WATER_LEVEL, metres(900))
+  river.renderOrder = DRAW_WATER_UNDER
   add(river, false)
 
   // ── The mountain across the river: a long ridge of peaks, hazy with distance ──

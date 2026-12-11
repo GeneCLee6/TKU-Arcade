@@ -26,6 +26,7 @@ import {
   type Material,
   type Texture,
 } from 'three'
+import { DRAW_WATER_OVER, DRAW_WATER_UNDER } from './drawOrder.ts'
 
 /** How much the water does, by the picture quality: 0 the flat plane, 1 lit with moving normals, 2 and swells */
 export type WaterLevel = 0 | 1 | 2
@@ -202,6 +203,7 @@ function depthTexture(options: WaterOptions): DataTexture {
 
 /** The water of `options`, as `level` asks; added by the caller */
 export function buildWater(kit: WaterKit, options: WaterOptions, level: WaterLevel): Water {
+  const order = options.overGround ? DRAW_WATER_OVER : DRAW_WATER_UNDER
   if (level === 0) {
     // The cheap way, as it always was: a flat plane with the scrolling water picture
     const map = kit.ownTexture(options.flatMap.clone())
@@ -220,6 +222,7 @@ export function buildWater(kit: WaterKit, options: WaterOptions, level: WaterLev
     )
     mesh.rotation.x = -Math.PI / 2
     mesh.position.set(options.x, options.y, options.z)
+    mesh.renderOrder = order
     return {
       mesh,
       update(seconds) {
@@ -341,6 +344,7 @@ export function buildWater(kit: WaterKit, options: WaterOptions, level: WaterLev
   const mesh = new Mesh(kit.keep(geometry), material)
   mesh.rotation.x = -Math.PI / 2
   mesh.position.set(options.x, options.y, options.z)
+  mesh.renderOrder = order
   return {
     mesh,
     update(seconds) {

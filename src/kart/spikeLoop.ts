@@ -608,7 +608,7 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
     options.driver,
     // 2026-11-23 (shared/kart/outfits.ts): what the driver wears, as picked in the garage
     options.outfit ?? loadOutfit(options.driver ?? DEFAULT_DRIVER),
-    // 2026-12-10 (docs/KART-PERF.md §37): alone there is less to draw than in a race of eight
+    // 2026-12-10 (docs/KART-PERF.md §39): alone there is less to draw than in a race of eight
     options.net ? 'race' : 'solo',
   )
   const first = steps.next()

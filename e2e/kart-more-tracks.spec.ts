@@ -81,6 +81,8 @@ test('the race against the computer and the Grand Prix offer the four tracks', a
     'Flood Tide Cup',
     'Backstreet Cup',
     'Reverse Cup',
+    // Season 2's (2026-12-03, #206)
+    'Season 2 Cup',
   ])
   await cup.getByTestId('kart-cup-cup').selectOption('flood')
   // In racing order: the easiest first, the expert's last
@@ -89,6 +91,13 @@ test('the race against the computer and the Grand Prix offer the four tracks', a
     'Danhai Night Circuit',
     'Hobe Fort Hill',
     'Datun Ridgeline',
+  ])
+  await cup.getByTestId('kart-cup-cup').selectOption('season2')
+  await expect(cup.getByRole('listitem')).toHaveText([
+    'Beitou Hot Spring Climb',
+    'Zhuwei Flyover',
+    'Viaduct Works',
+    'Bali Left Bank',
   ])
 })
 

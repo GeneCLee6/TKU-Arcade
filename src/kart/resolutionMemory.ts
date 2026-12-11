@@ -1,4 +1,4 @@
-// 2026-12-10 (docs/KART-PERF.md §37): the pixel ratio a race settled at (resolution.ts), kept in this
+// 2026-12-10 (docs/KART-PERF.md §39): the pixel ratio a race settled at (resolution.ts), kept in this
 // browser, so that the next race like it starts there instead of at the quality's own, stepping down
 // a second of slow frames at a time. Kept by what decides it: the quality and how its picture is
 // developed, the frame rate asked for, the ratio at the top (the quality's and the screen's

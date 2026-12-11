@@ -36,12 +36,13 @@ import { BODY_DETAIL } from './art/bodyDetail.ts'
 import { DRIVER_DETAIL } from './art/driverModel.ts'
 import { releaseSharedTextures } from './art/sharedTextures.ts'
 import { createKartPools } from './art/kartPools.ts'
-import { nextResolution, SHED_SECONDS, startResolution } from './resolution.ts'
+import { floorShare, nextResolution, SHED_SECONDS, startResolution } from './resolution.ts'
 import { recallResolution, rememberResolution, resolutionKey, type RaceKind } from './resolutionMemory.ts'
 import { createShed, SHED_LEVELS, SHEDDING, steadyThirty } from './shed.ts'
 import { createKartEffects, type KartEffects } from './art/effects.ts'
 import { kartEnvironmentSteps } from './art/kartParts.ts'
 import { createPost, type PostFrame } from './post.ts'
+import { createShadowMap } from './shadowMap.ts'
 import { createSpeedLines } from './art/speedLines.ts'
 import { createNameTags, TAG_HEIGHT, type TagLabel, type TagRect } from './art/nameTags.ts'
 import {
@@ -341,7 +342,7 @@ export function* kartSceneSteps(
   // phone). `npm run dev` (and the browser tests run on it) still checks every shader
   if (import.meta.env.PROD) renderer.debug.checkShaderErrors = false
   const topRatio = Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO, settings.pixelRatio)
-  // 2026-12-10 (docs/KART-PERF.md §37): what the last race like this one settled at, if known
+  // 2026-12-10 (docs/KART-PERF.md §39): what the last race like this one settled at, if known
   const memoryKey = (width: number, height: number) =>
     software || !kind
       ? null
@@ -385,6 +386,7 @@ export function* kartSceneSteps(
   if (shadows) {
     sun.castShadow = true
     sun.shadow.mapSize.set(settings.shadowMap, settings.shadowMap)
+    sun.shadow.map = createShadowMap(settings.shadowMap)
     // A box round the car, moved with it: sharp shadows near, none far off where nobody looks
     const reach = 45
     Object.assign(sun.shadow.camera, {
@@ -395,6 +397,8 @@ export function* kartSceneSteps(
       near: 1,
       far: 200,
     })
+    // (three.js does this where it makes the map itself)
+    sun.shadow.camera.updateProjectionMatrix()
     sun.shadow.bias = -0.0005
     sun.shadow.normalBias = 0.04
   }
@@ -724,7 +728,11 @@ export function* kartSceneSteps(
   const tune = (frameSeconds: number) => {
     if (!resolution) return
     // §24: paced at 30, a frame on time is 33 ms: measured against 30 rather than 60
-    const next = nextResolution(resolution, steady() ? frameSeconds / 2 : frameSeconds)
+    const next = nextResolution(
+      resolution,
+      steady() ? frameSeconds / 2 : frameSeconds,
+      floorShare(window.devicePixelRatio, topRatio, viewWidth, viewHeight),
+    )
     const changed = next.ratio !== resolution.ratio
     resolution = next
     // Still too slow with the fewest pixels: the edges' smoothing goes, once (post.ts)

@@ -1020,9 +1020,9 @@ test('the kart page races on Riverside without the tuning tools, and the sound s
     'Zhuwei Flyover',
     // 2026-11-23: the high-platform track
     'Breakwater Roofs',
-    // Season 2's two (feat/kart-season-2)
-    'Beitou Hot Spring Climb',
-    'Bali Left Bank',
+    // Season 2's two (feat/kart-season-2), marked while it is the season (2026-12-05)
+    'Beitou Hot Spring Climb · NEW',
+    'Bali Left Bank · NEW',
     // 2026-11-23 (#131): every track the other way round
     'Golden Riverbank (Reverse)',
     "Fisherman's Wharf (Reverse)",
@@ -1038,8 +1038,8 @@ test('the kart page races on Riverside without the tuning tools, and the sound s
     'Viaduct Works (Reverse)',
     'Zhuwei Flyover (Reverse)',
     'Breakwater Roofs (Reverse)',
-    'Beitou Hot Spring Climb (Reverse)',
-    'Bali Left Bank (Reverse)',
+    'Beitou Hot Spring Climb (Reverse) · NEW',
+    'Bali Left Bank (Reverse) · NEW',
   ])
   await expect(page.getByRole('button', { name: 'Tuning' })).toHaveCount(0)
   await expect(page.getByText('Time trial')).toBeVisible()

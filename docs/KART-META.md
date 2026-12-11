@@ -6,7 +6,7 @@
 
 1. **賽道特性決定最快車**（§1、§2）：物理讓重量影響坡道，每張賽道算出自己的特性，用同一雙手開 20 台車 × 12 張內建賽道找出每張圖的前三名。車庫與賽道選單顯示「這張圖最快」。
 2. **第一季旗艦**（§3）：一台原創、整體公認最快、但難開的車——**黑鳶／Black Kite**（`kite`，2026-11-22 定案），新的等級「賽季旗艦」。
-3. **第二季旗艦**（§7，2026-12-05）：**藍鵲／Blue Magpie**（`magpie`，暫名）上任、`CURRENT_SEASON` 2；黑鳶照 `inSeason` 回到預算內（順風系高階）。**§2 的表是第一季的數字**；第二季（32 張含反向、22 台）的前三名在 `shared/kart/meta.ts`，旗艦的逐張數字在 §7。
+3. **第二季旗艦**（§7，2026-12-05）：**藍鵲／Blue Magpie**（`magpie`，名稱 2026-12-10 擁有者定案）上任、`CURRENT_SEASON` 2；黑鳶照 `inSeason` 回到預算內（順風系高階）。**§2 的表是第一季的數字**；第二季（32 張含反向、22 台）的前三名在 `shared/kart/meta.ts`，旗艦的逐張數字在 §7。
 
 重量：`npm run kart:meta`（`-- --who master|expert|novice`、`-- --seeds 9`、`-- --jobs 6`、`-- --save x.json`、`-- --load a.json,b.json`；六個 job 全表約 4 分鐘）。純邏輯在 `scripts/kart/meta.ts`，測試 `tests/kart/meta.test.ts`、`tests/kart/flagship.test.ts`、`tests/kart/slopeWeight.test.ts`；車庫讀的靜態結果在 `shared/kart/meta.ts`。
 

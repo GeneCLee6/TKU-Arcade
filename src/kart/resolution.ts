@@ -18,7 +18,11 @@
 // last (up to MAX_BLOCK_SECONDS), a cap of its own that a later step down (with its own, shorter
 // block) does not lift. A machine that keeps up never steps, so never tries: as before.
 //
-// 2026-12-10 (docs/KART-PERF.md §37): a race may start at the ratio the last one settled at
+// 2026-12-11 (docs/KART-PERF.md §38): on a big high-DPI screen (a 4K one at 150 or 200 %) that smallest
+// ratio was still more pixels than full HD, more than an integrated GPU draws in time: one step lower
+// there (`floorShare`), a quarter fewer pixels. Phones, smaller windows and screens at 100 % keep theirs.
+//
+// 2026-12-10 (docs/KART-PERF.md §39): a race may start at the ratio the last one settled at
 // (resolutionMemory.ts) instead of stepping down to it again; the step above is tried after
 // BLOCK_SECONDS as if it had just been left. `settledRatio` is what a race leaves to remember.
 
@@ -38,6 +42,12 @@ export const MAX_BLOCK_SECONDS = 480
 const STEP = 0.85
 /** The smallest ratio, as a share of the quality's own */
 export const MIN_SHARE = 0.6
+/** The same on a big high-DPI screen: a step (STEP) lower */
+export const MIN_SHARE_HIGH_DPI = 0.51
+/** A screen's devicePixelRatio from which it counts as high-DPI */
+const HIGH_DPI = 1.5
+/** The most pixels MIN_SHARE may still leave before a high-DPI screen goes lower: full HD's */
+const FULL_HD = 1920 * 1080
 /** A frame longer than this (the tab hidden, a stall) is not counted */
 const HITCH_SECONDS = 0.25
 /** Seconds in a row too slow at the smallest ratio before the smoothing goes */
@@ -88,8 +98,8 @@ function above(ratio: number, top: number): number {
   return raised >= top - 0.03 ? top : raised
 }
 
-/** The smallest ratio a quality whose own is `top` is drawn at */
-export const floorRatio = (top: number): number => round(top * MIN_SHARE)
+/** The smallest ratio a quality whose own is `top` is drawn at, on any screen */
+export const floorRatio = (top: number): number => round(top * MIN_SHARE_HIGH_DPI)
 
 /**
  * The start of a race: at the quality's own ratio, or at `from` (below it), where the last race like
@@ -126,8 +136,18 @@ export function startResolution(top: number, from: number | null = null): Resolu
  */
 export const settledRatio = (state: Resolution): number | null => state.held || state.stayed || null
 
-/** After a frame that took `frameSeconds` */
-export function nextResolution(state: Resolution, frameSeconds: number): Resolution {
+/**
+ * The smallest ratio as a share of the quality's own (`top`), on a screen of this devicePixelRatio with a
+ * canvas of this size (CSS pixels)
+ */
+export function floorShare(devicePixelRatio: number, top: number, width: number, height: number): number {
+  if (devicePixelRatio < HIGH_DPI) return MIN_SHARE
+  const ratio = top * MIN_SHARE
+  return width * height * ratio * ratio > FULL_HD ? MIN_SHARE_HIGH_DPI : MIN_SHARE
+}
+
+/** After a frame that took `frameSeconds`; `share` is the floor (`floorShare`) */
+export function nextResolution(state: Resolution, frameSeconds: number, share: number = MIN_SHARE): Resolution {
   if (!(frameSeconds > 0) || frameSeconds > HITCH_SECONDS) return state
   const frames = state.frames + 1
   const seconds = state.seconds + frameSeconds
@@ -135,7 +155,7 @@ export function nextResolution(state: Resolution, frameSeconds: number): Resolut
   const fps = frames / seconds
   const blocked = Math.max(0, state.blocked - seconds)
   const ceiling = blocked > 0 ? state.ceiling : Infinity
-  const floor = floorRatio(state.top)
+  const floor = round(state.top * share)
   const trial = Math.max(0, state.trial - seconds)
   const capped = Math.max(0, state.capped - seconds)
   const cap = capped > 0 ? state.cap : Infinity
