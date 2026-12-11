@@ -43,6 +43,7 @@ import {
   nextResolution,
   openingGrace,
   openingRatio,
+  reachOf,
   SHED_SECONDS,
   startResolution,
 } from './resolution.ts'
@@ -1073,7 +1074,7 @@ export function* kartSceneSteps(
     gauge() {
       if (!resolution || disposed) return
       const grace = openingGrace(topRatio, viewWidth, viewHeight)
-      resolution = startResolution(topRatio, topRatio, grace)
+      resolution = startResolution(topRatio, { grace })
       if (!gauged(topRatio, viewWidth, viewHeight)) return
       const pixel = new Uint8Array(4)
       /** Waits until the GPU has done all it was asked for */
@@ -1087,7 +1088,11 @@ export function* kartSceneSteps(
         times.push(performance.now() - asked)
       }
       const share = floorShare(window.devicePixelRatio, topRatio, viewWidth, viewHeight)
-      resolution = startResolution(topRatio, openingRatio(topRatio, times, share), grace)
+      resolution = startResolution(topRatio, {
+        from: openingRatio(topRatio, times, share),
+        grace,
+        reach: reachOf(topRatio, times),
+      })
       if (resolution.ratio === topRatio) return
       renderer.setPixelRatio(resolution.ratio)
       resize()
