@@ -59,6 +59,11 @@
 // 2026-12-01 (docs/KART-PERF.md §22): `--scene entry --moments` also profiles the way in (its longest
 // busy stretches by function); `--scene small --small garage|podium|lobby` a small 3D scene's opening
 // (the longest frame, the frames over 50 ms), `--screens upright` a phone held upright (390x844@3)
+// 2026-12-11 (docs/KART-PERF.md §42): `--scene jank` also lists the race's bursts (six frames or more over
+// 33 ms, none further than 300 ms from the next): when, how long, the GPU's time a frame in it (`--gpu`)
+// against the whole race's, and what lay over the whole screen meanwhile (the sea fog, the stun's red
+// edges); and the shader programs linked after GO, by name. A burst whose GPU time is *shorter* than the
+// race's is the GPU busy with something other than the race: the page's own drawing, as the fog's was
 // Those other counts take frames from the page's own requestAnimationFrame, draw calls from the
 // wrapped WebGL, and JS time from the DevTools protocol (`Performance.getMetrics`, ScriptDuration)
 import { writeFileSync } from 'node:fs'
@@ -306,11 +311,30 @@ function countWebGL() {
       }
     })
   }
+  // 2026-12-11 (§42): when each shader program was linked, and its material's name
+  const links = []
+  window.__links = links
+  const link = globalThis.WebGL2RenderingContext?.prototype.linkProgram
+  if (link) {
+    WebGL2RenderingContext.prototype.linkProgram = function (program) {
+      const source = (this.getAttachedShaders(program) ?? []).map((one) => this.getShaderSource(one) ?? '').join('\n')
+      const name = /#define SHADER_NAME (\S+)/.exec(source)?.[1] ?? /#define SHADER_TYPE (\S+)/.exec(source)?.[1] ?? '?'
+      links.push([performance.now(), `${name} ${[...new Set(source.match(/(?<=#define )USE_\w+/g) ?? [])].join(' ')}`])
+      return link.call(this, program)
+    }
+  }
   // 2026-11-30 (jank): the page's own long gaps, also before the race's loop is there (the load)
   const gaps = []
   let lastTick = null
+  // What lies over the whole race: [page ms, its test id], each change
+  const veils = []
+  window.__veils = veils
   const tick = (now) => {
     frames++
+    if (window.__kartJank) {
+      const veil = document.querySelector('[data-testid="kart-fogged"], [data-testid="kart-stunned"]')?.dataset.testid ?? ''
+      if (veil !== (veils.at(-1)?.[1] ?? '')) veils.push([now, veil])
+    }
     if (window.__measureGpu) timeGpu(now)
     if (lastTick !== null && now - lastTick > 33 && gaps.length < 2000) gaps.push([lastTick, now - lastTick])
     lastTick = now
@@ -538,6 +562,21 @@ function spread(gaps) {
       round((100 * gaps.filter((gap) => gap > from && gap <= to).length) / Math.max(1, gaps.length)),
     ),
   }
+}
+
+/** §42: long frames in a row with none further than 300 ms from the one before, six or more */
+function burstsOf(long) {
+  const bursts = []
+  let burst = []
+  for (const frame of long) {
+    const last = burst.at(-1)
+    if (last && frame.from - (last.from + last.gap) > 300) {
+      bursts.push(burst)
+      burst = []
+    }
+    burst.push(frame)
+  }
+  return [...bursts, burst].filter((one) => one.length >= 6)
 }
 
 /**
@@ -1077,6 +1116,9 @@ async function measureJank(screenName, track, quality) {
       gaps: pick(log.gaps),
       phases: pick(log.phases),
       long: log.long,
+      links: window.__links ?? [],
+      veils: window.__veils ?? [],
+      gpuTimes: window.__gpuTimes ?? [],
       tasks: log.tasks,
       samples: log.samples,
       started: log.started,
@@ -1197,8 +1239,28 @@ async function measureJank(screenName, track, quality) {
         ),
       }
     : null
+  // §42: the bursts, and the programs linked between GO and the finish
+  const bursts = burstsOf(got.long.filter((frame) => frame.phase === 'racing')).map((frames) => {
+    const from = got.started + frames[0].from
+    const to = got.started + frames.at(-1).from + frames.at(-1).gap
+    const gpuIn = got.gpuTimes.filter(([at]) => at >= from && at < to).map(([, ms]) => ms).sort((a, b) => a - b)
+    const over = got.veils.filter(([at, veil], i) => veil && at < to && (got.veils[i + 1]?.[0] ?? Infinity) > from)
+    return {
+      race: Number(frames[0].race.toFixed(1)),
+      seconds: Number(((to - from) / 1000).toFixed(1)),
+      lost: frames.length,
+      gpuMs: gpuIn.length > 0 ? Number(quantile(gpuIn, 0.5).toFixed(1)) : null,
+      over: [...new Set(over.map(([, veil]) => veil))],
+    }
+  })
+  const goAt = got.started + (got.go ?? 0)
+  const linked = got.links
+    .filter(([at]) => at >= go.pageNow && at <= goAt + racing.reduce((sum, gap) => sum + gap, 0))
+    .map(([at, name]) => [Number(((at - go.pageNow) / 1000).toFixed(1)), name])
   const row = {
     scene: 'jank',
+    bursts,
+    linked,
     gpu,
     pixelRatio: render?.pixelRatio,
     ratios,
@@ -1327,6 +1389,10 @@ async function measureJank(screenName, track, quality) {
     }
   }
   console.log(`  first times (frames, longest ms, programs): ${Object.entries(row.firsts).map(([name, one]) => `${name} ${one.count}/${one.max}/${one.programs}`).join('  ')}`)
+  for (const one of bursts) {
+    console.log(`  burst @${one.race}s: ${one.lost} frames over 33 ms in ${one.seconds} s; GPU p50 ${one.gpuMs ?? '-'} ms (the race's ${gpu?.p50 ?? '-'}); over the screen: ${one.over.join(', ') || 'nothing'}`)
+  }
+  for (const [at, name] of linked) console.log(`  shader program linked @${at}s: ${name}`)
   console.log(`  shed (shed.ts): ends at level ${row.shedAtEnd}; changes ${row.sheds.map((one) => `${one.level}@${one.race}s (${one.frameMs} ms)`).join(' ') || 'none'}`)
   console.log(line('opening', row.opening))
   console.log(line('racing', row.racing))
