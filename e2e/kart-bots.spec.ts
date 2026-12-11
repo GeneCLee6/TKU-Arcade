@@ -55,9 +55,18 @@ test('one person races a computer kart in an item race, from the menu to the res
   await setup.getByTestId('kart-bots-difficulty').selectOption('easy')
   await setup.getByTestId('kart-bots-mode').selectOption('items')
   await setup.getByTestId('kart-bots-laps').selectOption('1')
+  // 2026-12-11: the race's seed (BotRaceView.tsx) fixed: it draws the computer's kart and its line. The
+  // autopilot drives through the middle box of each row, and a box taken is back only after 3 s: with
+  // some seeds the computer drove that same line a second or two ahead, and left it none all race
+  await page.evaluate(() => {
+    const random = Math.random
+    Math.random = () => 0.4
+    Object.assign(window, { __random: () => (Math.random = random) })
+  })
   await setup.getByTestId('kart-bots-start').click()
 
   await expect(page.getByTestId('kart-race')).toBeVisible({ timeout: 30_000 })
+  await page.evaluate(() => void (window as unknown as { __random: () => unknown }).__random())
   // 2026-11-23 (owner: "one shot with everyone in it"): one group shot of the grid under the track's
   // card, skipped by a key. And the sound is on already, no key pressed: the click on the menu's
   // Race woke it (owner: "no sound when you first get in, only once you start driving")
