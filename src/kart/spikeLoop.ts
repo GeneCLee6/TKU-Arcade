@@ -816,7 +816,8 @@ function runSpikeLoop(
   // and the editor's test run as well: their first frame used to compile every shader on screen
   let warming = true
   let shown = false
-  let behind = options.onWarm !== undefined && options.net ? WARM_FRAMES : 0
+  // 2026-12-11 (§39): one frame alone too, the picture the GPU is timed on (Scene.ts `gauge`)
+  let behind = options.onWarm === undefined ? 0 : options.net ? WARM_FRAMES : 1
   const reveal = () => {
     if (shown || stopped) return
     shown = true
@@ -1365,7 +1366,10 @@ function runSpikeLoop(
       const race = trial && trial.phase !== 'countdown' ? seconds(trial.steps) : 0
       jank.frame(now, workMs, drawMs, phase, race, scene.stats(), scene.objects)
     }
-    if (!shown && --behind <= 0) reveal()
+    if (!shown && --behind <= 0) {
+      scene.gauge()
+      reveal()
+    }
     statsFrom ??= now
     statsFrames++
     slowest = Math.max(slowest, frameMs)
