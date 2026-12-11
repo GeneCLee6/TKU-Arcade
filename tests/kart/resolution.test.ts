@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   BLOCK_SECONDS,
+  floorShare,
   MAX_BLOCK_SECONDS,
   MIN_SHARE,
+  MIN_SHARE_HIGH_DPI,
   nextResolution,
   SHED_SECONDS,
   startResolution,
@@ -114,6 +116,23 @@ describe('dynamic resolution (docs/KART-PERF.md)', () => {
       expect(state.trial).toBe(0)
       expect(state.blockFor).toBe(BLOCK_SECONDS)
     })
+  })
+
+  // 2026-12-11 (docs/KART-PERF.md §38): a 4K screen at 150 or 200 % with an integrated GPU
+  it('goes a step lower on a big high-DPI screen, and only there', () => {
+    expect(floorShare(1.5, 1.5, 2560, 1440)).toBe(MIN_SHARE_HIGH_DPI)
+    expect(floorShare(2, 2, 1920, 1080)).toBe(MIN_SHARE_HIGH_DPI)
+    // At 100 % never, however big the screen
+    expect(floorShare(1, 1, 3840, 2160)).toBe(MIN_SHARE)
+    expect(floorShare(1, 1, 1920, 1080)).toBe(MIN_SHARE)
+    // A phone, a tablet, a laptop's full HD at 150 %, a small window: the floor is few pixels already
+    expect(floorShare(3, 2, 844, 390)).toBe(MIN_SHARE)
+    expect(floorShare(2, 2, 1180, 820)).toBe(MIN_SHARE)
+    expect(floorShare(1.5, 1.5, 1280, 720)).toBe(MIN_SHARE)
+
+    let state = startResolution(2)
+    for (let frame = 0; frame < 40 * 60; frame++) state = nextResolution(state, 1 / 40, MIN_SHARE_HIGH_DPI)
+    expect(state.ratio).toBe(1.02)
   })
 
   it('does not count a hitch (a hidden tab, a stall)', () => {

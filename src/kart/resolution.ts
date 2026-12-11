@@ -17,6 +17,10 @@
 // one under LOW_FPS), and each failed trial in a row keeps the ratio out of reach twice as long as the
 // last (up to MAX_BLOCK_SECONDS), a cap of its own that a later step down (with its own, shorter
 // block) does not lift. A machine that keeps up never steps, so never tries: as before.
+//
+// 2026-12-11 (docs/KART-PERF.md §38): on a big high-DPI screen (a 4K one at 150 or 200 %) that smallest
+// ratio was still more pixels than full HD, more than an integrated GPU draws in time: one step lower
+// there (`floorShare`), a quarter fewer pixels. Phones, smaller windows and screens at 100 % keep theirs.
 
 /** Frames a second below which the picture gets smaller */
 export const LOW_FPS = 50
@@ -34,6 +38,12 @@ export const MAX_BLOCK_SECONDS = 480
 const STEP = 0.85
 /** The smallest ratio, as a share of the quality's own */
 export const MIN_SHARE = 0.6
+/** The same on a big high-DPI screen: a step (STEP) lower */
+export const MIN_SHARE_HIGH_DPI = 0.51
+/** A screen's devicePixelRatio from which it counts as high-DPI */
+const HIGH_DPI = 1.5
+/** The most pixels MIN_SHARE may still leave before a high-DPI screen goes lower: full HD's */
+const FULL_HD = 1920 * 1080
 /** A frame longer than this (the tab hidden, a stall) is not counted */
 const HITCH_SECONDS = 0.25
 /** Seconds in a row too slow at the smallest ratio before the smoothing goes */
@@ -80,8 +90,18 @@ export const startResolution = (top: number): Resolution => ({
 
 const round = (ratio: number) => Math.round(ratio * 100) / 100
 
-/** After a frame that took `frameSeconds` */
-export function nextResolution(state: Resolution, frameSeconds: number): Resolution {
+/**
+ * The smallest ratio as a share of the quality's own (`top`), on a screen of this devicePixelRatio with a
+ * canvas of this size (CSS pixels)
+ */
+export function floorShare(devicePixelRatio: number, top: number, width: number, height: number): number {
+  if (devicePixelRatio < HIGH_DPI) return MIN_SHARE
+  const ratio = top * MIN_SHARE
+  return width * height * ratio * ratio > FULL_HD ? MIN_SHARE_HIGH_DPI : MIN_SHARE
+}
+
+/** After a frame that took `frameSeconds`; `share` is the floor (`floorShare`) */
+export function nextResolution(state: Resolution, frameSeconds: number, share: number = MIN_SHARE): Resolution {
   if (!(frameSeconds > 0) || frameSeconds > HITCH_SECONDS) return state
   const frames = state.frames + 1
   const seconds = state.seconds + frameSeconds
@@ -89,7 +109,7 @@ export function nextResolution(state: Resolution, frameSeconds: number): Resolut
   const fps = frames / seconds
   const blocked = Math.max(0, state.blocked - seconds)
   const ceiling = blocked > 0 ? state.ceiling : Infinity
-  const floor = round(state.top * MIN_SHARE)
+  const floor = round(state.top * share)
   const trial = Math.max(0, state.trial - seconds)
   const capped = Math.max(0, state.capped - seconds)
   const cap = capped > 0 ? state.cap : Infinity
