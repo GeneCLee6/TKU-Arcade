@@ -31,6 +31,23 @@ describe('the item slot', () => {
     expect(slot.querySelector('svg')).not.toBeNull()
   })
 
+  // 2026-12-13 (docs/KART-PERF.md §45): the first item's drop cost a frame when its layer was made then
+  it('has its own layer from the start, empty or full, so that the first drop costs no frame', () => {
+    for (const item of [null, 'shield'] as const) {
+      const { unmount } = render(<ItemSlot t={t} item={item} keyName="E" />)
+      const slot = screen.getByTestId('kart-item')
+      // (styled-components puts its rules in through the CSSOM)
+      const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText))
+      const own = rules.some(
+        (rule) =>
+          [...slot.classList].some((name) => rule.startsWith(`.${name}`)) &&
+          /will-change: ?transform, ?opacity/.test(rule),
+      )
+      expect(own).toBe(true)
+      unmount()
+    }
+  })
+
   it('is a new element for each item, so that each one arriving plays its drop', () => {
     const { rerender } = render(<ItemSlot t={t} item="shield" keyName="E" />)
     const first = screen.getByTestId('kart-item')

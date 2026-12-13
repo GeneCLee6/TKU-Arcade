@@ -64,6 +64,9 @@
 // against the whole race's, and what lay over the whole screen meanwhile (the sea fog, the stun's red
 // edges); and the shader programs linked after GO, by name. A burst whose GPU time is *shorter* than the
 // race's is the GPU busy with something other than the race: the page's own drawing, as the fog's was
+// 2026-12-13 (docs/KART-PERF.md §45): `--scene jank` also lists each moment of an item race the first time it
+// comes (an item's use and its hit, by item; what this kart hears: hit, fogged, jammed...; a bump; the finish)
+// with its own frame and the second from it, when either was long (`--moments-all`: every one)
 // 2026-12-11 (docs/KART-PERF.md §43): `--scene chain` several races in a row on one page and how each way
 // from one to the next feels: `--steps again,track:datun,menu,cup` (after a first race on `--track`: "race
 // again"; back to the menu and a race on another track, or the same one; a three-race Grand Prix from the
@@ -1315,6 +1318,21 @@ async function measureJank(screenName, track, quality) {
       burst: firstBy(/^burst:/),
       wall: firstBy(/^wall-hit/),
     },
+    // 2026-12-13 (§45): each moment's first frame (an item's use and hit, a cue, a bump, the finish), its own
+    // frame and the longest and the frames over 33 ms in the second from it
+    moments: got.firsts
+      .filter((one) => !one.marks.includes('go'))
+      .map((one) => {
+        const after = got.long.filter((frame) => frame.from >= one.from && frame.from < one.from + 1000)
+        return {
+          race: Math.round(one.race * 10) / 10,
+          marks: one.marks,
+          gap: Math.round(one.gap),
+          longest: Math.round(Math.max(one.gap, ...after.map((frame) => frame.gap))),
+          over33: after.filter((frame) => frame.gap > 33.4).length,
+          programs: one.programs,
+        }
+      }),
     afterGo,
     // §19: the collections in the race (all, and those in a long frame); GO's own frame
     gcs: got.gcs,
@@ -1417,6 +1435,11 @@ async function measureJank(screenName, track, quality) {
     }
   }
   console.log(`  first times (frames, longest ms, programs): ${Object.entries(row.firsts).map(([name, one]) => `${name} ${one.count}/${one.max}/${one.programs}`).join('  ')}`)
+  // §45: each moment's first frame; `--moments-all` lists the quiet ones too
+  for (const one of row.moments ?? []) {
+    if (one.longest <= 20 && one.over33 === 0 && !args.includes('--moments-all')) continue
+    console.log(`  moment @${one.race}s ${one.marks.join(',')}: its frame ${one.gap} ms; the second from it: longest ${one.longest} ms, ${one.over33} over 33 ms${one.programs ? `, ${one.programs} programs` : ''}`)
+  }
   for (const one of bursts) {
     console.log(`  burst @${one.race}s: ${one.lost} frames over 33 ms in ${one.seconds} s; GPU p50 ${one.gpuMs ?? '-'} ms (the race's ${gpu?.p50 ?? '-'}); over the screen: ${one.over.join(', ') || 'nothing'}`)
   }
