@@ -177,7 +177,8 @@ export function jankNet(): JankNet | null {
 }
 
 /** The marks of a first time (jankFirst, and GO) */
-const FIRSTS = /^(go|boost:|shot:|burst:|shield|mirror|wall-hit)/
+// 2026-12-13 (docs/KART-PERF.md §45): and each item's first use and hit, the cues this kart hears, a bump, the finish
+const FIRSTS = /^(go|boost:|shot:|burst:|shield|mirror|wall-hit|item:|cue:|bump|finish)/
 
 /** The counts of what the GPU holds, read from the scene once a frame while measuring */
 export interface JankCounts {

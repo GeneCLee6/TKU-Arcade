@@ -9,6 +9,7 @@
 // kartAudio.ts draw and play what this decides.
 import type { ItemId } from '../../shared/kart/items.ts'
 import { isStunItem, SHOT_TUNING, type StunItem } from '../../shared/kart/shots.ts'
+import { jankActive, jankFirst } from './jank.ts'
 
 /** An item event as the room keeps it (KartItemEvent), or a replay's with its time in ms */
 export interface FxEvent {
@@ -308,6 +309,8 @@ export function createHitFeed(
       for (const event of events) {
         if (event.n < next) continue
         next = event.n + 1
+        // §45: each item's first use, and first hit, while measuring
+        if (jankActive()) jankFirst(`item:${event.item}${event.hit ? ':hit' : ''}`)
         const confirmed = confirmsForeseen(event, seat, foreseen)
         if (confirmed >= 0) {
           // Already spinning, and already heard: a shield up after all still pops

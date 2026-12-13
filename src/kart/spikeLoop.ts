@@ -938,6 +938,7 @@ function runSpikeLoop(
             run = { ...run, kart: bumped.kart }
             trial = { ...trial, run }
             if (bumped.hit >= HIT_SPEED) audio.hit(Math.min(1, bumped.hit / 30))
+            if (jank && bumped.hit >= HIT_SPEED) jankFirst('bump')
           }
           if (net.adjust && trial.phase === 'racing') {
             const adjusted = net.adjust(run, input)
@@ -963,6 +964,7 @@ function runSpikeLoop(
         }
         // The finish's show (§4.43): the camera swings round, the page celebrates
         if (was === 'racing' && trial.phase === 'finished') finishedAt = now
+        if (jank && was === 'racing' && trial.phase === 'finished') jankFirst('finish')
         if (was === 'racing' && trial.phase === 'finished' && recorder) {
           const ghost: Ghost = {
             ...finishRecording(recorder, trial.steps, trial.laps),
@@ -1150,6 +1152,8 @@ function runSpikeLoop(
     if (hitFrame) {
       scene.hits(hitFrame, frameMs / 1000)
       for (const cue of hitFrame.cues) audio.cue(cue)
+      // §45: each kind of moment's first frame, while measuring
+      if (jank) for (const cue of hitFrame.cues) jankFirst(`cue:${cue.kind}${cue.kind === 'use' ? `:${cue.item}` : ''}`)
     }
     if (net) scene.others(net.others(), frameMs / 1000)
     // 2026-11-20: the countdown starts on the whole grid, and glides down behind this kart; before

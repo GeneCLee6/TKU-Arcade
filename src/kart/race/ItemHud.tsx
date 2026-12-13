@@ -166,6 +166,11 @@ const Slot = styled.div<{ $full: boolean }>`
   align-items: center;
   gap: ${space.md}px;
   padding: ${space.sm}px ${space.lg}px ${space.sm}px ${space.sm}px;
+  /*
+   * 2026-12-13 (docs/KART-PERF.md §45): its own layer from the start. The first item's drop (a panel with
+   * a blur behind it, scaled and faded in) otherwise cost the race a frame, two refreshes long, every race
+   */
+  will-change: transform, opacity;
   ${({ $full }) =>
     $full
       ? css`
