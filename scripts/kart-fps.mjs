@@ -64,6 +64,14 @@
 // against the whole race's, and what lay over the whole screen meanwhile (the sea fog, the stun's red
 // edges); and the shader programs linked after GO, by name. A burst whose GPU time is *shorter* than the
 // race's is the GPU busy with something other than the race: the page's own drawing, as the fog's was
+// 2026-12-11 (docs/KART-PERF.md §43): `--scene chain` several races in a row on one page and how each way
+// from one to the next feels: `--steps again,track:datun,menu,cup` (after a first race on `--track`: "race
+// again"; back to the menu and a race on another track, or the same one; a three-race Grand Prix from the
+// menu). Says for each part (the finish to the podium, the podium to the results, the results to the next
+// race on screen) how long it took and its longest frames, and after each race what the page holds (the JS
+// heap after a collection, GPU memory, live contexts, shader programs, textures). `--fast 8` runs the
+// middle of each race eight times as fast (the page's clock, from 1 to 30 s after GO): it is the
+// ways between that are measured. The page's gaps are always the wall's
 // Those other counts take frames from the page's own requestAnimationFrame, draw calls from the
 // wrapped WebGL, and JS time from the DevTools protocol (`Performance.getMetrics`, ScriptDuration)
 import { writeFileSync } from 'node:fs'
@@ -140,7 +148,7 @@ const moments = args.includes('--moments')
 // the main thread's tasks outside the frame's rAF callback, by source; kart-trace.mjs)
 const traceSeconds = Number(option('trace', '0'))
 // A stutter is a frame the screen waited for: counted with the frame rate locked to the screen
-const uncapped = (sceneName !== 'jank' && sceneName !== 'entry' && sceneName !== 'small') || args.includes('--uncapped')
+const uncapped = (sceneName !== 'jank' && sceneName !== 'entry' && sceneName !== 'small' && sceneName !== 'chain') || args.includes('--uncapped')
 const entryOption = option('entry', 'menu')
 const rows = []
 
@@ -150,6 +158,9 @@ const rows = []
  */
 function countWebGL() {
   const held = new Map() // object -> { context, bytes } or { context, levels: Map }
+  // 2026-12-11 (§43): the shader programs and contexts alive
+  const programs = new Map()
+  const contexts = new Set()
   const bound = new WeakMap()
   let calls = 0
   let frames = 0
@@ -241,6 +252,11 @@ function countWebGL() {
       const bytes = typeof sizeOrData === 'number' ? sizeOrData : (sizeOrData?.byteLength ?? 0)
       held.set(buffer, { context: this, bytes })
     })
+    wrap('linkProgram', function ([program]) {
+      programs.set(program, this)
+      contexts.add(this)
+    })
+    wrap('deleteProgram', function ([program]) { programs.delete(program) })
     wrap('activeTexture', function ([unit]) { state(this).unit = unit })
     wrap('bindTexture', function ([target, texture]) { state(this).textures[`${state(this).unit}:${target}`] = texture })
     wrap('texImage2D', function (a) {
@@ -307,6 +323,13 @@ function countWebGL() {
       const gl = this
       extension.loseContext = () => {
         for (const [object, entry] of held) if (entry.context === gl) held.delete(object)
+        for (const [program, context] of programs) if (context === gl) programs.delete(program)
+        contexts.delete(gl)
+        // (Nothing of a context gone is kept here: it would be counted as the page's own heap)
+        bound.delete(gl)
+        if (lastDrawn === gl) lastDrawn = null
+        if (open?.gl === gl) open = null
+        for (let i = pending.length - 1; i >= 0; i--) if (pending[i].gl === gl) pending.splice(i, 1)
         lose()
       }
     })
@@ -319,7 +342,9 @@ function countWebGL() {
     WebGL2RenderingContext.prototype.linkProgram = function (program) {
       const source = (this.getAttachedShaders(program) ?? []).map((one) => this.getShaderSource(one) ?? '').join('\n')
       const name = /#define SHADER_NAME (\S+)/.exec(source)?.[1] ?? /#define SHADER_TYPE (\S+)/.exec(source)?.[1] ?? '?'
-      links.push([performance.now(), `${name} ${[...new Set(source.match(/(?<=#define )USE_\w+/g) ?? [])].join(' ')}`])
+      // (Copied: a piece of a string keeps the whole source)
+      const label = JSON.parse(JSON.stringify(`${name} ${[...new Set(source.match(/(?<=#define )USE_\w+/g) ?? [])].join(' ')}`))
+      links.push([performance.now(), label])
       return link.call(this, program)
     }
   }
@@ -342,7 +367,10 @@ function countWebGL() {
   }
   window.__pageGaps = gaps
   requestAnimationFrame(tick)
-  window.__webgl = () => ({ bytes: total(), objects: held.size, calls, frames })
+  window.__webgl = () => ({
+    bytes: total(), objects: held.size, calls, frames, programs: programs.size, contexts: contexts.size,
+    textures: [...held.values()].filter((entry) => entry.levels).length,
+  })
 }
 
 const MB = (bytes) => Number((bytes / 1e6).toFixed(1))
@@ -457,7 +485,7 @@ async function newPage(screenName, quality) {
     const settings = { ...(rate !== 'auto' ? { frameRate: rate } : {}), ...(fixed ? { autoQuality: false } : {}) }
     if (Object.keys(settings).length > 0) localStorage.setItem('tku-arcade.kart.settings', JSON.stringify(settings))
     if (jank) window.__kartJank = true
-  }, [quality, sceneName === 'jank' || sceneName === 'entry' || sceneName === 'small', frameRate, fixedQuality, bodyOption])
+  }, [quality, sceneName === 'jank' || sceneName === 'entry' || sceneName === 'small' || sceneName === 'chain', frameRate, fixedQuality, bodyOption])
   const page = await context.newPage()
   // A page that fails mid-run says so (a race that stops early is otherwise a short, odd row)
   page.on('pageerror', (error) => console.log(`  page error: ${error.message}`))
@@ -1539,11 +1567,194 @@ async function soak(screenName, quality) {
   await context.close()
 }
 
+/**
+ * §43, in the page before anything else: its clock (performance.now, Date.now, requestAnimationFrame's
+ * stamps) as fast as `__warp` says, the gaps between frames kept by the wall's
+ */
+function warpClock() {
+  const now = performance.now.bind(performance)
+  const raf = window.requestAnimationFrame.bind(window)
+  const epoch = Date.now() - now()
+  let rate = 1
+  let wall = now()
+  let page = wall
+  const warped = (at = now()) => page + (at - wall) * rate
+  window.__warp = (next) => {
+    const at = now()
+    page = warped(at)
+    wall = at
+    rate = next
+  }
+  performance.now = () => warped()
+  Date.now = () => Math.floor(epoch + warped())
+  // (A frame's stamp may lie just before the last change of rate: never backwards)
+  let last = 0
+  window.requestAnimationFrame = (call) => raf((at) => call((last = Math.max(last, warped(at)))))
+  window.__wall = now
+  const gaps = (window.__wallGaps = [])
+  let before = null
+  const tick = (at) => {
+    if (before !== null && at - before > 25) gaps.push([before, at - before])
+    before = at
+    raf(tick)
+  }
+  raf(tick)
+}
+
+/** The race seconds `--fast` runs up to: before the finish on every track */
+const FAST_TO = 30
+
+/** §43: races in a row on one page, and the ways from one to the next */
+async function measureChain(screenName, quality) {
+  const { context, page, cdp, screen } = await newPage(screenName, quality)
+  await context.addInitScript(warpClock)
+  const fast = Number(option('fast', '8'))
+  const steps = option('steps', 'again,again').split(',').filter(Boolean)
+  const wall = () => page.evaluate(() => window.__wall())
+  const held = async (label) => {
+    for (let i = 0; i < 2; i++) {
+      await cdp.send('HeapProfiler.collectGarbage')
+      await page.waitForTimeout(250)
+    }
+    const { metrics } = await cdp.send('Performance.getMetrics')
+    const value = (name) => metrics.find((one) => one.name === name).value
+    const gl = await page.evaluate(() => window.__webgl())
+    const row = {
+      scene: 'chain', screen: screen.label, quality, at: label, heapMB: MB(value('JSHeapUsedSize')), gpuMB: MB(gl.bytes),
+      contexts: gl.contexts, programs: gl.programs, textures: gl.textures, glObjects: gl.objects,
+      nodes: value('Nodes'), listeners: value('JSEventListeners'),
+    }
+    rows.push(row)
+    console.log(`  holds ${label.padEnd(18)} heap ${row.heapMB} MB  gpu ${row.gpuMB} MB  contexts ${row.contexts}  programs ${row.programs}  textures ${row.textures}  objects ${row.glObjects}  nodes ${row.nodes}  listeners ${row.listeners}`)
+  }
+  /** Runs `go`, waits for `until`, then says how long it took and the long frames from its start to `after` ms on */
+  const way = async (label, go, until, after = 1500) => {
+    const from = await wall()
+    await go()
+    await until()
+    const there = await wall()
+    await page.waitForTimeout(after)
+    const to = await wall()
+    const gaps = await page.evaluate(([a, b]) => window.__wallGaps.filter(([at, gap]) => at + gap > a && at < b), [from, to])
+    const part = (list) => ({ longest: Math.round(Math.max(0, ...list.map(([, gap]) => gap))), over50: list.filter(([, gap]) => gap > 50).length })
+    const row = {
+      scene: 'chain', screen: screen.label, quality, way: label, ms: Math.round(there - from),
+      before: part(gaps.filter(([at]) => at < there)), after: part(gaps.filter(([at]) => at >= there)),
+      gaps: gaps.filter(([, gap]) => gap > 50).map(([at, gap]) => [Math.round(at - from), Math.round(gap)]),
+    }
+    rows.push(row)
+    console.log(`${label.padEnd(28)} ${String(row.ms).padStart(5)} ms  longest ${row.before.longest} ms (${row.before.over50} over 50), then ${row.after.longest} ms (${row.after.over50})  ${JSON.stringify(row.gaps)}`)
+  }
+  // A race's loop is a new `__kartSpike`; on screen once its jank log says so
+  const nextShown = async () => {
+    await page.waitForFunction(() => window.__kartSpike && window.__kartSpike !== window.__chainBefore && window.__kartSpike.running && window.__kartSpike.jank?.shown != null, undefined, { timeout: 60_000, polling: 16 })
+  }
+  const remember = () => page.evaluate(() => {
+    window.__chainBefore = window.__kartSpike ?? null
+  })
+  /** From the race on screen to its results */
+  const raceOn = async (label) => {
+    const raced = (seconds) =>
+      page.waitForFunction((past) => window.__kartSpike.jank.phase === 'racing' && window.__kartSpike.jank.race > past, seconds, { timeout: 60_000, polling: 16 })
+    await raced(1)
+    const racing = await page.evaluate(() => window.__webgl())
+    rows.push({ scene: 'chain', screen: screen.label, quality, racing: label, gpuMB: MB(racing.bytes), contexts: racing.contexts, programs: racing.programs, textures: racing.textures, glObjects: racing.objects })
+    console.log(`  racing ${label.padEnd(17)} gpu ${MB(racing.bytes)} MB  contexts ${racing.contexts}  programs ${racing.programs}  textures ${racing.textures}  objects ${racing.objects}`)
+    await page.evaluate((rate) => window.__warp(rate), fast)
+    await raced(FAST_TO)
+    await page.evaluate(() => window.__warp(1))
+    await page.waitForFunction(() => window.__kartSpike.jank.phase === 'finished' || !window.__kartSpike.running, undefined, { timeout: 120_000, polling: 16 })
+    const after = await page.evaluate(() => {
+      const { now, atGo } = window.__kartSpike.jank
+      return now.programs - atGo.programs
+    })
+    console.log(`  (${label}: ${after} programs built after GO)`)
+    // (The finish's own show is in it; the others still racing are not waited for)
+    const early = page.getByTestId('kart-bots-show-results')
+    await way(
+      `${label}: finish > podium`,
+      async () => {
+        if (await early.isVisible()) await early.click({ timeout: 2000 }).catch(() => {})
+      },
+      () => page.getByTestId('kart-podium').waitFor({ timeout: 60_000 }),
+      3000,
+    )
+    await way(
+      `${label}: podium > results`,
+      () => page.getByTestId('kart-podium-skip').click(),
+      () => page.getByTestId('kart-bots-results').waitFor(),
+      800,
+    )
+    await held(`after ${label}`)
+  }
+  const toSetup = async () => {
+    if (await page.getByTestId('kart-menu').isVisible()) await page.getByTestId('kart-menu').click()
+    await page.getByTestId('kart-bots-open').click()
+    await page.getByTestId('kart-bots-setup').waitFor()
+  }
+  const toMenu = async (label) => {
+    await remember()
+    await way(
+      `${label}: results > menu`,
+      () => page.getByTestId('kart-bots-results').getByRole('button', { name: 'Change the settings' }).click(),
+      nextShown,
+    )
+    await toSetup()
+  }
+  const choose = async (track) => {
+    const setup = page.getByTestId('kart-bots-setup')
+    await setup.getByTestId('kart-bots-track').selectOption(track)
+    await setup.getByTestId('kart-bots-count').selectOption(bots)
+    await setup.getByTestId('kart-bots-difficulty').selectOption('hard')
+    await setup.getByTestId('kart-bots-mode').selectOption('items')
+    await setup.getByTestId('kart-bots-laps').selectOption('1')
+    await remember()
+    await way(`start > ${track} on screen`, () => setup.getByTestId('kart-bots-start').click(), nextShown)
+  }
+  let track = tracks[0]
+  await page.goto(`${base}/kart?autopilot`)
+  await page.getByTestId('kart-hud').waitFor({ timeout: 60_000 })
+  await toSetup()
+  await choose(track)
+  await raceOn(`1 ${track}`)
+  let nth = 1
+  for (const step of steps) {
+    nth++
+    if (step === 'again') {
+      await remember()
+      await way('again > on screen', () => page.getByTestId('kart-bots-again').click(), nextShown)
+      await raceOn(`${nth} ${track}`)
+    } else if (step === 'cup') {
+      await toMenu(`${nth - 1}`)
+      await page.getByTestId('kart-cup-open').click()
+      const setup = page.getByTestId('kart-cup-setup')
+      await setup.getByTestId('kart-cup-count').selectOption(bots)
+      await setup.getByTestId('kart-cup-laps').selectOption('1')
+      await setup.getByTestId('kart-cup-start').click()
+      for (let race = 1; race <= 2; race++) {
+        await page.getByTestId('kart-cup-ready').waitFor()
+        await page.waitForTimeout(2500)
+        await remember()
+        await way(`cup race ${race} > on screen`, () => page.getByTestId('kart-cup-start-race').click(), nextShown)
+        await raceOn(`cup ${race}`)
+        await way(`cup ${race}: results > card`, () => page.getByTestId('kart-cup-next').click(), () => page.getByTestId('kart-cup-ready').waitFor())
+      }
+    } else {
+      if (step.startsWith('track:')) track = step.slice('track:'.length)
+      await toMenu(`${nth - 1}`)
+      await choose(track)
+      await raceOn(`${nth} ${track}`)
+    }
+  }
+  await context.close()
+}
+
 for (const screenName of screens) {
   for (const quality of qualities) {
     if (sceneName === 'lobby') await measureLobby(screenName, quality)
     else if (sceneName === 'small') await measureSmall(screenName, quality)
     else if (sceneName === 'soak') await soak(screenName, quality)
+    else if (sceneName === 'chain') await measureChain(screenName, quality)
     else {
       for (const track of tracks) {
         if (sceneName === 'podium') await measurePodium(screenName, track, quality)
