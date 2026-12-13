@@ -31,6 +31,12 @@
 // frames lost every second: never under 50 a second, so it stayed. Two things stop that. Above the ratio the
 // race is known to hold (`base`) the frames lost are counted, and too many in a short while take it back.
 // And where the GPU was timed, a step far over what it can do (`reach`) is not tried at all.
+//
+// 2026-12-13 (docs/KART-PERF.md §44): a step up that could not hold still had its whole first second
+// before the trial said so: a 4K screen at 150 % lost 7 to 17 frames each time it tried, about 30 seconds
+// in. On trial, TRIAL_LOST_LIMIT lost frames in one second (past the step's own first frames, its new
+// buffers) now end that second there and fail the trial: a second with that many lost is short of
+// STEADY_FPS anyway, so only when it fails changes. A step that holds loses none or one, as before.
 
 /** Frames a second below which the picture gets smaller */
 export const LOW_FPS = 50
@@ -73,6 +79,10 @@ export const GAUGE_FRAMES = 4
 const GPU_BUDGET_MS = 10.5
 /** A step up the GPU would take longer than this over, as timed before the race, ms, is not tried */
 const GPU_LIMIT_MS = 14
+/** On trial, this many lost frames in a second fail it at once, not at the end of that second */
+export const TRIAL_LOST_LIMIT = 4
+/** The first frames of a step up, not counted towards that (its new buffers cost a frame or two) */
+export const TRIAL_SETTLE_FRAMES = 3
 /** A frame longer than this missed a screen refresh at 60 Hz, seconds */
 const LOST_SECONDS = 1.5 / 60
 /** Above `base`: this many lost frames, less LOST_LEAK forgotten each second, is more than a step up is worth */
@@ -117,6 +127,9 @@ export interface Resolution {
   readonly settled: boolean
   /** The highest ratio worth trying (`reachOf`) */
   readonly reach: number
+  /** On trial: frames since the step up, and how many of them (past the first few) were lost */
+  readonly trialFrames?: number
+  readonly trialLost?: number
 }
 
 const round = (ratio: number) => Math.round(ratio * 100) / 100
@@ -210,7 +223,13 @@ export function nextResolution(state: Resolution, frameSeconds: number, share: n
   const seconds = state.seconds + frameSeconds
   const counted = state.settled && state.ratio > state.base && frameSeconds > LOST_SECONDS
   const total = counted ? state.lost + 1 : state.lost
-  if (seconds < 1) return { ...state, frames, seconds, lost: total }
+  // On trial, the frames lost past its first few: too many, and the trial fails now
+  const trialFrames = state.trial > 0 ? (state.trialFrames ?? 0) + 1 : 0
+  const trialLost =
+    (state.trial > 0 ? (state.trialLost ?? 0) : 0) +
+    (state.trial > 0 && trialFrames > TRIAL_SETTLE_FRAMES && frameSeconds > LOST_SECONDS ? 1 : 0)
+  const early = trialLost >= TRIAL_LOST_LIMIT
+  if (seconds < 1 && !early) return { ...state, frames, seconds, lost: total, trialFrames, trialLost }
   const fps = frames / seconds
   const blocked = Math.max(0, state.blocked - seconds)
   const ceiling = blocked > 0 ? state.ceiling : Infinity
@@ -219,12 +238,12 @@ export function nextResolution(state: Resolution, frameSeconds: number, share: n
   const capped = Math.max(0, state.capped - seconds)
   const cap = capped > 0 ? state.cap : Infinity
   // On trial, short of steady is too slow: a step up that cannot hold 60 goes straight back
-  const failed = state.trial > 0 && fps < STEADY_FPS
+  const failed = state.trial > 0 && (early || fps < STEADY_FPS)
   // A trial passed with no failed one still in force: the failures in a row are over
   const blockFor = state.trial > 0 && trial === 0 && !failed && cap === Infinity ? BLOCK_SECONDS : state.blockFor
   const lost = Math.max(0, total - LOST_LEAK * seconds)
   const held = { blocked, ceiling, starved: 0, trial, blockFor, cap, capped, lost, settled: true }
-  const fresh = { ...state, frames: 0, seconds: 0, ...held }
+  const fresh = { ...state, frames: 0, seconds: 0, ...held, trialFrames, trialLost: 0 }
   if (fps < LOW_FPS || failed) {
     if (state.ratio <= floor) return { ...fresh, steady: 0, starved: state.starved + seconds, trial: 0 }
     const ratio = below(state.ratio, floor)
@@ -257,5 +276,5 @@ export function nextResolution(state: Resolution, frameSeconds: number, share: n
   const up = above(state.ratio, state.top)
   // (Not from a step up that is losing frames itself, either)
   if (up >= Math.min(ceiling, cap) - 0.03 || up > state.reach || lost > 1) return { ...fresh, steady: 0 }
-  return { ...fresh, ratio: up, lost: 0, settled: false, steady: 0, trial: TRIAL_SECONDS }
+  return { ...fresh, ratio: up, lost: 0, settled: false, steady: 0, trial: TRIAL_SECONDS, trialFrames: 0, trialLost: 0 }
 }

@@ -13,6 +13,7 @@ import {
   reachOf,
   SHED_SECONDS,
   startResolution,
+  TRIAL_LOST_LIMIT,
   TRIAL_SECONDS,
   type Resolution,
 } from '../../src/kart/resolution.ts'
@@ -224,6 +225,60 @@ describe('dynamic resolution (docs/KART-PERF.md)', () => {
       expect(reachOf(1, [])).toBe(Infinity)
       const gauge = startResolution(2, { from: 1.02, reach: reachOf(2, [35, 36]) })
       expect(drive(gauge, () => 0, 120).state.ratio).toBe(1.2)
+    })
+  })
+
+  // 2026-12-13 (docs/KART-PERF.md §44): a step up that cannot hold goes back within frames, not a second
+  describe('a step up that fails its trial', () => {
+    /** A step up on trial, from 0.72 to 0.85 of 1 */
+    const onTrial = (): Resolution => ({ ...startResolution(1, { from: 0.72 }), ratio: 0.85, trial: TRIAL_SECONDS, settled: false })
+    /** Frames of `ms` each until the ratio changes; how many were drawn at the step */
+    function until(state: Resolution, ms: (frame: number) => number) {
+      let next = state
+      for (let frame = 0; frame < 120; frame++) {
+        next = nextResolution(next, ms(frame) / 1000)
+        if (next.ratio !== state.ratio) return { frames: frame + 1, state: next }
+      }
+      return { frames: 120, state: next }
+    }
+
+    it('goes back as soon as it has lost a few frames, as a failed trial', () => {
+      // Every frame two refreshes long from the start (it was 17 lost frames: the whole second)
+      const { frames, state } = until(onTrial(), () => 33.4)
+      expect(frames).toBe(3 + TRIAL_LOST_LIMIT)
+      expect(state.ratio).toBe(0.72)
+      expect(state.trial).toBe(0)
+      expect(state.cap).toBe(0.85)
+      expect(state.blocked).toBe(BLOCK_SECONDS * 2)
+    })
+
+    it('does not count the step’s own first frames (its new buffers)', () => {
+      // Six slow frames from the step: the first three are its own
+      let next = onTrial()
+      for (let frame = 0; frame < 6; frame++) next = nextResolution(next, 0.026)
+      expect(next.ratio).toBe(0.85)
+      expect(next.trialLost).toBe(3)
+    })
+
+    it('keeps a step that loses fewer in a second, and counts each second afresh', () => {
+      // Three lost a second, every second: short of the limit each time (the second itself, as before, says
+      // whether the trial holds)
+      let next = onTrial()
+      let lostAt = 0
+      for (let frame = 0; frame < 60 * 3; frame++) {
+        const slow = frame > 10 && frame % 60 < 3
+        if (slow) lostAt++
+        next = nextResolution(next, slow ? 0.026 : 1 / 60)
+        if (next.ratio !== 0.85) break
+      }
+      expect(lostAt).toBe(6)
+      expect(next.ratio).toBe(0.85)
+      expect(next.trialLost ?? 0).toBeLessThan(TRIAL_LOST_LIMIT)
+    })
+
+    it('does nothing off trial', () => {
+      const held = { ...startResolution(1, { from: 0.72 }), settled: true }
+      expect(until(held, (frame) => (frame % 10 === 0 ? 26 : 16.7)).frames).toBe(120)
     })
   })
 

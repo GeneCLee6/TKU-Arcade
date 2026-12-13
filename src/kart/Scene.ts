@@ -40,6 +40,7 @@ import {
   floorShare,
   GAUGE_FRAMES,
   gauged,
+  MIN_SHARE_HIGH_DPI,
   nextResolution,
   openingGrace,
   openingRatio,
@@ -1108,7 +1109,8 @@ export function* kartSceneSteps(
       resolution = startResolution(topRatio, {
         from: openingRatio(topRatio, times, share),
         grace,
-        reach: reachOf(topRatio, times),
+        // §44 (an experiment, not merged): on a 4K screen at 150 or 200 % no step above the opening one
+        reach: share === MIN_SHARE_HIGH_DPI ? openingRatio(topRatio, times, share) : reachOf(topRatio, times),
       })
       if (resolution.ratio === topRatio) return
       renderer.setPixelRatio(resolution.ratio)
