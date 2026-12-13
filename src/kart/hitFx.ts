@@ -310,7 +310,11 @@ export function createHitFeed(
         if (event.n < next) continue
         next = event.n + 1
         // §45: each item's first use, and first hit, while measuring
-        if (jankActive()) jankFirst(`item:${event.item}${event.hit ? ':hit' : ''}`)
+        if (jankActive()) {
+          jankFirst(`item:${event.item}${event.hit ? ':hit' : ''}`)
+          // 2026-12-13 (§46): and the first time it reaches this kart
+          if (seat !== null && event.targets.includes(seat)) jankFirst(`item:${event.item}${event.hit ? ':hit' : ''}:on-me`)
+        }
         const confirmed = confirmsForeseen(event, seat, foreseen)
         if (confirmed >= 0) {
           // Already spinning, and already heard: a shield up after all still pops

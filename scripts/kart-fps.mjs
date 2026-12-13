@@ -89,6 +89,13 @@ const option = (name, fallback) => {
 const base = option('base', 'http://localhost:5263')
 const qualities = option('qualities', 'low,medium,high').split(',')
 const bots = option('bots', '7')
+// 2026-12-13 (docs/KART-PERF.md §46): `--teams` a team race; `--force-items shield,hail` on a measuring
+// build that has the hook (rules.ts asks `window.__forceItem(seat)`; never in the real one) hands the
+// player the first item at every box and the computer karts the second ('-': drawn as ever)
+const teamRace = args.includes('--teams')
+// (and `--difficulty easy`: computer karts the player gets ahead of, so that what hits the front reaches it)
+const difficulty = option('difficulty', 'hard')
+const forceItems = option('force-items', '')
 const seconds = Number(option('seconds', '10'))
 // Seconds of the race let run before counting: the grid spreads out (docs/KART-PERF.md)
 const warmup = Number(option('warmup', '0'))
@@ -481,6 +488,19 @@ async function newPage(screenName, quality) {
   if (traceSeconds > 0) await context.addInitScript(reactCounter)
   await context.addInitScript(countSockets)
   if (netRtt > 0 || netJitter > 0) await context.addInitScript(slowSocket, [netRtt, netJitter])
+  if (forceItems) {
+    await context.addInitScript(([items, player]) => {
+      const [mine, theirs] = items.split(',').map((one) => (one === '-' ? undefined : one))
+      // ('a|b': one or the other, each time)
+      const pick = (list) => {
+        const one = list?.split('|')[Math.floor(Math.random() * list.split('|').length)]
+        return one === '-' ? undefined : one
+      }
+      // (and what hits a chosen kart, a headwind or static, reaches the player wherever it is)
+      window.__forceTarget = player
+      window.__forceItem = (seat) => pick(seat === player ? mine : theirs)
+    }, [forceItems, Number(bots)])
+  }
   await context.addInitScript(([level, jank, rate, fixed, body]) => {
     localStorage.setItem('tku-arcade.kart.quality', level)
     if (body) localStorage.setItem('tku-arcade.kart.body', body)
@@ -539,8 +559,9 @@ async function startBotRace(page, { track, laps, wait = true, beforeStart = asyn
   const setup = page.getByTestId('kart-bots-setup')
   await setup.getByTestId('kart-bots-track').selectOption(track)
   await setup.getByTestId('kart-bots-count').selectOption(bots)
-  await setup.getByTestId('kart-bots-difficulty').selectOption('hard')
+  await setup.getByTestId('kart-bots-difficulty').selectOption(difficulty)
   await setup.getByTestId('kart-bots-mode').selectOption('items')
+  if (teamRace) await setup.getByTestId('kart-bots-teams').selectOption('teams')
   await setup.getByTestId('kart-bots-laps').selectOption(String(laps))
   await beforeStart()
   // 2026-12-01 (§23): the free run behind the menu has a loop (and a jank log) of its own; the race's
