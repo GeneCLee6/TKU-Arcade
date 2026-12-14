@@ -117,9 +117,23 @@ function apply(language: Language): void {
   document.documentElement.lang = language
 }
 
-// A stored choice always wins. Detection is not stored, so it runs again until the user chooses.
+/** `?lang=en` or `?lang=zh-TW` in the address (index.html reads it the same way) */
+function fromUrl(): Language | null {
+  try {
+    const forced = new URLSearchParams(location.search).get('lang')
+    return forced === 'en' || forced === 'zh-TW' ? forced : null
+  } catch {
+    return null
+  }
+}
+
+// `?lang=` in the address wins and is saved as the choice, so a link (the owner's portfolio) can
+// open the site in a given language. Otherwise a stored choice wins. Detection is not stored, so
+// it runs again until the user chooses.
 export function initLanguage(): void {
-  const stored = readStored(STORAGE_KEY)
+  const forced = fromUrl()
+  if (forced) writeStored(STORAGE_KEY, forced)
+  const stored = forced ?? readStored(STORAGE_KEY)
   apply(stored === 'en' || stored === 'zh-TW' ? stored : detectLanguage())
 }
 
