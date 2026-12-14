@@ -10,7 +10,7 @@ TKU Arcade 是**一個 Cloudflare Worker**（`tku-arcade`）：同一個 Worker 
 
 | 環境 | Worker | 網址 | D1 | Durable Object 資料 |
 | --- | --- | --- | --- | --- |
-| 正式 | `tku-arcade` | <https://tku-arcade.genelee-pro.workers.dev> | `tku-arcade` | 正式站自己的 |
+| 正式 | `tku-arcade` | <https://arcade.genelee.dev>（自訂網域，`wrangler.jsonc` 的 `routes`；只掛在正式 Worker，預覽 `routes: []`）；舊網址 <https://tku-arcade.genelee-pro.workers.dev> 照常可用 | `tku-arcade` | 正式站自己的 |
 | PR 預覽 | `tku-arcade-pr-<PR 號>` | `https://tku-arcade-pr-<號>.genelee-pro.workers.dev` | `tku-arcade-staging`（所有預覽共用） | 每個預覽自己的，PR 關閉時隨 Worker 刪除 |
 
 PR 預覽以 `CLOUDFLARE_ENV=preview` 建置（Vite 的 Cloudflare 外掛把 `env.preview` 的設定烤進 `dist/`），再用 `wrangler deploy --name tku-arcade-pr-<號>` 部署成**獨立的 Worker**。`env.preview` 本身的名字 `tku-arcade-preview` 只在手動部署 staging 時用到。
@@ -214,7 +214,7 @@ curl 'http://localhost:5176/cdn-cgi/handler/scheduled?cron=0+19+*+*+*'
 
 淡江橋藝社的朋友可以用牌桌（Overtrick）的帳號登入，名字就固定是帳號的名字。牌桌簽一個 5 分鐘的 token，本站驗簽後發自己的 session（`ARCHITECTURE.md` §6）。**兩邊的 Worker 共用一個 secret**：牌桌叫 `ARCADE_LOGIN_SECRET`，本站叫 `AUTH_SHARED_SECRET`，值一樣。
 
-**沒設 secret 時什麼都不會發生**：大廳沒有登入連結，`GET /api/me` 回 `{"configured":false,"account":null}`，其他登入路由回 404 `not_configured`。本站的 var `AUTH_BRIDGE_URL`（`https://tku-bridge-table.genelee-pro.workers.dev`）已經寫在 `wrangler.jsonc` 頂層；預覽沒有。
+**沒設 secret 時什麼都不會發生**：大廳沒有登入連結，`GET /api/me` 回 `{"configured":false,"account":null}`，其他登入路由回 404 `not_configured`。本站的 var `AUTH_BRIDGE_URL`（`https://tku-bridge-table.genelee-pro.workers.dev`）已經寫在 `wrangler.jsonc` 頂層；預覽沒有。代幣的 `aud` 是登入發起的那個網域，所以 `https://arcade.genelee.dev` 與 `https://tku-arcade.genelee-pro.workers.dev` 兩個都要在牌桌的 `ARCADE_ORIGINS` 裡（牌桌 repo 的 `wrangler.jsonc`）；登入 cookie 只屬於各自的網域，兩個網址要各登入一次。
 
 ### 11.1 打開（擁有者，一次）
 
