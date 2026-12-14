@@ -6,6 +6,10 @@
   "main": "./worker/index.ts",
   "compatibility_date": "2026-09-01",
   "observability": { "enabled": true },
+  // Production also answers on its custom domain (genelee.dev zone, same account); the workers.dev
+  // URL stays. Routes are inherited by environments, so env.preview clears them
+  "workers_dev": true,
+  "routes": [{ "pattern": "arcade.genelee.dev", "custom_domain": true }],
   "assets": {
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
@@ -64,6 +68,9 @@
   "env": {
     "preview": {
       "name": "tku-arcade-preview",
+      // Never the production custom domain: previews stay on workers.dev
+      "workers_dev": true,
+      "routes": [],
       // No cron here: previews have no backups, and many Workers would use up the account's cron limit
       "triggers": { "crons": [] },
       "durable_objects": {
