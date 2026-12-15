@@ -6,6 +6,7 @@ import { AccountControl } from '../components/AccountControl.tsx'
 import { AppShell } from '../components/AppShell.tsx'
 import { LateChatPanel as ChatPanel, LateConnectionBanner as ConnectionBanner } from '../components/LateParts.tsx'
 import { Button } from '../components/Button.tsx'
+import { Card } from '../components/Card.tsx'
 import { GameLayout, RoomChatPanel, type GamePanel, type RoomParts } from '../components/GameLayout.tsx'
 import { HowToPlay } from '../components/HowToPlay.tsx'
 import { NicknameForm } from '../components/NicknameForm.tsx'
@@ -119,11 +120,15 @@ function RoomEntry({ id }: { id: string }) {
           members={lookup.summary.members}
           gameId={lookup.summary.gameId}
         />
-        <NicknameForm onSubmit={setName} />
-        {/* Or sign in instead, and come back to this room (e1-t13); nothing when not configured */}
-        <SignInInstead>
-          <AccountControl />
-        </SignInInstead>
+        {/* One small card: a title, the nickname and Continue */}
+        <JoinCard aria-labelledby="join-title">
+          <JoinTitle id="join-title">{t('nickname.dialogTitle')}</JoinTitle>
+          <NicknameForm onSubmit={setName} />
+          {/* Or sign in instead, and come back to this room (e1-t13); nothing when not configured */}
+          <SignInInstead>
+            <AccountControl />
+          </SignInInstead>
+        </JoinCard>
       </>
     )
   }
@@ -686,6 +691,19 @@ const BackLink = styled(Link)<{ $compact?: boolean }>`
       }
     }
   }
+`
+
+// The nickname step's card (2026-12-15): framed like the lobby's panels instead of a bare form
+const JoinCard = styled(Card).attrs({ as: 'section' })`
+  display: grid;
+  gap: ${space.md}px;
+  margin-top: ${space.lg}px;
+`
+
+const JoinTitle = styled.h2`
+  ${displayType}
+  margin: 0;
+  font-size: ${fontSize.xl}px;
 `
 
 const SignInInstead = styled.div`

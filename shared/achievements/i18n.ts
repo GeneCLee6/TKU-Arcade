@@ -146,8 +146,7 @@ const en = {
   'ach.profile.back': 'Back to the lobby',
   'ach.profile.unlocked': '{count} of {total} achievements',
   'ach.profile.percent': '{percent}%',
-  'ach.profile.local':
-    'Kept in this browser only. When signing in arrives, your achievements and stats can move to your account.',
+  'ach.profile.local': 'Saved in this browser only.',
   'ach.profile.achievements': 'Achievements',
   'ach.profile.filter': 'Show',
   'ach.profile.stats': 'Stats',
@@ -317,7 +316,7 @@ const zhTW: Record<keyof typeof en, string> = {
   'ach.profile.back': '回到大廳',
   'ach.profile.unlocked': '成就 {count}／{total}',
   'ach.profile.percent': '{percent}%',
-  'ach.profile.local': '只存在這個瀏覽器。之後有帳號登入時，成就與統計可以搬到帳號。',
+  'ach.profile.local': '只存在這個瀏覽器。',
   'ach.profile.achievements': '成就',
   'ach.profile.filter': '顯示',
   'ach.profile.stats': '統計',

@@ -1,6 +1,6 @@
 # NEXT — 接下來怎麼做（給 AI 協作者與自己的交接手冊）
 
-最後更新 2026-12-03（Phase Q 順暢優先 #180–#202 合併後重整；擁有者手機試玩清單 [`PLAYTEST-PHONE.md`](PLAYTEST-PHONE.md)）。重整前的全文（每項的數字、已知限制原文）在 [`history/NEXT-2026-12.md`](history/NEXT-2026-12.md)，更早的在 [`history/NEXT-2026-11.md`](history/NEXT-2026-11.md)。
+最後更新 2026-12-15（首屏文字與版面整理，新功能凍結內允許的範圍：英文大廳主視覺改「A」、房間取暱稱改成一張卡、檔案頁拿掉「之後有帳號登入時」；2026-12-03 Phase Q 順暢優先 #180–#202 合併後重整；擁有者手機試玩清單 [`PLAYTEST-PHONE.md`](PLAYTEST-PHONE.md)）。重整前的全文（每項的數字、已知限制原文）在 [`history/NEXT-2026-12.md`](history/NEXT-2026-12.md)，更早的在 [`history/NEXT-2026-11.md`](history/NEXT-2026-11.md)。
 
 **完整順序在 [`ROADMAP.md`](ROADMAP.md)**（一批一個 PR）。每個 AI session 開頭只需要讀 `CLAUDE.md` 和這一份；要查某個 PR 當時的數字、取捨、給擁有者試的清單，去歷史檔搜 PR 號或分支名。
 
