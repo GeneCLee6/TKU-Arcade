@@ -11,8 +11,8 @@ export const en = {
   'common.close': 'Close',
   'common.loading': 'Loading…',
   'home.eyebrow': 'Round up the crew',
-  // The hero's tile: the character on promotion's top, Chinese in both languages
-  'home.heroGlyph': '德',
+  // The hero's tile: the site's letter in English (no Chinese on the English screens), 德 in zh-TW
+  'home.heroGlyph': 'A',
   'home.tagline': 'Pick a game and play with friends.',
   'language.label': 'Language',
   // Each language's own name, so it reads the same in both catalogs

@@ -375,13 +375,18 @@ export function HeroArena({ glyph }: { glyph: string }) {
       <g transform="translate(170 166) scale(2.6)">
         <path d={HEX} style={{ fill: color.surface, stroke: color.magenta }} strokeWidth="1.2" />
       </g>
+      {/* A Chinese character upright in the Chinese face; the English letter in the wordmark's italic */}
       <text
         x="170"
         y="186"
         textAnchor="middle"
         fontSize="54"
         fontWeight="900"
-        style={{ fill: color.text, fontFamily: font.displayZh }}
+        style={
+          /[\u3400-\u9fff]/.test(glyph)
+            ? { fill: color.text, fontFamily: font.displayZh }
+            : { fill: color.text, fontFamily: font.display, fontStyle: 'italic' }
+        }
       >
         {glyph}
       </text>
