@@ -25,7 +25,8 @@
     <script>
       ;(function (chunks) {
         try {
-          var stored = localStorage.getItem('tku-arcade.language')
+          var forced = new URLSearchParams(location.search).get('lang')
+          var stored = forced === 'en' || forced === 'zh-TW' ? forced : localStorage.getItem('tku-arcade.language')
           var preferred = (navigator.languages && navigator.languages[0]) || navigator.language || ''
           var language = stored === 'en' || stored === 'zh-TW' ? stored : /^zh(-|$)/i.test(preferred) ? 'zh-TW' : 'en'
           if (!chunks[language]) return

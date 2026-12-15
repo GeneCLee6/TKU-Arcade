@@ -62,6 +62,32 @@ describe('first visit', () => {
   })
 })
 
+describe('?lang= in the address', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'))
+
+  it('wins over the stored choice and the browser, and is saved as the choice', () => {
+    localStorage.setItem(STORAGE_KEY, 'zh-TW')
+    browserLanguages('zh-TW')
+    window.history.replaceState(null, '', '/?lang=en')
+    initLanguage()
+    expect(getLanguage()).toBe('en')
+    expect(localStorage.getItem(STORAGE_KEY)).toBe('en')
+
+    window.history.replaceState(null, '', '/rules?lang=zh-TW')
+    browserLanguages('en-AU')
+    initLanguage()
+    expect(getLanguage()).toBe('zh-TW')
+  })
+
+  it('ignores an unknown value', () => {
+    browserLanguages('en-AU')
+    window.history.replaceState(null, '', '/?lang=fr')
+    initLanguage()
+    expect(getLanguage()).toBe('en')
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
+  })
+})
+
 describe('stored choice', () => {
   it('wins over the browser language, both ways', () => {
     localStorage.setItem(STORAGE_KEY, 'en')
