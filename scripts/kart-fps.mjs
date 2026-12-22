@@ -117,11 +117,13 @@ const SCREENS = {
   fhd2: { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 2, label: '1920x1080@2' },
   // 2026-12-22 (§49): a window on that 4K screen at 150 %, not full screen (then `--grow 2560x1440`)
   win15: { viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1.5, label: '1600x900@1.5' },
+  // 2026-12-22 (§51): a smaller window there, too small for the GPU to be timed before the race
+  small15: { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5, label: '1280x720@1.5' },
   phone: { viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, label: '844x390@3' },
   upright: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, label: '390x844@3' },
   small: { viewport: { width: 667, height: 375 }, deviceScaleFactor: 2, label: '667x375@2' },
 }
-const DESKTOPS = new Set(['desktop', 'fhd', 'qhd', 'qhd15', 'fhd2', 'win15'])
+const DESKTOPS = new Set(['desktop', 'fhd', 'qhd', 'qhd15', 'fhd2', 'win15', 'small15'])
 const trackOption = option('track', 'riverside')
 const tracks = trackOption === 'all' ? TRACKS : trackOption.split(',')
 const screens = option('screens', args.includes('--mobile') ? 'phone' : 'desktop').split(',')
@@ -1140,15 +1142,27 @@ async function measureJank(screenName, track, quality) {
     return { ...log, script: await script(), wall: Date.now() }
   }
   // §49: a window gone full screen at the race's first key, in the countdown (`--grow 2560x1440`)
+  // §51: or in the race, `--grow-at` race seconds (the race's first key pressed late)
   const grow = option('grow', '')
-  if (grow) {
+  const growAt = Number(option('grow-at', '0'))
+  const growNow = async () => {
+    const [width, height] = grow.split('x').map(Number)
+    const at = await page.evaluate(() => performance.now() - window.__kartSpike.jank.started)
+    await page.setViewportSize({ width, height })
+    return at
+  }
+  let grewAt = null
+  if (grow && !(growAt > 0)) {
     await waitPhase(page, 'countdown', 300_000, 50)
     await page.waitForTimeout(500)
-    const [width, height] = grow.split('x').map(Number)
-    await page.setViewportSize({ width, height })
+    grewAt = await growNow()
   }
   await waitPhase(page, 'racing', 300_000, 100)
   const go = await atGo()
+  if (grow && growAt > 0) {
+    await page.waitForFunction((at) => (window.__kartSpike?.jank?.race ?? 0) >= at, growAt, { timeout: 120_000, polling: 100 })
+    grewAt = await growNow()
+  }
   let momentProfile = null
   if (moments) {
     await page.waitForTimeout(2000)
@@ -1192,6 +1206,10 @@ async function measureJank(screenName, track, quality) {
   await presser
   await poller
   console.log(`  pixel ratio, shed (s from GO): ${ratios.map(([at, ratio, shed]) => `${ratio}/${shed}@${at}`).join(' ')}`)
+  if (grewAt !== null) {
+    const after = await page.evaluate((at) => window.__kartSpike.jank.long.filter((frame) => frame.from + frame.gap > at && frame.from < at + 1500).map((frame) => [Math.round(frame.from - at), Math.round(frame.gap), Math.round(frame.work), Math.round(frame.draw)]), grewAt).catch(() => [])
+    console.log(`  the window grown (§51): frames over 33 ms in the 1.5 s from it [ms after, gap, work, draw]: ${JSON.stringify(after)}`)
+  }
   const end = await atGo()
   // §24: the pacing as the race left it
   const render = await page.evaluate(() => window.__kartSpike?.render ?? null).catch(() => null)

@@ -12,6 +12,8 @@ import {
   openingRatio,
   reachOf,
   rescaled,
+  asAtTop,
+  floorRatio,
   SHED_SECONDS,
   startResolution,
   TRIAL_SECONDS,
@@ -161,6 +163,37 @@ describe('dynamic resolution (docs/KART-PERF.md)', () => {
       for (; waited < 600 && state.ratio < below; waited++) state = run(state, 60, 1)
       expect(state.ratio).toBe(below)
       expect(waited).toBeGreaterThanOrEqual(capped)
+      // §51: its trial passes there, a step below the failed ones (a frame lost now and then keeps it
+      // from going on up meanwhile): the failed ones are not forgotten
+      expect(state.trial).toBeGreaterThan(0)
+      for (let second = 0; second < 10 && state.trial > 0; second++) state = lossy(state, 1)
+      expect(state.ratio).toBe(below)
+      expect(state.trial).toBe(0)
+      expect(state.cap).toBe(Infinity)
+      expect(state.blockFor).toBe(8 * BLOCK_SECONDS)
+      expect(state.failedAt).toBe(top)
+      // Then the top, tried again
+      for (let second = 0; second < 900 && state.ratio < top; second++) state = run(state, 60, 1)
+      expect(state.trial).toBeGreaterThan(0)
+      // It fails again: out of reach for the longest, not a minute
+      state = run(state, 54, 1.05)
+      expect(state.ratio).toBe(below)
+      expect(state.blocked).toBe(MAX_BLOCK_SECONDS)
+      expect(state.blockFor).toBe(MAX_BLOCK_SECONDS)
+    })
+
+    it('forgets the failed trials once one passes where they failed', () => {
+      let state = run(startResolution(top), 40, 1.05)
+      for (let second = 0; second < 600 && state.ratio < top; second++) state = run(state, 60, 1)
+      state = run(state, 54, 1.05)
+      expect(state.failedAt).toBe(top)
+      expect(state.blockFor).toBe(2 * BLOCK_SECONDS)
+      // Cooler now: the top holds its trial
+      for (let second = 0; second < 600 && state.ratio < top; second++) state = run(state, 60, 1)
+      state = run(state, 60, TRIAL_SECONDS + 1)
+      expect(state.ratio).toBe(top)
+      expect(state.blockFor).toBe(BLOCK_SECONDS)
+      expect(state.failedAt).toBe(Infinity)
     })
 
     it('keeps a step up that holds, and forgets the failed ones after it', () => {
@@ -310,6 +343,19 @@ describe('dynamic resolution (docs/KART-PERF.md)', () => {
       expect(big.grace).toBe(2)
       // The step above stays out of reach, as at any opening below the top
       expect(big.ceiling).toBeGreaterThan(big.ratio)
+    })
+
+    // §51: a canvas too small to time before the race, timed at the floor once it has grown
+    it('takes times at the floor as if at the top, by the pixels', () => {
+      const floor = floorRatio(top, MIN_SHARE_HIGH_DPI)
+      expect(floor).toBe(0.77)
+      const atTop = asAtTop([14, 15], floor, top)
+      expect(atTop[0]).toBeCloseTo(14 * (1.5 / 0.77) ** 2, 6)
+      // An integrated GPU's 14 ms at 0.77 on 4K: the race opens at the floor, and reaches no higher
+      // than the GPU allows
+      const grown = rescaled(startResolution(top), atTop, 1, { share: MIN_SHARE_HIGH_DPI })
+      expect(grown.ratio).toBe(floor)
+      expect(grown.reach).toBeLessThan(top)
     })
 
     it('never raises the ratio for a smaller canvas, only the reach', () => {
