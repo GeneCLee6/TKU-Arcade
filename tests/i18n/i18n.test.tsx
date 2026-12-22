@@ -171,6 +171,33 @@ describe('when localStorage is unavailable', () => {
     expect(getLanguage()).toBe('zh-TW')
   })
 
+  // 2026-12-22: ?lang= stays in the address while it cannot be stored, so a reload keeps it
+  it('keeps ?lang= in the address when it could not be stored', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError')
+    })
+    browserLanguages('en-AU')
+    window.history.replaceState(null, '', '/rules?lang=zh-TW#top')
+    initLanguage()
+    expect(getLanguage()).toBe('zh-TW')
+    expect(location.pathname + location.search + location.hash).toBe('/rules?lang=zh-TW#top')
+    // The reload: the address still says so
+    initLanguage()
+    expect(getLanguage()).toBe('zh-TW')
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('keeps ?lang= in the address when storage cannot be reached at all', () => {
+    vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError')
+    })
+    window.history.replaceState(null, '', '/?lang=en')
+    initLanguage()
+    expect(getLanguage()).toBe('en')
+    expect(location.search).toBe('?lang=en')
+    window.history.replaceState(null, '', '/')
+  })
+
   it('detects when reading throws', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new DOMException('denied', 'SecurityError')
