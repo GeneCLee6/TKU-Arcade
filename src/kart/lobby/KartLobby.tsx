@@ -25,10 +25,12 @@ import { NameButton } from '../../components/social/NameButton.tsx'
 import {
   lazy,
   Suspense,
+  useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
+  type Context,
   type CSSProperties,
   type ReactNode,
   type RefObject,
@@ -45,6 +47,7 @@ import { KICK_BAN_MS, type RoomMember, type RoomView } from '../../../shared/pro
 import { Button } from '../../components/Button.tsx'
 import { ConfirmButton } from '../../components/ConfirmButton.tsx'
 import { Dialog } from '../../components/Dialog.tsx'
+import type { RoomChat } from '../../components/roomChat.ts'
 import { HowToPlay } from '../../components/HowToPlay.tsx'
 import { registerMessages } from '../../i18n/t.ts'
 import { useLanguage, useT } from '../../i18n/useT.ts'
@@ -104,7 +107,7 @@ export interface KartLobbyProps {
   invite?: ReactNode
   /** The game's options and the host's way to end the room: behind the Room button */
   setup?: ReactNode
-  /** The room's chat behind the Chat button, and its messages for the count of unread; absent in tests */
+  /** The room's chat behind the Chat button; absent in tests */
   chat?: LobbyChat
   /** Leaving the room on purpose (shared/protocol.ts 17.) */
   onLeave?(): void
@@ -114,11 +117,18 @@ type Panel = 'garage' | 'invite' | 'room' | 'teams' | 'chat'
 
 /**
  * Made by the room's page, whose chunk has the chat's code already: importing it here (two lazy
- * chunks down) would split it out of the room's chunk and cost every game's first screen 3 kB
+ * chunks down) would split it out of the room's chunk and cost every game's first screen 3 kB.
+ * 2026-12-23: only what does not change with a message; the messages come from the room's chat
+ * (components/roomChat.ts), read by the Chat button alone, so that a message draws the button's
+ * count and the panel and not the whole waiting room. The context comes in here too, for the same
+ * reason as the panel: importing its module would split it and the chat's state into a chunk of
+ * their own
  */
 export interface LobbyChat {
+  /** Reads the room's chat itself */
   panel: ReactNode
-  messages: readonly ChatMessage[]
+  /** The room's chat (components/roomChat.ts `RoomChatContext`) */
+  source: Context<RoomChat>
   unreadCount(messages: readonly ChatMessage[], seen: number | null, you: string): number
 }
 
@@ -167,12 +177,35 @@ function useCover(root: RefObject<HTMLElement | null>) {
 }
 
 /** New messages since the chat was last open */
-function useUnread(chat: LobbyChat | undefined, you: string, reading: boolean): number {
-  const messages = chat?.messages ?? NO_MESSAGES
+function useUnread(chat: LobbyChat, you: string, reading: boolean): number {
+  const { messages } = useContext(chat.source)
   const last = messages.at(-1)?.id ?? null
   const [seen, setSeen] = useState(last)
   if (reading && seen !== last) setSeen(last)
-  return reading || !chat ? 0 : chat.unreadCount(messages, seen, you)
+  return reading ? 0 : chat.unreadCount(messages, seen, you)
+}
+
+/** The Chat button and its count of unread: the one part of the waiting room a message draws */
+function ChatTool({
+  chat,
+  you,
+  reading,
+  onOpen,
+}: {
+  chat: LobbyChat
+  you: string
+  reading: boolean
+  onOpen(): void
+}) {
+  const t = useT()
+  const unread = useUnread(chat, you, reading)
+  return (
+    <Tool onClick={onOpen} data-testid="kart-lobby-chat">
+      <ToolIcon d="M3 4h14v9H8l-4 3v-3H3Z" />
+      <ToolLabel>{unread > 0 ? t('room.panel.chatUnread', { count: unread }) : t('chat.heading')}</ToolLabel>
+      {unread > 0 && <Unread aria-hidden="true">{unread}</Unread>}
+    </Tool>
+  )
 }
 
 /** With the setting on, Ready and Start are the tap a browser wants before full screen */
@@ -183,7 +216,6 @@ function goFullscreenIfAsked() {
   })
 }
 
-const NO_MESSAGES: readonly ChatMessage[] = []
 
 export default function KartLobby({
   view,
@@ -218,7 +250,6 @@ export default function KartLobby({
   const [level, setLevel] = useState<BotLevel>('normal')
   const root = useRef<HTMLDivElement>(null)
   useCover(root)
-  const unread = useUnread(chat, you, open === 'chat')
   const close = () => setOpen(null)
 
   const seated = Object.values(members)
@@ -242,7 +273,6 @@ export default function KartLobby({
   const theme = themeNameOf({ id: String(room.options.track ?? ''), theme: track?.theme })
   const managed = managing ? members[managing] : undefined
   const myPick = parseLook(me?.look)
-  const chatLabel = unread > 0 ? t('room.panel.chatUnread', { count: unread }) : t('chat.heading')
   // 2026-11-23 (owner: "the host should be one bigger card on its own, the others smaller"): the
   // host's place first and big, then the others in seat order (lobbyLayout.ts)
   const host = seated.find((member) => member.host)
@@ -273,13 +303,7 @@ export default function KartLobby({
               <ToolLabel>{t('room.waiting.invite')}</ToolLabel>
             </Tool>
           )}
-          {chat && (
-            <Tool onClick={() => setOpen('chat')} data-testid="kart-lobby-chat">
-              <ToolIcon d="M3 4h14v9H8l-4 3v-3H3Z" />
-              <ToolLabel>{chatLabel}</ToolLabel>
-              {unread > 0 && <Unread aria-hidden="true">{unread}</Unread>}
-            </Tool>
-          )}
+          {chat && <ChatTool chat={chat} you={you} reading={open === 'chat'} onOpen={() => setOpen('chat')} />}
           {teams && me && (
             <Tool onClick={() => setOpen('teams')} data-testid="kart-lobby-teams">
               <ToolIcon d="M4 17V3l6 3-6 3M12 17V3l6 3-6 3" />

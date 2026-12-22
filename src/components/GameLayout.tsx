@@ -310,7 +310,7 @@ export function RoomChatPanel({ room, panels }: { room: RoomParts; panels?: read
 }
 
 /** The chat panel, the one part of the room that reads its messages (roomChat.ts) */
-function RoomChatView({ you }: { you: string }) {
+export function RoomChatView({ you }: { you: string }) {
   return <ChatPanel {...useRoomChat()} you={you} />
 }
 
