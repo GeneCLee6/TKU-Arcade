@@ -30,4 +30,31 @@ describe('releaseInParts', () => {
     expect(sent).not.toHaveBeenCalled()
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  // §54: a tab in the background holds its timers back (one a second or less): all of it at once
+  const setHidden = (hidden: boolean) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  afterEach(() => setHidden(false))
+
+  it('releases everything at once in a tab in the background', () => {
+    setHidden(true)
+    const log: string[] = []
+    releaseInParts(['a', 'b', 'c'].map((name) => () => log.push(name)), () => log.push('flush'))
+    expect(log).toEqual(['a', 'b', 'c'])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('releases the rest at once when the tab goes to the background', () => {
+    const log: string[] = []
+    releaseInParts(['a', 'b', 'c', 'd'].map((name) => () => log.push(name)), () => log.push('flush'))
+    vi.advanceTimersByTime(RELEASE_AFTER_MS)
+    expect(log).toEqual(['a', 'flush'])
+    setHidden(true)
+    expect(log).toEqual(['a', 'flush', 'b', 'c', 'd'])
+    vi.advanceTimersByTime(10 * RELEASE_EVERY_MS)
+    expect(log).toEqual(['a', 'flush', 'b', 'c', 'd'])
+    expect(vi.getTimerCount()).toBe(0)
+  })
 })

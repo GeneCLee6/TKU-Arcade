@@ -16,6 +16,7 @@ import type { KartMessageKey } from '../../shared/kart/i18n.ts'
 import type { MessageParams } from '../i18n/t.ts'
 import { color } from '../styles/tokens.ts'
 import { kartScene, obstacleScene } from '../styles/kartTokens.ts'
+import { canvasColor, lookVersion, onLookChange } from './ui/canvasColor.ts'
 
 /** Moves the car's marker without a React render: the loop calls it every frame */
 export interface MinimapHandle {
@@ -135,6 +136,15 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
     observer.observe(canvas)
     return () => observer.disconnect()
   }, [viewBox])
+  // 2026-12-22 (§52): the dots' colours are the page's (a team's token): drawn again in the new ones
+  // when the theme or the system's changes
+  useEffect(
+    () =>
+      onLookChange(() => {
+        if (moving.current) drawMoving(moving.current, state.current, viewBox)
+      }),
+    [viewBox],
+  )
 
   useImperativeHandle(ref, () => {
     // A new handle (new gates or forks) draws everything once again
@@ -142,6 +152,10 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
     now.drawn = ''
     now.pose = ''
     now.gate = -1
+    // 2026-12-22 (§52): the dots of karts no longer listed (the broadcast's map turned off) taken off
+    for (const seat of [...now.dots.keys()]) {
+      if (!dots.some((dot) => dot.seat === seat)) now.dots.delete(seat)
+    }
     // The car, the gate and the dots may all change in one frame (a spectator's `place`, then its
     // `others`): drawn once, after the frame's callback, and at most every DRAW_GAP ms (each new
     // picture is a texture for the compositor to take on); a change held back is drawn by the
@@ -194,6 +208,12 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
           const last = now.dots.get(kart.seat)
           if (last && last.x === x && last.z === z && last.fill === fill) continue
           now.dots.set(kart.seat, { x, z, fill })
+          redraw()
+        }
+        // (and of those no longer in the race's list: gone, or now the one followed)
+        for (const seat of now.dots.keys()) {
+          if (karts.some((kart) => kart.seat === seat)) continue
+          now.dots.delete(seat)
           redraw()
         }
       },
@@ -361,7 +381,7 @@ const freshMoving = (): Moving => ({
  */
 function drawMoving(canvas: HTMLCanvasElement, now: Moving, viewBox: readonly number[]): boolean {
   if (canvas.width === 0 || canvas.height === 0) return false
-  const key = `${canvas.width} ${now.pose} ${now.gate} ${[...now.dots].map(([seat, dot]) => `${seat}:${dot.x},${dot.z},${dot.fill}`).join(' ')}`
+  const key = `${canvas.width} ${lookVersion()} ${now.pose} ${now.gate} ${[...now.dots].map(([seat, dot]) => `${seat}:${dot.x},${dot.z},${dot.fill}`).join(' ')}`
   if (key === now.drawn) return false
   const context = canvas.getContext('2d')
   if (!context) return false
@@ -394,7 +414,8 @@ function drawMoving(canvas: HTMLCanvasElement, now: Moving, viewBox: readonly nu
   for (const dot of now.dots.values()) {
     context.beginPath()
     context.arc(dot.x, dot.z, 5, 0, Math.PI * 2)
-    context.fillStyle = dot.fill
+    // (A canvas takes no CSS variable: given one, it keeps the last colour)
+    context.fillStyle = canvasColor(dot.fill)
     context.fill()
     context.stroke()
   }

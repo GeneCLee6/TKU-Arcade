@@ -1227,8 +1227,11 @@ export function* kartSceneSteps(
       // a time (releaseParts.ts): all of it in the one frame made a frame of 67-100 ms
       renderer.domElement.remove()
       const gl = renderer.getContext()
+      // 2026-12-22 (§54): the page's shared textures (the lighting table, the body's detail) let go of
+      // now, not in a part: done later, the next scene (the podium, the next round) had them already,
+      // and their dispose() told its renderer too, which sent them to the GPU again
+      releaseSharedTextures(renderer, scene)
       releaseInParts([
-        () => releaseSharedTextures(renderer, scene),
         () => {
           for (const geometry of [groundGeometry, grid.geometry, wallGeometry]) geometry.dispose()
           for (const material of [groundMaterial, wallMaterial]) material.dispose()

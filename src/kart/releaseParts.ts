@@ -13,9 +13,26 @@ export const RELEASE_EVERY_MS = 40
  */
 export function releaseInParts(parts: readonly (() => void)[], sent: () => void): void {
   const left = [...parts]
+  // 2026-12-22 (§54): in a tab in the background (nothing drawn there, its timers held back to one a
+  // second or less) all of it at once: a part at a time would hold the old context for 40 s and more
+  const all = () => {
+    document.removeEventListener('visibilitychange', hidden)
+    for (let part = left.shift(); part; part = left.shift()) part()
+  }
+  const hidden = () => {
+    if (document.hidden) all()
+  }
+  if (document.hidden) {
+    all()
+    return
+  }
+  document.addEventListener('visibilitychange', hidden)
   const next = () => {
     const part = left.shift()
-    if (!part) return
+    if (!part) {
+      document.removeEventListener('visibilitychange', hidden)
+      return
+    }
     part()
     if (left.length > 0) sent()
     window.setTimeout(next, RELEASE_EVERY_MS)

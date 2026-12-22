@@ -42,7 +42,20 @@ export const RaceClock = forwardRef<RaceClockHandle, { t: KartT; trial: SpikeTri
       }
       hold()
       window.addEventListener('resize', hold)
-      return () => window.removeEventListener('resize', hold)
+      // 2026-12-22 (docs/KART-PERF.md §52): held again once the web fonts are in (webFonts.ts swaps
+      // them in as they come): on a first visit the box was held at the stand-in face's width, and
+      // JetBrains Mono's text ran past it (47.9 px held, 52.1 px of text)
+      const fonts = typeof document.fonts === 'object' ? document.fonts : null
+      let live = true
+      void fonts?.ready.then(() => {
+        if (live) hold()
+      })
+      fonts?.addEventListener('loadingdone', hold)
+      return () => {
+        live = false
+        window.removeEventListener('resize', hold)
+        fonts?.removeEventListener('loadingdone', hold)
+      }
     }, [])
     const best = trial.lapTimes.length > 0 ? Math.min(...trial.lapTimes) : null
     const record = trial.bestRun

@@ -613,15 +613,49 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
   if (first.done) return runSpikeLoop(options, first.value, loadStarted)
   let stopped = false
   let stop: (() => void) | null = null
-  void runSteps(steps, BUILD_SLICE_MS, nextFrame, () => stopped).then(
+  // 2026-12-22 (docs/KART-PERF.md §53): a build that fails, or a graphics context lost while it is
+  // built (the renderer's canvas is in the container from the first piece), ends as a context lost
+  // in the race does: the page's failure screen, not a loading screen for ever or a black race
+  const canvas = [...container.querySelectorAll('canvas')].at(-1) ?? null
+  let failed = false
+  const onLostWhileBuilt = () => {
+    failed = true
+  }
+  canvas?.addEventListener('webglcontextlost', onLostWhileBuilt)
+  const fail = () => {
+    stopped = true
+    canvas?.removeEventListener('webglcontextlost', onLostWhileBuilt)
+    options.onContextLost()
+  }
+  void runSteps(steps, BUILD_SLICE_MS, nextFrame, () => stopped || failed).then(
     (built) => {
-      if (built && !stopped) stop = runSpikeLoop(options, built.value, loadStarted)
+      canvas?.removeEventListener('webglcontextlost', onLostWhileBuilt)
+      if (stopped) return
+      if (failed) {
+        // Let go of what was built (to the end, as when the page is left meanwhile)
+        try {
+          ;(built ? built.value : drain(steps)).dispose()
+        } catch {
+          // Nothing more to let go of
+        }
+        fail()
+        return
+      }
+      if (built) stop = runSpikeLoop(options, built.value, loadStarted)
     },
-    (error: unknown) => console.error('kart: could not build the scene', error),
+    (error: unknown) => {
+      console.error('kart: could not build the scene', error)
+      if (stopped) return
+      // The pieces cannot go on: the context it had is given back, the canvas taken away
+      canvas?.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext()
+      canvas?.remove()
+      fail()
+    },
   )
   return () => {
     if (stopped) return
     stopped = true
+    canvas?.removeEventListener('webglcontextlost', onLostWhileBuilt)
     if (stop) {
       stop()
       return
@@ -1514,6 +1548,8 @@ function runSpikeLoop(
   window.addEventListener('beforeunload', onBeforeUnload)
   window.addEventListener('blur', onBlur)
   scene.canvas.addEventListener('webglcontextlost', onContextLost)
+  // §53: lost between the last piece of the build and here (no event will come again)
+  if (scene.canvas.getContext('webgl2')?.isContextLost()) queueMicrotask(onContextLost)
   // 2026-11-30 (docs/KART-PERF.md §18): the scene made ready before the race is shown: the other
   // karts where they stand on the grid (a room's are there from the start), an item race's things,
   // the ghost if there may be one

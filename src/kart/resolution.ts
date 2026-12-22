@@ -82,6 +82,8 @@ const LOST_LEAK = 0.5
 export const LOST_BLOCK_SECONDS = 120
 /** A frame longer than this (the tab hidden, a stall) is not counted */
 const HITCH_SECONDS = 0.25
+/** A grace that skips only the next frame (any frame takes longer) */
+const SKIP_ONE_FRAME = 1e-6
 /** Seconds in a row too slow at the smallest ratio before the smoothing goes */
 export const SHED_SECONDS = 3
 
@@ -237,7 +239,9 @@ export function rescaled(
   const reach = reachOf(state.top, scaled)
   const from = openingRatio(state.top, scaled, share)
   if (from < state.ratio) return startResolution(state.top, { from, grace, reach })
-  return { ...state, reach }
+  // 2026-12-22 (§54): kept as it was, the frame that timed it (a long one, under HITCH_SECONDS) is not
+  // counted: nor in the frame rate (the next frame skipped), nor as a frame lost (not settled)
+  return { ...state, reach, settled: false, grace: Math.max(state.grace, SKIP_ONE_FRAME) }
 }
 
 /** After a frame that took `frameSeconds`; `share` is the floor (`floorShare`) */

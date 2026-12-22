@@ -365,5 +365,22 @@ describe('dynamic resolution (docs/KART-PERF.md)', () => {
       expect(smaller.reach).toBeGreaterThan(down.reach)
       expect(smaller.blocked).toBe(down.blocked)
     })
+
+    // §54: kept as it was, the frame that timed it again counts for nothing: nor in the frame rate,
+    // nor as a frame lost
+    it('does not count the frame that timed it again when it keeps the ratio', () => {
+      const settled = run(startResolution(top, { reach: reachOf(top, times) }), 60, 1.05)
+      expect(settled.settled).toBe(true)
+      const kept = rescaled(settled, times, 1)
+      expect(kept.ratio).toBe(settled.ratio)
+      // The timing's frame: 220 ms (under the hitch that is never counted)
+      const after = nextResolution(kept, 0.22)
+      expect(after.frames).toBe(settled.frames)
+      expect(after.seconds).toBe(settled.seconds)
+      expect(after.lost).toBe(settled.lost)
+      // The frames after it count again, and a long one among them as lost only once it has settled
+      const next = nextResolution(after, 1 / 60)
+      expect(next.frames).toBe(settled.frames + 1)
+    })
   })
 })
