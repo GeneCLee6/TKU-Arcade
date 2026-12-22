@@ -358,12 +358,16 @@ describe('judging frames on the server (e9-t02)', () => {
         let checked = 0
         frames.forEach(({ before }, i) => {
           if (passed(t, frames[i]!.after) !== passed(t, before) + 1) return
-          // Every frame from the crossing to 30 m on, as if the frame that crossed was lost
-          for (let j = i; j < Math.min(frames.length, i + 12); j++) {
+          // Every frame from the crossing to CATCH_UP_REACH on, as if the frame that crossed was lost
+          const gate = middle(t.gates[before.nextGate]!)
+          for (let j = i; j < frames.length; j++) {
             const { frame, now, after } = frames[j]!
             if (passed(t, after) !== passed(t, before) + 1) break
+            if (Math.hypot(frame.x - gate.x, frame.z - gate.z) > CATCH_UP_REACH) break
             const missed: Tracked = { ...before, last: { ...frame, tick: frame.tick - 3 }, lastAt: now - 50 }
             const verdict = judgeFrame(missed, frame, { track: t, slot: 0, now, goAt: GO, laps: lapsDone(before.crossings) })
+            // The driver goes through moving obstacles, which a kart cannot: not a claim to judge
+            if (verdict.kind === 'refused') continue
             expect([id, j, verdict.tracked.crossings, verdict.tracked.nextGate]).toEqual([id, j, after.crossings, after.nextGate])
             checked++
           }
@@ -372,20 +376,23 @@ describe('judging frames on the server (e9-t02)', () => {
       }
     })
 
-    it('does not believe a lap claimed up to 60 m short of the line', () => {
+    it('does not believe a gate claimed from short of it, the line or any other', () => {
       const frames = honest(track, 1200)
-      const line = middle(track.gates[0]!)
-      const short = frames.findIndex(
-        ({ after, frame }) =>
-          after.crossings >= 2 && after.nextGate === 0 && Math.hypot(frame.x - line.x, frame.z - line.z) < 50 &&
-          Math.hypot(frame.x - line.x, frame.z - line.z) > 20,
-      )
-      expect(short).toBeGreaterThan(0)
-      const { frame, now, after } = frames[short]!
-      const claim = { ...frame, tick: frame.tick + 3, crossings: after.crossings + 1, nextGate: 1 }
-      const verdict = judgeFrame(after, claim, { track, slot: 0, now: now + 50, goAt: GO, laps: lapsDone(after.crossings) })
-      expect([verdict.tracked.crossings, verdict.tracked.nextGate]).toEqual([after.crossings, 0])
-      expect(verdict.kind === 'taken' && verdict.lapAt).toBe(null)
+      let checked = 0
+      for (const { frame, now, after } of frames) {
+        if (after.crossings < 1) continue
+        const gate = middle(track.gates[after.nextGate]!)
+        const away = Math.hypot(frame.x - gate.x, frame.z - gate.z)
+        // Still to reach the gate it waits for, 10 to 55 m off: within the old 60 m
+        if (away < 10 || away > 55) continue
+        const next = (after.nextGate + 1) % count
+        const claim = { ...frame, tick: frame.tick + 3, crossings: after.crossings + (after.nextGate === 0 ? 1 : 0), nextGate: next }
+        const verdict = judgeFrame(after, claim, { track, slot: 0, now: now + 50, goAt: GO, laps: lapsDone(after.crossings) })
+        expect([verdict.tracked.crossings, verdict.tracked.nextGate]).toEqual([after.crossings, after.nextGate])
+        expect(verdict.kind === 'taken' && verdict.lapAt).toBe(null)
+        checked++
+      }
+      expect(checked).toBeGreaterThan(100)
     })
 
     it('does not believe a lap claimed a second after GO from beside the last gate', () => {
@@ -401,11 +408,14 @@ describe('judging frames on the server (e9-t02)', () => {
       for (const id of ALL_RACE_TRACK_IDS) {
         const t = raceTrack(id)!
         const frames = honest(t, 200)
-        // Its first 6 seconds lost on the way
-        const { frame, now, after } = frames[120]!
-        expect(passed(t, after)).toBeGreaterThan(1)
-        const verdict = judgeFrame(startTracking(t, 0), frame, { track: t, slot: 0, now, goAt: GO, laps: 0 })
-        expect([id, verdict.tracked.crossings, verdict.tracked.nextGate]).toEqual([id, after.crossings, after.nextGate])
+        // Its first 6 seconds lost on the way: caught up with near the next gate it passes
+        expect(passed(t, frames[120]!.after)).toBeGreaterThan(1)
+        let tracked = startTracking(t, 0)
+        for (const { frame, now } of frames.slice(120)) {
+          tracked = judgeFrame(tracked, frame, { track: t, slot: 0, now, goAt: GO, laps: 0 }).tracked
+        }
+        const last = frames.at(-1)!.after
+        expect([id, tracked.crossings, tracked.nextGate]).toEqual([id, last.crossings, last.nextGate])
       }
     })
   })

@@ -254,9 +254,10 @@ function gateDistance(track: Track, slot: number, passed: number): number {
 }
 
 /**
- * 2026-12-22: whether (x, z) is still short of `gate`'s line, by more than LINE_SLACK, between its two
- * ends: the way it is driven, the gate is ahead. Beside the gate (beyond either end: the road back
- * from a hairpin, another road) is never short, so that no honest kart is caught by it
+ * 2026-12-22: whether (x, z) is still short of `gate`'s line, by more than LINE_SLACK, and no further
+ * to either side than the gate is wide (a bend leading up to a gate swings a full width out past its
+ * end): the way it is driven, the gate is ahead. Further aside (the road back from a hairpin, another
+ * road) is never short, so that no honest kart is caught by it
  */
 function shortOfLine(gate: Track['gates'][number], x: number, z: number): boolean {
   const dx = gate.bx - gate.ax
@@ -264,7 +265,7 @@ function shortOfLine(gate: Track['gates'][number], x: number, z: number): boolea
   const length = Math.hypot(dx, dz)
   if (length === 0) return false
   const along = ((x - gate.ax) * dx + (z - gate.az) * dz) / (length * length)
-  if (along < 0 || along > 1) return false
+  if (along < -1 || along > 2) return false
   // gateCrossing's side: positive before the line, the side a kart crosses from going forwards
   return (dx * (z - gate.az) - dz * (x - gate.ax)) / length > LINE_SLACK
 }
