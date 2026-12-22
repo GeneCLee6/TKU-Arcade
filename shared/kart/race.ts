@@ -149,6 +149,12 @@ export const RESET_REACH = 30
 export const RESYNC_AFTER_MS = 1000
 /** A kart catching up on a gate the server missed must be this close past it, metres */
 export const CATCH_UP_REACH = 60
+/**
+ * 2026-12-22: a kart's own count is not believed from a spot more than this far short of the gate's
+ * line (still to cross it), across the gate's width, metres. Only rounding: a kart counts a gate on
+ * the frame it is over the line
+ */
+export const LINE_SLACK = 3
 /** At most this many gates are counted from one frame to the next */
 const MAX_GATES_PER_FRAME = 3
 
@@ -214,6 +220,54 @@ export interface JudgeContext {
 
 const near = (spots: readonly Spot[], x: number, z: number, reach: number) =>
   spots.some((spot) => Math.hypot(spot.x - x, spot.z - z) <= reach)
+
+/** Each track's gates, as the distance from the first grid place to each gate's middle in turn */
+const gateChains = new WeakMap<Track, { toLine: number[]; lap: number }>()
+
+/**
+ * 2026-12-22: how far a kart on grid place `slot` drives, at the least, to have passed `passed`
+ * gates (gatesPassed's count; the line is the first): straight from middle to middle, which no road
+ * is shorter than
+ */
+function gateDistance(track: Track, slot: number, passed: number): number {
+  let chain = gateChains.get(track)
+  const gates = courseOf(track).checkpoints!.gates
+  const middle = (gate: Track['gates'][number]) => ({ x: (gate.ax + gate.bx) / 2, z: (gate.az + gate.bz) / 2 })
+  if (!chain) {
+    const toLine = [0]
+    for (let i = 1; i < gates.length; i++) {
+      const a = middle(gates[i - 1]!)
+      const b = middle(gates[i]!)
+      toLine.push(toLine[i - 1]! + Math.hypot(b.x - a.x, b.z - a.z))
+    }
+    const end = middle(gates[gates.length - 1]!)
+    const start = middle(gates[0]!)
+    chain = { toLine, lap: toLine.at(-1)! + Math.hypot(start.x - end.x, start.z - end.z) }
+    gateChains.set(track, chain)
+  }
+  const grid = gridSpot(track, slot)
+  const line = middle(gates[0]!)
+  const laps = Math.floor((passed - 1) / gates.length)
+  const index = (passed - 1) % gates.length
+  // The grid is behind the line; a place far down it can be nearer a gate across the loop, never nearer by road
+  return Math.max(0, Math.hypot(line.x - grid.x, line.z - grid.z) - RESET_REACH) + laps * chain.lap + chain.toLine[index]!
+}
+
+/**
+ * 2026-12-22: whether (x, z) is still short of `gate`'s line, by more than LINE_SLACK, between its two
+ * ends: the way it is driven, the gate is ahead. Beside the gate (beyond either end: the road back
+ * from a hairpin, another road) is never short, so that no honest kart is caught by it
+ */
+function shortOfLine(gate: Track['gates'][number], x: number, z: number): boolean {
+  const dx = gate.bx - gate.ax
+  const dz = gate.bz - gate.az
+  const length = Math.hypot(dx, dz)
+  if (length === 0) return false
+  const along = ((x - gate.ax) * dx + (z - gate.az) * dz) / (length * length)
+  if (along < 0 || along > 1) return false
+  // gateCrossing's side: positive before the line, the side a kart crosses from going forwards
+  return (dx * (z - gate.az) - dz * (x - gate.ax)) / length > LINE_SLACK
+}
 
 /** Where along the step from `a` to `b` the line of the gate was crossed, 0 to 1 */
 function crossingShare(
@@ -339,14 +393,23 @@ export function judgeFrame(tracked: Tracked, frame: KartFrame, context: JudgeCon
   // the line (or gate 1) by the time it is heard again
   const claimedLaps = lapsDone(frame.crossings)
   const oneMore = restored && claimedLaps === context.laps + 1
-  const forgotten = (last === null || catchUp) && (claimedLaps === context.laps || oneMore)
+  // 2026-12-22: in a race the server did not forget, a count it has not seen is believed only as far
+  // as the kart could have driven since GO (its first frames lost on the way, say): not a lap claimed
+  // a second after GO from beside the last gate, which is next to the grid
+  const sinceGo = goAt === null ? 0 : Math.max(0, (now - goAt) / 1000)
+  const reachable =
+    restored ||
+    claimed === 0 ||
+    gateDistance(track, context.slot, claimed) <= RESET_REACH + cap * (sinceGo + TICK_LEAD_SECONDS)
+  const forgotten = reachable && (last === null || catchUp) && (claimedLaps === context.laps || oneMore)
   if (frame.nextGate < count && (claimed === counted + 1 || (forgotten && claimed > counted))) {
     const passedAt = (frame.nextGate - 1 + count) % count
     // Any line of that gate: on a track with branches, the branch's stand-in too (2026-11-20)
+    // 2026-12-22: and over its line (not up to CATCH_UP_REACH short of it, a lap's worth of seconds)
     const near = linesOf(checkpoints, passedAt).some(
       ({ gate }) =>
         Math.hypot(frame.x - (gate.ax + gate.bx) / 2, frame.z - (gate.az + gate.bz) / 2) <=
-        CATCH_UP_REACH,
+          CATCH_UP_REACH && !shortOfLine(gate, frame.x, frame.z),
     )
     if (near) {
       progress = {

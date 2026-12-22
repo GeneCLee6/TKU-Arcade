@@ -16,7 +16,7 @@ import {
   type JudgeContext,
   type Tracked,
 } from '../../shared/kart/race.ts'
-import { RACE_TRACK_IDS } from '../../shared/kart/tracks/list.ts'
+import { ALL_RACE_TRACK_IDS, RACE_TRACK_IDS } from '../../shared/kart/tracks/list.ts'
 import { raceTrack } from '../../shared/kart/tracks/registry.ts'
 import { KART_RADIUS } from '../../shared/kart/walls.ts'
 import { driveFrames } from './raceDriver.ts'
@@ -326,6 +326,87 @@ describe('judging frames on the server (e9-t02)', () => {
       const last = sent.at(-1)!.frame
       expect(laps).toEqual(all)
       expect([tracked.crossings, tracked.nextGate]).toEqual([last.crossings, last.nextGate])
+    })
+  })
+
+  // 2026-12-22: the kart's own count is believed only over the gate's line, not up to 60 m short of it
+  // (a lap's worth of seconds to a changed client), and in a race the room did not forget only as far
+  // as the kart could have driven since GO
+  describe('what a changed client cannot claim', () => {
+    /** The kart's frames with its own count (a judge that missed nothing), on `t` */
+    function honest(t: typeof track, frames: number) {
+      let own: Tracked = startTracking(t, 0)
+      const source = driveFrames(t, 0)
+      const out: { frame: KartFrame; now: number; before: Tracked; after: Tracked }[] = []
+      let laps = 0
+      for (let i = 0; i < frames; i++) {
+        const frame = source.next().value as KartFrame
+        const now = GO + (frame.tick / 60) * 1000
+        const verdict = judgeFrame(own, frame, { track: t, slot: 0, now, goAt: GO, laps })
+        if (verdict.kind === 'taken' && verdict.lapAt !== null) laps++
+        out.push({ frame: { ...frame, crossings: verdict.tracked.crossings, nextGate: verdict.tracked.nextGate }, now, before: own, after: verdict.tracked })
+        own = verdict.tracked
+      }
+      return out
+    }
+    const passed = (t: typeof track, one: Tracked) => gatesPassed(one.crossings, one.nextGate, t.gates.length)
+
+    it('still believes an honest kart one gate ahead, right over the gate, on every track both ways', () => {
+      for (const id of ALL_RACE_TRACK_IDS) {
+        const t = raceTrack(id)!
+        const frames = honest(t, 900)
+        let checked = 0
+        frames.forEach(({ before }, i) => {
+          if (passed(t, frames[i]!.after) !== passed(t, before) + 1) return
+          // Every frame from the crossing to 30 m on, as if the frame that crossed was lost
+          for (let j = i; j < Math.min(frames.length, i + 12); j++) {
+            const { frame, now, after } = frames[j]!
+            if (passed(t, after) !== passed(t, before) + 1) break
+            const missed: Tracked = { ...before, last: { ...frame, tick: frame.tick - 3 }, lastAt: now - 50 }
+            const verdict = judgeFrame(missed, frame, { track: t, slot: 0, now, goAt: GO, laps: lapsDone(before.crossings) })
+            expect([id, j, verdict.tracked.crossings, verdict.tracked.nextGate]).toEqual([id, j, after.crossings, after.nextGate])
+            checked++
+          }
+        })
+        expect(checked).toBeGreaterThan(50)
+      }
+    })
+
+    it('does not believe a lap claimed up to 60 m short of the line', () => {
+      const frames = honest(track, 1200)
+      const line = middle(track.gates[0]!)
+      const short = frames.findIndex(
+        ({ after, frame }) =>
+          after.crossings >= 2 && after.nextGate === 0 && Math.hypot(frame.x - line.x, frame.z - line.z) < 50 &&
+          Math.hypot(frame.x - line.x, frame.z - line.z) > 20,
+      )
+      expect(short).toBeGreaterThan(0)
+      const { frame, now, after } = frames[short]!
+      const claim = { ...frame, tick: frame.tick + 3, crossings: after.crossings + 1, nextGate: 1 }
+      const verdict = judgeFrame(after, claim, { track, slot: 0, now: now + 50, goAt: GO, laps: lapsDone(after.crossings) })
+      expect([verdict.tracked.crossings, verdict.tracked.nextGate]).toEqual([after.crossings, 0])
+      expect(verdict.kind === 'taken' && verdict.lapAt).toBe(null)
+    })
+
+    it('does not believe a lap claimed a second after GO from beside the last gate', () => {
+      const lastGate = middle(track.gates[count - 1]!)
+      const line = middle(track.gates[0]!)
+      const spot = { x: (lastGate.x + line.x) / 2, z: (lastGate.z + line.z) / 2 }
+      const first = { ...driveFrames(track, 0).next().value as KartFrame, tick: 60, ...spot, crossings: 1, nextGate: 0 }
+      const verdict = judgeFrame(startTracking(track, 0), first, { track, slot: 0, now: GO + 1000, goAt: GO, laps: 0 })
+      expect([verdict.tracked.crossings, verdict.tracked.nextGate]).toEqual([0, 0])
+    })
+
+    it('still picks up the count of a kart first heard seconds after GO, on every track both ways', () => {
+      for (const id of ALL_RACE_TRACK_IDS) {
+        const t = raceTrack(id)!
+        const frames = honest(t, 200)
+        // Its first 6 seconds lost on the way
+        const { frame, now, after } = frames[120]!
+        expect(passed(t, after)).toBeGreaterThan(1)
+        const verdict = judgeFrame(startTracking(t, 0), frame, { track: t, slot: 0, now, goAt: GO, laps: 0 })
+        expect([id, verdict.tracked.crossings, verdict.tracked.nextGate]).toEqual([id, after.crossings, after.nextGate])
+      }
     })
   })
 
