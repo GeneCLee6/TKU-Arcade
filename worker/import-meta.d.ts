@@ -3,6 +3,8 @@
 interface ImportMetaEnv {
   readonly DEV: boolean
 }
+// Absent when the Worker runs without Vite (plain `wrangler dev`, or `wrangler deploy` before a build):
+// read as `import.meta.env?.DEV === true`
 interface ImportMeta {
-  readonly env: ImportMetaEnv
+  readonly env: ImportMetaEnv | undefined
 }
