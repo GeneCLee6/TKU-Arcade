@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatMessage } from '../../shared/chat.ts'
 import { RoomChatPanel, type RoomParts } from '../../src/components/GameLayout.tsx'
+import { RoomChatContext } from '../../src/components/roomChat.ts'
 import { ToastProvider } from '../../src/components/Toast.tsx'
 import { en } from '../strings.ts'
 import { setLanguage } from '../../src/i18n/t.ts'
@@ -16,7 +17,7 @@ const message = (id: number, from = 'm2'): ChatMessage => ({
   at: id,
 })
 
-const parts = (messages: ChatMessage[]): RoomParts => ({
+const parts = (): RoomParts => ({
   view: {
     room: {
       id: 'room',
@@ -40,12 +41,15 @@ const parts = (messages: ChatMessage[]): RoomParts => ({
   onReopen: vi.fn(),
   onRematch: vi.fn(),
   act: vi.fn(),
-  chat: { messages, locked: false, onSend: vi.fn(), draftStore: new ChatDraft() },
 })
 
+const room = parts()
+// The chat beside the room's parts (components/roomChat.ts), as RoomPage provides it
 const panel = (messages: ChatMessage[]) => (
   <ToastProvider>
-    <RoomChatPanel room={parts(messages)} />
+    <RoomChatContext.Provider value={{ messages, locked: false, onSend: vi.fn(), draftStore: new ChatDraft() }}>
+      <RoomChatPanel room={room} />
+    </RoomChatContext.Provider>
   </ToastProvider>
 )
 

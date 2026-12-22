@@ -10,7 +10,6 @@ import PromotionScreen from '../../../src/games/promotion/PromotionScreen.tsx'
 import { MOVE_MS, ROLL_MS } from '../../../src/games/promotion/useRollPlayback.ts'
 import { en } from '../../strings.ts'
 import { setLanguage } from '../../../src/i18n/t.ts'
-import { ChatDraft } from '../../../src/lib/chatState.ts'
 import { MemoryRouter } from '../../../src/lib/router.tsx'
 import { stubDialog } from '../../lib/stubDialog.ts'
 
@@ -81,12 +80,6 @@ function parts({
     onReopen: vi.fn(),
     onRematch: vi.fn(),
     act: vi.fn(),
-    chat: {
-      messages: [],
-      locked: false,
-      onSend: vi.fn(),
-      draftStore: new ChatDraft(),
-    },
   }
 }
 

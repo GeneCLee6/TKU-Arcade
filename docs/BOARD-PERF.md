@@ -366,3 +366,35 @@ CDP Tracing（`devtools.timeline` 加 invalidation tracking、selector stats）�
 | `perf:taps` 完整版格子 開／關 中位數（最長） | 40（48）、40（56）／32（40）、40（48） | 32（48）、32（40）／32（40）、32（40） |
 
 INP 沒有變差，點格子的中位數持平或少一幀。> 200 ms 的互動仍是 0。long task 還是 §12 就有的陞官圖 `sound` 那一個。
+
+## 15. 聊天不再讓遊戲畫面重繪（2026-12-23，`perf/chat-out-of-parts`）
+
+**問題（確定）**：`RoomPage` 的 `parts` 裡包含 `chat: { messages, … }`，依賴列裡也有 `chat`，而遊戲的 Screen 依賴 `parts`。所以每收到一則聊天，整款遊戲的 Screen、`GameLayout`、`RoomInPlay` 都會整棵重繪。
+
+**修法**
+- 聊天移出 `RoomParts`，改放在獨立的 context（`src/components/roomChat.ts`，`RoomChatContext`），由 `RoomPage` 提供。
+- 只有聊天面板（`GameLayout` 裡的 `RoomChatView`）和手機 dock 的未讀數會讀它，其他元件不會因為聊天重繪。
+- 沒有 provider 時（重播、各遊戲畫面的元件測試），聊天是空的而且鎖著，跟重播原本的行為一樣，所以 `ReplayPage` 不用再自己帶 `chat`。
+- 卡丁車等待室的聊天改從同一個 context 取值。
+
+**測試**：`tests/pages/RoomPage.test.tsx`「does not draw the game again for a message」。陞官圖的 Screen 用 render 計數包起來，連收 3 則聊天後 render 次數不變；遊戲狀態改變時照樣重繪。修正前這個測試會失敗（render 了 4 次，應為 1 次）。
+
+**前後**（新的 `npm run perf:chat`，`e2e/chat-burst.ts`）
+- 情境：電腦 1280×720，build 後的站，3 台電腦玩家。輪到 Ann 時盤面不動，旁觀的 Bob 每秒送一則、共 20 則。
+- 量法：Ann 頁面上整段時間的主執行緒 script／style／layout 時間（DevTools `Performance.getMetrics`）與 long task。
+- 順序：修正後 → 修正前（CPU 1×），修正後 → 修正前（CPU 4×）。單位 ms。
+
+| 遊戲 | CPU | script 修正前 → 後 | style 前 → 後 | long task 前 → 後 |
+| --- | --- | --- | --- | --- |
+| 陞官圖 | 1× | 56 → 37 | 36 → 38 | 0 → 0 |
+| 滬尾商行 | 1× | 92 → 35 | 8 → 8 | 0 → 0 |
+| 朝堂暗鬥 | 1× | 83 → 67 | 100 → 99 | 0 → 0 |
+| 陞官圖 | 4× | 432 → 225 | 171 → 141 | 0 → 0 |
+| 滬尾商行 | 4× | 783 → 205 | 33 → 30 | 5（最長 73）→ 0 |
+| 朝堂暗鬥 | 4× | 492 → 242 | 221 → 28 | 2（最長 67）→ 1（57） |
+
+- 電腦上 20 則訊息合計只差幾十 ms，平常感覺不出來。
+- CPU 4× 時，script 時間少了一半到四分之三，滬尾商行的 long task 從 5 個變 0 個。
+- 每種情境只量 1 次，數字是參考。
+
+**待辦（手機，這次不做）**：審查另外提到陞官圖雙指縮放時整個盤面會重繪。這屬於手機端，擁有者目前先玩電腦端，所以先記在這裡。

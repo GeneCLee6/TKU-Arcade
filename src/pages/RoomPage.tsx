@@ -8,6 +8,7 @@ import { LateChatPanel as ChatPanel, LateConnectionBanner as ConnectionBanner } 
 import { Button } from '../components/Button.tsx'
 import { Card } from '../components/Card.tsx'
 import { GameLayout, RoomChatPanel, type GamePanel, type RoomParts } from '../components/GameLayout.tsx'
+import { RoomChatContext, type RoomChat } from '../components/roomChat.ts'
 import { HowToPlay } from '../components/HowToPlay.tsx'
 import { NicknameForm } from '../components/NicknameForm.tsx'
 import { TopBar } from '../components/TopBar.tsx'
@@ -205,10 +206,15 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
             onSetLook: setLook,
             actFor,
             onLeave: leave,
-            chat: { messages: chat, locked: chatLocked, onSend: sendChat, draftStore: chatDraft },
           },
     [joinedView, joinedYou, timers, sit, cover, kick, transfer, dissolve, reopen, rematch, act, unsent, realtime,
-      setLook, actFor, leave, chat, chatLocked, sendChat, chatDraft],
+      setLook, actFor, leave],
+  )
+  // 2026-12-23: the chat beside the parts, not in them (components/roomChat.ts): a message draws the
+  // chat panel and the dock's count, not the game's screen
+  const roomChat = useMemo<RoomChat>(
+    () => ({ messages: chat, locked: chatLocked, onSend: sendChat, draftStore: chatDraft }),
+    [chat, chatLocked, sendChat, chatDraft],
   )
   const Screen = joinedView ? gameScreen(joinedView.room.gameId, joinedView.game?.view) : null
   const joinedGame = joinedView?.game ?? null
@@ -226,9 +232,9 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
   const waitingChat = useMemo(
     () =>
       parts && kartLobby
-        ? { panel: <ChatPanel {...parts.chat} you={joinedYou} />, messages: parts.chat.messages, unreadCount }
+        ? { panel: <ChatPanel {...roomChat} you={joinedYou} />, messages: roomChat.messages, unreadCount }
         : undefined,
-    [parts, kartLobby, joinedYou],
+    [parts, kartLobby, joinedYou, roomChat],
   )
   // On a phone the chat, the invitation and the setup are a sheet, its bar under the seats
   const waitingDock = useMemo(
@@ -304,7 +310,7 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
   const { view, you } = session
   if (parts === null) return null
   return (
-    <>
+    <RoomChatContext.Provider value={roomChat}>
       {/* Always in the page: screen readers only announce changes in a region they already know */}
       <ConnectionStatus aria-live="polite" data-inert-keep="">
         <ConnectionBanner reconnecting={session.reconnecting} onTryNow={room.reconnectNow} />
@@ -369,7 +375,7 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
       )}
       {/* e11-t06: a game's end, to the achievements */}
       <RoomWatch view={view} you={you} />
-    </>
+    </RoomChatContext.Provider>
   )
 }
 

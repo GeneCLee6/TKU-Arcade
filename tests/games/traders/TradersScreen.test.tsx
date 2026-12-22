@@ -12,7 +12,6 @@ import { ToastProvider } from '../../../src/components/Toast.tsx'
 import TradersScreen from '../../../src/games/traders/TradersScreen.tsx'
 import { NOTHING, takeOf, tapGood } from '../../../src/games/traders/screenState.ts'
 import { setLanguage } from '../../../src/i18n/t.ts'
-import { ChatDraft } from '../../../src/lib/chatState.ts'
 import { MemoryRouter } from '../../../src/lib/router.tsx'
 import { stubDialog } from '../../lib/stubDialog.ts'
 
@@ -70,7 +69,6 @@ function parts(you: string, status: RoomStatus = 'playing'): RoomParts {
     onReopen: vi.fn(),
     onRematch: vi.fn(),
     act: vi.fn(),
-    chat: { messages: [], locked: false, onSend: vi.fn(), draftStore: new ChatDraft() },
   }
 }
 

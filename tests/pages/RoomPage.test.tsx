@@ -13,6 +13,20 @@ import { RoomPage } from '../../src/pages/RoomPage.tsx'
 import { FakeWebSocket, TOKEN_A, TOKEN_B, welcome } from '../lib/fakeWebSocket.ts'
 import { stubDialog } from '../lib/stubDialog.ts'
 
+// 2026-12-23: the promotion board's screen, counted each time it draws (the chat must not draw it)
+const screenDraws = vi.hoisted(() => ({ count: 0 }))
+vi.mock('../../src/games/promotion/PromotionScreen.tsx', async (importOriginal) => {
+  const { createElement } = await import('react')
+  const actual = await importOriginal<typeof import('../../src/games/promotion/PromotionScreen.tsx')>()
+  return {
+    ...actual,
+    default: function CountedScreen(props: Parameters<typeof actual.default>[0]) {
+      screenDraws.count++
+      return createElement(actual.default, props)
+    },
+  }
+})
+
 const ROOM = 'abcdefghij'
 const NICKNAME_KEY = 'tku-arcade.nickname'
 const SEAT_KEY = `tku-arcade.seat.${ROOM}`
@@ -817,6 +831,27 @@ describe('chat', () => {
 
     serverSays(statusPatch(2, 'ended'))
     expect(chatLog()).toBeInTheDocument()
+  })
+
+  // 2026-12-23 (components/roomChat.ts): a message draws the chat, not the game's screen
+  it('does not draw the game again for a message', async () => {
+    await joined()
+    serverSays(statusPatch(1, 'playing'))
+    // The screen's code and words come in (screens.ts), then it draws
+    await vi.waitFor(() => expect(screenDraws.count).toBeGreaterThan(0))
+    await act(async () => {})
+    const draws = screenDraws.count
+    expect(draws).toBeGreaterThan(0)
+    for (let id = 1; id <= 3; id++) {
+      serverSays(
+        JSON.stringify({ t: 'chat', messages: [{ id, from: 'm2', name: 'Bo', text: `line ${id}`, at: id }] }),
+      )
+      expect(within(chatLog()).getByText(`line ${id}`)).toBeInTheDocument()
+    }
+    expect(screenDraws.count).toBe(draws)
+    // A change to the game still draws it
+    serverSays(statusPatch(2, 'ended'))
+    expect(screenDraws.count).toBeGreaterThan(draws)
   })
 
   it('a spectator can read and write too', async () => {

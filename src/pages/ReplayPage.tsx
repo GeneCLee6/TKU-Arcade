@@ -12,7 +12,6 @@ import { TopBar } from '../components/TopBar.tsx'
 import { gameScreen } from '../games/screens.ts'
 import { useGameDetails } from '../i18n/gameDetails.ts'
 import { useT } from '../i18n/useT.ts'
-import { ChatDraft } from '../lib/chatState.ts'
 import { Link } from '../lib/router.tsx'
 import { useParams } from '../lib/useRouter.ts'
 import { monoType } from '../styles/esports.ts'
@@ -154,12 +153,7 @@ function Player({ id, replay }: { id: string; replay: ReplayResponse }) {
     onReopen: nothing,
     onRematch: nothing,
     act: nothing,
-    chat: {
-      messages: [],
-      locked: true,
-      onSend: async () => 'chat_locked',
-      draftStore: new ChatDraft(),
-    },
+    // The chat: none, and locked (components/roomChat.ts, with no provider)
   }
   const Screen = gameScreen(replay.gameId, game.view)
   const actor = step === 0 ? null : replay.frames[step - 1].actor
