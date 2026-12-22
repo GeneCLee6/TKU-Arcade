@@ -55,6 +55,13 @@ const SNAP_HOLD = 0.5
 const BLEND_SECONDS = 0.1
 /** Farther off than this, metres, it is put there at once */
 const BLEND_MAX_M = 8
+/**
+ * 2026-12-23 (docs/KART-PERF.md §63): and farther by the way it may have coasted on past its frames
+ * (its speed × COAST_SECONDS/2, here the whole COAST_SECONDS for room): a kart whose frames stalled
+ * and that had stopped against something meanwhile was put back at once from about 29 m/s, not 37
+ */
+const blendMax = (base: KartFrame | null) =>
+  BLEND_MAX_M + (base ? Math.hypot(base.vx, base.vz) * COAST_SECONDS : 0)
 
 export interface RemotePose {
   readonly seat: number
@@ -399,7 +406,7 @@ export function createRemotes(): Remotes {
         if (dt > 0 && (snapped || (remote.drawn !== 'between' && base !== remote.base))) {
           const ex = remote.x + remote.vx * dt - pose.x
           const ez = remote.z + remote.vz * dt - pose.z
-          if (Math.hypot(ex, ez) <= BLEND_MAX_M) {
+          if (Math.hypot(ex, ez) <= blendMax(remote.base)) {
             remote.ex = ex
             remote.ez = ez
             remote.eh = wrapAngle(remote.heading - pose.heading)

@@ -72,6 +72,7 @@
 - 聊天不再讓遊戲畫面重繪（2026-12-23，`BOARD-PERF.md` §15）：聊天移出 `RoomParts`，改用 `RoomChatContext`，只有聊天面板與手機未讀數會重繪；新的 `perf:chat`，CPU 4× 時 script 時間少一半以上。陞官圖雙指縮放重繪（手機）記為待辦。
 - 卡丁車等待室的聊天不再讓整個等待室重繪（2026-12-23，`BOARD-PERF.md` §15.1）：`waitingChat` 只放不變的部分，聊天按鈕自己讀 `RoomChatContext`；`perf:chat` 加 `kart-lobby`，CPU 4× 時 script 時間約少一半。
 - 觀戰、重播、比賽中多做的三件事（2026-12-23，`KART-PERF.md` §62）：轉播 readout 內容相同就不重繪、字幕行改 `writeHeldText`；小地圖 `dots` 參照穩定，不再每次重建 handle；表情泡泡快取 stage 的 rect、位置沒變不寫 DOM。`kart-fps` 觀戰加 `--emotes` 與 script／style／layout 時間；1080p 前後交錯 4 輪看不出差別，也沒有變差。
+- 滑停之後的平滑上限（2026-12-23，`KART-PERF.md` §63）：`BLEND_MAX_M` 加上「速度 × `COAST_SECONDS`」，frame 卡住期間撞停的車在 30–40 m/s 也走平滑拉回，不再直接跳到位。
 - 畫布縮放後補量的單元測試（2026-12-23）：`Scene.ts` 的 `retime` 原樣抽成 `resolution.ts` 的 `resizedSince`／`retimed`，測 20 % 門檻、連續縮放累乘、沒量過的小畫布放大後在比賽中補量、補量那一幀不計入；行為不變。
 - 桌遊房間三項修正（2026-12-22）：有人坐著但離線時「再來一局」擋下（`seat_offline`，按鈕旁寫出在等誰，不把人移出座位）；重連時一定收到一次 `timer`（空的也送）、客戶端收到 welcome 先清倒數；輪間空檔（社辦牌陣、山葵、祕卷的回合結束倒數，詞橋 setup）不再對房主誤報「無法繼續」（`room-turn.ts` 的 `coverableSeats`）。
 
