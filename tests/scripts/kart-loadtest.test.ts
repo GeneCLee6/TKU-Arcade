@@ -12,6 +12,7 @@ import {
   lapCheck,
   percentile,
   since,
+  splitByWrites,
   tally,
   wireBytes,
   type BotTally,
@@ -209,5 +210,16 @@ describe('buildReport', () => {
     expect(text).toContain('all finished: NO')
     expect(text).toContain('room dissolved')
     expect(text.split('\n').filter((line) => line.startsWith('| bot-'))).toHaveLength(2)
+  })
+})
+
+// 2026-12-23 (docs/KART-NETCODE.md §31): relayed frames near a room write, against the rest
+describe('relay times split by the state changes', () => {
+  it('counts a frame near a change within 25 ms either side, and the rest apart', () => {
+    const relayMs = [1, 2, 3, 4, 5]
+    const relayAt = [100, 170, 200, 226, 400]
+    const patchAt = [201, 390]
+    expect(splitByWrites(relayMs, relayAt, patchAt)).toEqual({ relayNearWriteMs: [3, 4, 5], relayAwayMs: [1, 2] })
+    expect(splitByWrites(relayMs, relayAt, [])).toEqual({ relayNearWriteMs: [], relayAwayMs: relayMs })
   })
 })

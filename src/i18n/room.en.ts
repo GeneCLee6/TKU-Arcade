@@ -51,6 +51,8 @@ export const roomEn = {
   'room.error.not_joined': "You haven't joined yet. Wait a moment and try again.",
   'room.error.not_seated': 'Take a seat first.',
   'room.error.rate_limited': 'Too fast. Wait a moment and try again.',
+  'room.error.seat_offline':
+    'Someone seated is offline. Wait for them to come back, or for their seat to free up.',
   'room.error.seat_taken': 'Someone is already in that seat.',
   'room.error.unavailable': "That isn't available yet.",
   'room.error.game_disabled':
@@ -74,6 +76,8 @@ export const roomEn = {
   'room.host.kickTitle': 'Kick {name}?',
   'room.host.rematch': 'Rematch',
   'room.host.reopen': 'Back to waiting room',
+  'room.host.waitingOffline':
+    'Waiting for {names} to reconnect. An offline player’s seat frees up after 90 seconds.',
   'room.host.transfer': 'Make host',
   'room.host.transferBody':
     "{name} will run the room from now on. You can't take this back yourself.",

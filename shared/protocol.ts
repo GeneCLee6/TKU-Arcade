@@ -361,6 +361,8 @@ export type PatchMessage = { t: 'patch'; rev: number; ops: PatchOp[] }
  *   15 minutes (2026-11-23, after a `rate_limited`)
  * - `game_disabled`: `start`, `rematch` or `set_game` of a game the owner has paused (e12-t11); a
  *   game already being played goes on to its end
+ * - `seat_offline`: `rematch` while someone seated (not a computer) is offline (2026-12-22): they
+ *   would be dealt in. Their seat is kept as ever; the host waits, or for it to free up (10.)
  */
 export type ErrorCode =
   | 'forbidden'
@@ -382,6 +384,7 @@ export type ErrorCode =
   | 'password_required'
   | 'wrong_password'
   | 'game_disabled'
+  | 'seat_offline'
 
 /** A refusal, to the sender only. `game_error`: the game refused the action, `error` says why */
 export type ErrorMessage =

@@ -54,6 +54,7 @@ import {
 } from '../shared/protocol.ts'
 import {
   beginGame,
+  coverableSeats,
   coverOptions,
   dueTimer,
   nextTimerAt,
@@ -1360,11 +1361,25 @@ export class RoomHost {
     )
   }
 
+  /**
+   * 2026-12-22: not while someone seated is offline (their seat is kept for RECONNECT_GRACE_MS after
+   * a game): they would be dealt in, and the table would wait on their turns. Nobody is moved out of
+   * a seat for it; the host sees who it waits for. A game with `readyCheck` asks no readiness here:
+   * its flags were cleared when the last game began, and `ready` is only for the waiting room
+   */
   private rematch(conn: string, member: MemberRecord): void {
     const room = this.requireRoom()
     if (member.id !== room.hostId) return this.refuse(conn, 'forbidden')
     if (room.status !== 'ended') return this.refuse(conn, 'wrong_status')
+    if (this.offlineSeated().length > 0) return this.refuse(conn, 'seat_offline')
     this.beginFromSeats(conn, room)
+  }
+
+  /** People (not computer members) in a seat whose socket is gone */
+  private offlineSeated(): MemberRecord[] {
+    return [...this.members.values()].filter(
+      (other) => other.seat !== null && other.bot === undefined && other.conn === null,
+    )
   }
 
   /** A new game for whoever is seated, in place of the finished one if there is one */
@@ -1613,15 +1628,7 @@ export class RoomHost {
     if (this.room?.status !== 'playing' || !game) return []
     const module = this.deps.games(game.gameId)
     if (!module) return []
-    const coverable: CoverableSeat[] = []
-    for (const { id: seat } of game.seats) {
-      if (!this.isSeatVacated(seat)) continue
-      const options = coverOptions(module, game, seat)
-      if (options) {
-        coverable.push({ seat, skip: options.skip !== null, proxy: options.proxy.length > 0 })
-      }
-    }
-    return coverable
+    return coverableSeats(module, game, (seat) => this.isSeatVacated(seat))
   }
 
   private isSeatVacated(seat: number): boolean {
@@ -2203,8 +2210,8 @@ export class RoomHost {
       state: this.viewBuilder()(member),
       ...(ack !== undefined ? { ack } : {}),
     })
-    const timers = this.timers()
-    if (timers.length > 0) this.deps.sockets.send(conn, { t: 'timer', timers })
+    // Always, empty too (as `resync`): someone coming back must drop a countdown that ended meanwhile
+    this.deps.sockets.send(conn, { t: 'timer', timers: this.timers() })
     // Always the first chunk, with `reset`: someone coming back must drop what they have
     for (let from = 0; from === 0 || from < this.chat.length; from += CHAT_CHUNK) {
       const messages = this.chat.slice(from, from + CHAT_CHUNK)
