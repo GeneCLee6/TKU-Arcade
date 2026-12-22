@@ -791,7 +791,10 @@ export const kart: GameModule<KartState, KartAction, KartView, KartOptions> = {
       if (state.phase === 'racing' && state.goAt !== null) {
         for (const other of state.racers) {
           if (other.seat === seat || done(other)) continue
-          const heard = tracked.get(other.seat)?.lastAt ?? remembered.since
+          // Heard means a frame taken: refused frames are kept too (their `refusedSince`), with no
+          // time of their own (`startTracking`'s 0), so a kart with none taken goes by `since`
+          const one = tracked.get(other.seat)
+          const heard = one?.last ? one.lastAt : remembered.since
           if (now - Math.max(heard, state.goAt) > RETIRE_AFTER_MS) {
             actions.push({ t: 'retire', seat: other.seat })
           }

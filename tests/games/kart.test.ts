@@ -269,6 +269,23 @@ describe('the race judged from frames (e9-t02)', () => {
     })
   })
 
+  // 2026-12-22: a refused frame is remembered too (its `refusedSince`), with no time of its own: a
+  // kart whose first frames after the restart are all refused is not counted as unheard since GO
+  it('does not drop out a kart whose first frames after the room forgot the race were refused', () => {
+    const state = racing(2, 3, GO)
+    const memory = kart.realtime!.memory()
+    const at = GO + 60_000
+    const own = driveFrames(track, 1)
+    const fast = { ...(own.next().value as KartFrame), vx: 1_000 }
+    expect(kart.realtime!.frame(state, memory, 1, bytes(fast), at).actions).toEqual([])
+    const other = driveFrames(track, 0)
+    const next = kart.realtime!.frame(state, memory, 0, bytes(other.next().value as KartFrame), at + 100)
+    expect(next.actions.filter((action) => action.t === 'retire')).toEqual([])
+    // Still nothing taken from it RETIRE_AFTER_MS later: then it drops out
+    const later = kart.realtime!.frame(state, memory, 0, bytes(other.next().value as KartFrame), at + RETIRE_AFTER_MS + 1000)
+    expect(later.actions).toContainEqual({ t: 'retire', seat: 1 })
+  })
+
   it('still drops out a kart not heard from since the room forgot the race', () => {
     const state = racing(2, 3, GO)
     const source = driveFrames(track, 0)

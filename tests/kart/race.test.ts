@@ -3,6 +3,7 @@ import { INITIAL_KART } from '../../shared/kart/physics.ts'
 import type { KartFrame } from '../../shared/kart/net.ts'
 import {
   bumpKart,
+  CATCH_UP_REACH,
   gatesPassed,
   gridSpot,
   judgeFrame,
@@ -236,6 +237,96 @@ describe('judging frames on the server (e9-t02)', () => {
     const start = judgeFrame(startTracking(track, 0), over, context(laps))
     expect(start.kind === 'taken' && start.lapAt).toBe(null)
     expect(start.tracked.crossings).not.toBe(known.crossings + 1)
+  })
+
+  // 2026-12-22: after a restart the server counts again from nothing, waiting for the line. Its own
+  // count reaching the line first must not end the catching up (the laps would then be off for the
+  // rest of the race), and a kart heard again well past the line, or past gate 1, still gets the lap
+  // it finished while the room was down
+  describe('after a restart, with the kart driving on meanwhile', () => {
+    type Sent = { frame: KartFrame; now: number; lapAt: number | null }
+    const on = (t: typeof track, laps: number, now: number): JudgeContext => ({ track: t, slot: 0, now, goAt: GO, laps })
+    /** What the kart sends, with its own count (a judge that forgot nothing), and the laps it made */
+    function driven(t: typeof track, frames: number): Sent[] {
+      let own: Tracked = startTracking(t, 0)
+      let laps = 0
+      const source = driveFrames(t, 0)
+      const sent: Sent[] = []
+      for (let i = 0; i < frames; i++) {
+        const frame = source.next().value as KartFrame
+        const now = GO + (frame.tick / 60) * 1000
+        const verdict = judgeFrame(own, frame, on(t, laps, now))
+        own = verdict.tracked
+        const lapAt = verdict.kind === 'taken' ? verdict.lapAt : null
+        if (lapAt !== null) laps++
+        sent.push({ frame: { ...frame, crossings: own.crossings, nextGate: own.nextGate }, now, lapAt })
+      }
+      return sent
+    }
+    /** The room restarts before frame `from` and hears the kart again from frame `back` on */
+    function replay(t: typeof track, sent: Sent[], from: number, back: number) {
+      const laps = sent.slice(0, from).filter((one) => one.lapAt !== null).map((one) => one.lapAt!)
+      let tracked = startTracking(t, 0)
+      for (const one of sent.slice(back)) {
+        const verdict = judgeFrame(tracked, one.frame, { ...on(t, laps.length, one.now), restored: true })
+        tracked = verdict.tracked
+        if (verdict.kind === 'taken' && verdict.lapAt !== null) laps.push(verdict.lapAt)
+      }
+      return { laps, tracked }
+    }
+    const lapsOf = (sent: Sent[]) => sent.filter((one) => one.lapAt !== null).map((one) => one.lapAt!)
+    /** The frame that finished the second lap */
+    const secondLap = (sent: Sent[]) =>
+      sent.findIndex((one, i) => one.lapAt !== null && sent.slice(0, i).some((two) => two.lapAt !== null))
+    const roadLength = (t: typeof track) =>
+      t.road.reduce((sum, point, i) => {
+        const next = t.road[(i + 1) % t.road.length]!
+        return sum + Math.hypot(next.x - point.x, next.z - point.z)
+      }, 0)
+
+    it('takes the lap finished while it was down, from a kart heard again well past the line', () => {
+      const sent = driven(track, Math.ceil(roadLength(track) / 2.5) * 5)
+      const all = lapsOf(sent)
+      const second = secondLap(sent)
+      const line = middle(track.gates[0]!)
+      expect(second).toBeGreaterThan(0)
+      // Down from 10 frames before the line until well past it (and past gate 1)
+      let back = second + 1
+      while (Math.hypot(sent[back]!.frame.x - line.x, sent[back]!.frame.z - line.z) <= CATCH_UP_REACH * 1.5) back++
+      while (sent[back]!.frame.nextGate < 2) back++
+      const { laps, tracked } = replay(track, sent, second - 10, back)
+      const last = sent.at(-1)!.frame
+      expect(laps).toHaveLength(all.length)
+      expect([tracked.crossings, tracked.nextGate]).toEqual([last.crossings, last.nextGate])
+      // Every lap after the one it was down for, to the moment
+      expect(laps.slice(2)).toEqual(all.slice(2))
+    })
+
+    it('is not put out of step by its own count reaching the line first', () => {
+      // Every real track has its last gate within 60 m of the line; this one has the last few taken
+      // out, so the last stretch is out of reach of the gate before it
+      const keep = (_: unknown, i: number) => i < track.gates.length - 4
+      const sparse = { ...track, gates: track.gates.filter(keep), respawns: track.respawns.filter(keep) }
+      const n = sparse.gates.length
+      const sent = driven(sparse, Math.ceil(roadLength(sparse) / 2.5) * 5)
+      const all = lapsOf(sent)
+      const second = secondLap(sent)
+      const lastGate = middle(sparse.gates[n - 1]!)
+      const line = middle(sparse.gates[0]!)
+      expect(Math.hypot(lastGate.x - line.x, lastGate.z - line.z)).toBeGreaterThan(CATCH_UP_REACH * 2)
+      // Heard again on the last stretch, out of reach of the last gate and of the line
+      let from = second - 1
+      const far = (i: number) =>
+        Math.hypot(sent[i]!.frame.x - lastGate.x, sent[i]!.frame.z - lastGate.z) > CATCH_UP_REACH &&
+        Math.hypot(sent[i]!.frame.x - line.x, sent[i]!.frame.z - line.z) > CATCH_UP_REACH
+      while (!far(from)) from--
+      expect(sent[from]!.frame.nextGate).toBe(0)
+      expect(from).toBeGreaterThan(sent.findIndex((one) => one.lapAt !== null))
+      const { laps, tracked } = replay(sparse, sent, from, from)
+      const last = sent.at(-1)!.frame
+      expect(laps).toEqual(all)
+      expect([tracked.crossings, tracked.nextGate]).toEqual([last.crossings, last.nextGate])
+    })
   })
 
   it('undoes a gate driven back over', () => {
