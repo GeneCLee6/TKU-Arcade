@@ -98,7 +98,7 @@ jobs:
         run: |
           # The home page carries <meta name="app-version" content="<sha>"> (vite.config.ts)
           for i in $(seq 1 12); do
-            meta=$(curl -fsS "$SITE_URL/" | grep -o '<meta name="app-version"[^>]*>' || true)
+            meta=$(curl -fsS --max-time 10 "$SITE_URL/" | grep -o '<meta name="app-version"[^>]*>' || true)
             if printf '%s' "$meta" | grep -qF "$HEAD_SHA"; then
               echo "Serving $HEAD_SHA"
               break

@@ -774,7 +774,7 @@ CPU 12× 一次：Bob 預熱 9.4 s、18.2 s 送 `loaded`，`goAt` 一樣在它�
 - **正式環境沒有這個入口**：
   - 入口和 DO 裡的那一段都包在 `import.meta.env.DEV` 裡。Vite dev server（e2e 用的）是 true；`vite build` 會把它換成 false，整段被拿掉。
   - `scripts/check-test-hooks.mjs`（`npm run check-test-hooks`）在 build 後檢查 `dist/`，找到 `test-hooks` 或 abort 的字串就失敗。CI 的 verify 在 budget 後面跑它。
-  - 就算在 dev server 上，入口也只回應本機：有 `cf-connecting-ip` 時必須是 loopback；沒有時（dev server 不給）網址的主機必須是 localhost、127.0.0.1 或 [::1]。
+  - 就算在 dev server 上，入口也只回應本機：有 `cf-connecting-ip` 時必須是 loopback；沒有時（dev server 不給）網址的主機必須是 localhost、127.0.0.1 或 [::1]。另外，請求如果帶 `Origin`，也必須是這三個主機之一，所以開發者瀏覽器裡別的網站不能送 POST 重啟房間（e2e 的請求不帶 `Origin`）。
   - 讀法是 `import.meta.env?.DEV === true`：直接用 `wrangler dev`、或沒先 build 就 `wrangler deploy` 時沒有 `import.meta.env`，原本直接讀會丟 TypeError，讓 `/api/rooms` 之後的 API 和房間 socket 全壞（2026-12-23 審查後修正）。
   - `tests/worker/testHooks.test.ts` 測只收本機、只收 POST 與合法房號，以及 DO 收到的位址。
 

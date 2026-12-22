@@ -20,6 +20,21 @@ export function fromThisMachine(request: Request, url: URL): boolean {
   return LOCAL_HOSTS.has(url.hostname)
 }
 
+/**
+ * 2026-12-23: and not sent by a web page elsewhere (any page a developer has open can POST to
+ * localhost while the dev server runs): no Origin (the e2e's own requests, curl), or this machine's
+ */
+export function fromNoOtherPage(request: Request): boolean {
+  const origin = request.headers.get('Origin')
+  if (origin === null) return true
+  try {
+    return LOCAL_HOSTS.has(new URL(origin).hostname)
+  } catch {
+    // `null` (a sandboxed frame, a file) or anything else that is not an address
+    return false
+  }
+}
+
 /** The path's beginning, which the built Worker must not contain */
 export const TEST_HOOK_PREFIX = '/api/test-hooks/'
 
@@ -31,7 +46,9 @@ const RESTART_PATH = /^\/api\/test-hooks\/rooms\/([^/]+)\/restart$/
  * (RoomDO's `fetch`, at an address no socket comes in on)
  */
 export async function handleTestHook(request: Request, env: Env, url: URL): Promise<Response> {
-  if (import.meta.env?.DEV !== true || !fromThisMachine(request, url)) return new Response('Not found', { status: 404 })
+  if (import.meta.env?.DEV !== true || !fromThisMachine(request, url) || !fromNoOtherPage(request)) {
+    return new Response('Not found', { status: 404 })
+  }
   const match = RESTART_PATH.exec(url.pathname)
   if (request.method !== 'POST' || !match || !isRoomId(match[1])) return new Response('Not found', { status: 404 })
   const room = env.ROOM.get(env.ROOM.idFromName(match[1]))
