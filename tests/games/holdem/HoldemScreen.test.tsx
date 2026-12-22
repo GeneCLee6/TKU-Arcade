@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act as flush, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeSeats } from '../../../shared/games/match.ts'
 import { createRng } from '../../../shared/games/rng.ts'
@@ -234,6 +234,27 @@ describe('sitting out and stopping', () => {
   })
 
   // 2026-12-22: the vote and sitting out change no bet, so the bet bar must not wait on them
+  // 2026-12-23: a double tap on these would be refused with notNow, a red toast
+  it('sends sitting out and the vote once until the room answers, or 4 seconds pass', () => {
+    vi.useFakeTimers()
+    try {
+      const room = show(dealt(), 0)
+      fireEvent.click(buttonNamed('Sit out'))
+      fireEvent.click(buttonNamed('Sit out'))
+      fireEvent.click(buttonNamed('Stop after this hand'))
+      fireEvent.click(buttonNamed('Stop after this hand'))
+      expect(vi.mocked(room.act).mock.calls).toEqual([[{ type: 'away', away: true }], [{ type: 'endVote', on: true }]])
+      expect(buttonNamed('Sit out')).toBeDisabled()
+      // The bet bar is not held by them
+      expect(buttonNamed('Fold')).toBeEnabled()
+      flush(() => vi.advanceTimersByTime(4_000))
+      fireEvent.click(buttonNamed('Sit out'))
+      expect(room.act).toHaveBeenCalledTimes(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('leaves your bet bar alone when you vote or sit out on your turn', () => {
     const room = show(dealt(), 0)
     fireEvent.click(buttonNamed('Stop after this hand'))

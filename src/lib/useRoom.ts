@@ -29,6 +29,11 @@ export type RoomHandle = {
   setReady(ready: boolean): void
   start(): void
   act(action: JsonValue): void
+  /**
+   * 2026-12-23: how many times taps made while reconnecting were given up (roomConnection's
+   * `onUnsent`): a screen holding a button for the room's answer lets go when this moves
+   */
+  unsent: number
   kick(memberId: string): void
   transfer(memberId: string): void
   dissolve(): void
@@ -102,6 +107,7 @@ export function useRoom(roomId: string, name: string): RoomHandle {
   const toast = useToast()
   const [session, setSession] = useState<RoomSession>({ phase: 'joining' })
   const [timers, setTimers] = useState<readonly RoomTimer[]>([])
+  const [unsent, setUnsent] = useState(0)
   const [attempt, setAttempt] = useState(0)
   const connection = useRef<RoomConnection | null>(null)
   const [chat, setChat] = useState<readonly ChatMessage[]>([])
@@ -148,7 +154,10 @@ export function useRoom(roomId: string, name: string): RoomHandle {
         ),
       onUnanswered: () => toast(t('room.reconnecting.lostTap'), { tone: 'warning' }),
       // Waited for the new socket too long: the room has likely moved on
-      onUnsent: () => toast(t('room.reconnecting.notSent'), { tone: 'warning' }),
+      onUnsent: () => {
+        setUnsent((count) => count + 1)
+        toast(t('room.reconnecting.notSent'), { tone: 'warning' })
+      },
       onResumed: () => {
         for (const listener of resumers.current) listener()
       },
@@ -295,6 +304,7 @@ export function useRoom(roomId: string, name: string): RoomHandle {
     setReady,
     start,
     act,
+    unsent,
     kick,
     transfer,
     dissolve,

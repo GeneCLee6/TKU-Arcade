@@ -84,14 +84,23 @@ export default function SilentTableScreen({ room, game }: GameScreenProps) {
     room.act({ type: 'ready' })
   }
 
-  // 2026-12-22: a chip, likewise, once until the moves on offer change (the room's answer). No timer:
-  // a second tap meanwhile would only be refused (noSuchChip, noChipThere), and in a game played
-  // without talking a red toast reads as something gone wrong
-  const [chipSentAt, setChipSentAt] = useState<string | null>(null)
-  if (chipSentAt !== null && chipSentAt !== legalKey) setChipSentAt(null)
+  // 2026-12-22: a chip, likewise, once until the moves on offer change (the room's answer): a second
+  // tap meanwhile would only be refused (noSuchChip, noChipThere), and in a game played without
+  // talking a red toast reads as something gone wrong. 2026-12-23: and no longer than READY_ANSWER_MS,
+  // nor once the tap is given up on a reconnect (`room.unsent`): the moves would not change then, and
+  // a game played without a timer would keep the chips locked until a reload
+  const unsent = room.unsent ?? 0
+  const [chipSent, setChipSent] = useState<{ legal: string; unsent: number } | null>(null)
+  if (chipSent !== null && (chipSent.legal !== legalKey || chipSent.unsent !== unsent)) setChipSent(null)
+  const chipAsked = chipSent !== null
+  useEffect(() => {
+    if (!chipAsked) return undefined
+    const timer = setTimeout(() => setChipSent(null), READY_ANSWER_MS)
+    return () => clearTimeout(timer)
+  }, [chipAsked])
   const takeChip = (action: SilentTableAction) => {
-    if (chipSentAt === legalKey) return
-    setChipSentAt(legalKey)
+    if (chipAsked) return
+    setChipSent({ legal: legalKey, unsent })
     room.act(action)
   }
 

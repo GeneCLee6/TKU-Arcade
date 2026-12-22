@@ -32,6 +32,11 @@ export type RoomParts = Omit<
 > & {
   chat: RoomChat
   act(action: JsonValue): void
+  /**
+   * 2026-12-23: moves each time taps made while reconnecting were given up (useRoom's `unsent`): a
+   * button waiting for the room's answer lets go. Absent in tests and replays
+   */
+  unsent?: number
   /** A real-time game's channel (the kart, e2-t11); absent in tests of turn-based screens */
   realtime?: RoomRealtime
   /** e10-t05: this member's cosmetic pick (the kart's garage); absent in tests */
