@@ -9,6 +9,10 @@ export const seatedMembers = (view: RoomView): RoomMember[] =>
     .filter((member) => member.seat !== null)
     .sort((a, b) => (a.seat as number) - (b.seat as number))
 
+/** 2026-12-22: names of seated people (not computer members) offline; a rematch waits for them */
+export const offlineSeated = (seated: readonly RoomMember[]): string[] =>
+  seated.filter((member) => !member.online && member.bot === undefined).map((member) => member.name)
+
 /** A glass panel with a heading: the room's seats, chat, invitation, rules */
 export const Section = styled.section`
   ${glass}

@@ -568,11 +568,12 @@ export function connectRoom(roomId: string, name: string, handlers: RoomHandlers
   const onWelcome = (ack: number | undefined) => {
     const wasLost = lostAt !== null
     acking = ack !== undefined
+    // Any countdown held is from before this socket: the room sends what runs now right after
+    // (2026-12-22: always, an empty list too)
+    handlers.onTimers([])
     if (!retrying()) return
     stopReconnecting()
     if (!wasLost) return
-    // The server only says so when some are running, and these are from before the drop
-    handlers.onTimers([])
     flush(ack)
     handlers.onResumed?.()
   }

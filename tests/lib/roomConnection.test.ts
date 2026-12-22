@@ -59,6 +59,8 @@ function welcomed() {
   socket.open()
   socket.receive(welcome({}))
   h.onView.mockClear()
+  // Every welcome clears the countdowns held (2026-12-22)
+  h.onTimers.mockClear()
   socket.sent.length = 0
   return { h, connection, socket }
 }
@@ -293,9 +295,23 @@ describe('timers', () => {
     expect(h.onTimers).not.toHaveBeenCalled()
 
     socket.receive(welcome({}))
+    // The welcome's own clearing (2026-12-22), and nothing after leaving
+    expect(h.onTimers).toHaveBeenCalledExactlyOnceWith([])
     leave()
     socket.receive(timerMessage({ id: 'turn', remainingMs: 1_000, totalMs: 1_000 }))
-    expect(h.onTimers).not.toHaveBeenCalled()
+    expect(h.onTimers).toHaveBeenCalledOnce()
+  })
+
+  // 2026-12-22: also on a welcome that is not a reconnect after a drop (a first join, a socket the
+  // room replaced): whatever was held is from before it
+  it('clears what is held on every welcome, before the view', () => {
+    const h = handlers()
+    connectRoom(ROOM, 'Al', h)
+    const socket = FakeWebSocket.last
+    socket.open()
+    socket.receive(welcome({}))
+    expect(h.onTimers).toHaveBeenCalledExactlyOnceWith([])
+    expect(h.onTimers.mock.invocationCallOrder[0]).toBeLessThan(h.onView.mock.invocationCallOrder[0])
   })
 })
 
