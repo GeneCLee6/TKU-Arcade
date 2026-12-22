@@ -175,6 +175,7 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
     reopen,
     rematch,
     act,
+    unsent,
     realtime,
     setLook,
     actFor,
@@ -199,13 +200,14 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
             onReopen: reopen,
             onRematch: rematch,
             act,
+            unsent,
             realtime,
             onSetLook: setLook,
             actFor,
             onLeave: leave,
             chat: { messages: chat, locked: chatLocked, onSend: sendChat, draftStore: chatDraft },
           },
-    [joinedView, joinedYou, timers, sit, cover, kick, transfer, dissolve, reopen, rematch, act, realtime,
+    [joinedView, joinedYou, timers, sit, cover, kick, transfer, dissolve, reopen, rematch, act, unsent, realtime,
       setLook, actFor, leave, chat, chatLocked, sendChat, chatDraft],
   )
   const Screen = joinedView ? gameScreen(joinedView.room.gameId, joinedView.game?.view) : null

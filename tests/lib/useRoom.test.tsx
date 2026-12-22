@@ -310,7 +310,12 @@ describe('reconnecting', () => {
   it('tells of a send that could not go out', () => {
     function Probe() {
       const room = useRoom(ROOM, 'Al')
-      return <button onClick={room.start}>start</button>
+      return (
+        <>
+          <button onClick={room.start}>start</button>
+          <output data-testid="unsent">{room.unsent}</output>
+        </>
+      )
     }
     vi.useFakeTimers()
     render(
@@ -326,6 +331,7 @@ describe('reconnecting', () => {
     socket.sent.length = 0
     fireEvent.click(screen.getByRole('button', { name: 'start' }))
     expect(screen.queryByText(en['room.reconnecting.notSent'])).toBeNull()
+    expect(screen.getByTestId('unsent')).toHaveTextContent('0')
 
     act(() => socket.serverClose(1006))
     // 2026-11-22: it waits for the new socket, and is given up (and said so) only after a while
@@ -340,6 +346,8 @@ describe('reconnecting', () => {
     })
 
     expect(screen.getByText(en['room.reconnecting.notSent'])).toBeInTheDocument()
+    // 2026-12-23: and the screens hear it too, to let go of a button waiting for the answer
+    expect(screen.getByTestId('unsent')).toHaveTextContent('1')
     expect(socket.sent).toEqual([JSON.stringify({ t: 'start' })])
   })
 

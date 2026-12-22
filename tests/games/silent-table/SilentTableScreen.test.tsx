@@ -284,6 +284,36 @@ describe('the chips', () => {
     expect(room.act).toHaveBeenLastCalledWith({ type: 'takeChip', chip: 3 })
   })
 
+  // 2026-12-23: a tap given up on a reconnect leaves the moves as they were: the chips must not stay
+  // locked (a game played without a timer would wait for a reload)
+  it('takes a chip again after 4 seconds with no answer', () => {
+    vi.useFakeTimers()
+    try {
+      const room = parts()
+      render(screenOf(room, projection(state(), FREE)))
+      fireEvent.click(chipButton('Take chip 2'))
+      act(() => vi.advanceTimersByTime(3_900))
+      fireEvent.click(chipButton('Take chip 2'))
+      expect(room.act).toHaveBeenCalledOnce()
+      act(() => vi.advanceTimersByTime(100))
+      fireEvent.click(chipButton('Take chip 2'))
+      expect(room.act).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('takes a chip again at once when the tap was given up on a reconnect', () => {
+    const room = parts()
+    const { rerender } = render(screenOf(room, projection(state(), FREE)))
+    fireEvent.click(chipButton('Take chip 2'))
+    fireEvent.click(chipButton('Take chip 2'))
+    expect(room.act).toHaveBeenCalledOnce()
+    rerender(screenOf({ ...room, unsent: 1 }, projection(state(), FREE)))
+    fireEvent.click(chipButton('Take chip 2'))
+    expect(room.act).toHaveBeenCalledTimes(2)
+  })
+
   it('goes by what the server allows: no legal action, nothing sent', () => {
     const room = parts()
     const view = state({ players: [player(0, { chip: 1, movesLeft: 0 }), player(1, { chip: 3 }), player(2)] })

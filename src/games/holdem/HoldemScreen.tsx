@@ -95,9 +95,9 @@ export default function HoldemScreen({ room, game }: GameScreenProps) {
       <Stage>
         <TableCaption id={caption?.id ?? null} text={caption?.text ?? ''} tone={caption?.tone} />
         <Table view={view} nameOf={nameOf} toAct={toAct} winning={winning} />
-        {/* Sitting out and the vote to stop go straight to the room: they change no bet (`answerKey`
-            would not move), so they must not hold the bet bar back for ANSWER_WAIT_MS */}
-        <YourHand view={view} winning={winning} over={game.over} onAct={room.act} />
+        {/* Sitting out and the vote to stop change no bet (`answerKey` would not move), so they must
+            not hold the bet bar back: YourHand waits for its own answer */}
+        <YourHand view={view} winning={winning} over={game.over} unsent={room.unsent ?? 0} onAct={room.act} />
         {view.last !== null && view.last.hand === view.hand && <HandResult view={view} names={names} winning={winning} />}
         <Note>{t('games.holdem.ui.playChips')}</Note>
       </Stage>
@@ -105,24 +105,48 @@ export default function HoldemScreen({ room, game }: GameScreenProps) {
   )
 }
 
+/** A button that waits for its answer: `key` changing, or ANSWER_WAIT_MS */
+function useAnswerLock(key: string) {
+  const [askedAt, setAskedAt] = useState<string | null>(null)
+  const asked = askedAt === key
+  useEffect(() => {
+    if (!asked) return undefined
+    const timer = setTimeout(() => setAskedAt(null), ANSWER_WAIT_MS)
+    return () => clearTimeout(timer)
+  }, [asked])
+  const ask = (send: () => void) => {
+    if (asked) return
+    setAskedAt(key)
+    send()
+  }
+  return { asked, ask }
+}
+
 /** Your two cards, big; what they make with the board; sitting out and stopping the game */
 function YourHand({
   view,
   winning,
   over,
+  unsent,
   onAct,
 }: {
   view: HoldemView
   winning: ReadonlySet<Card>
   over: boolean
+  unsent: number
   onAct(action: HoldemAction): void
 }) {
   const t = useT()
   const you = view.you === null ? undefined : playerOf(view, view.you)
+  const voted = view.you !== null && view.endVotes.includes(view.you)
+  // 2026-12-23: sitting out and the vote each wait for the room's answer (their own state changing),
+  // so that a double tap is not refused with notNow; no longer than ANSWER_WAIT_MS, nor past a tap
+  // given up on a reconnect
+  const away = useAnswerLock(JSON.stringify([you?.away ?? null, unsent]))
+  const vote = useAnswerLock(JSON.stringify([voted, unsent]))
   if (you === undefined) return null
   const made = madeHand(view)
   const live = view.players.filter((player) => !player.out)
-  const voted = view.you !== null && view.endVotes.includes(view.you)
   const votes = live.filter((player) => view.endVotes.includes(player.seat)).length
   const showdown = winning.size > 0
   return (
@@ -148,10 +172,10 @@ function YourHand({
       </HandRow>
       {!you.out && !over && (
         <Controls>
-          <Button $variant="secondary" $size="sm" onClick={() => onAct({ type: 'away', away: !you.away })}>
+          <Button $variant="secondary" $size="sm" disabled={away.asked} onClick={() => away.ask(() => onAct({ type: 'away', away: !you.away }))}>
             {you.away ? t('games.holdem.ui.comeBack') : t('games.holdem.ui.sitOut')}
           </Button>
-          <Button $variant="ghost" $size="sm" aria-pressed={voted} onClick={() => onAct({ type: 'endVote', on: !voted })}>
+          <Button $variant="ghost" $size="sm" aria-pressed={voted} disabled={vote.asked} onClick={() => vote.ask(() => onAct({ type: 'endVote', on: !voted }))}>
             {voted ? t('games.holdem.ui.unstopVote') : t('games.holdem.ui.stopVote')}
           </Button>
         </Controls>
