@@ -86,6 +86,40 @@ describe('?lang= in the address', () => {
     expect(getLanguage()).toBe('en')
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
   })
+
+  it('is taken out of the address, keeping the path, the other parameters, the hash and the state', () => {
+    window.history.replaceState({ from: 'link' }, '', '/kart?track=river&lang=zh-TW&quality=low#board')
+    initLanguage()
+    expect(getLanguage()).toBe('zh-TW')
+    expect(location.pathname).toBe('/kart')
+    expect(location.search).toBe('?track=river&quality=low')
+    expect(location.hash).toBe('#board')
+    expect(window.history.state).toEqual({ from: 'link' })
+
+    window.history.replaceState(null, '', '/?lang=en')
+    initLanguage()
+    expect(location.pathname + location.search).toBe('/')
+  })
+
+  it('does not undo a language picked after arriving through the link, on the next load', () => {
+    window.history.replaceState(null, '', '/?lang=en')
+    initLanguage()
+    expect(getLanguage()).toBe('en')
+
+    setLanguage('zh-TW')
+    // A reload: the module reads the address and storage again
+    initLanguage()
+    expect(getLanguage()).toBe('zh-TW')
+    expect(localStorage.getItem(STORAGE_KEY)).toBe('zh-TW')
+  })
+
+  it('leaves an address without it alone', () => {
+    window.history.replaceState({ keep: 1 }, '', '/rooms?code=ABCD#x')
+    const replace = vi.spyOn(window.history, 'replaceState')
+    initLanguage()
+    expect(replace).not.toHaveBeenCalled()
+    expect(location.pathname + location.search + location.hash).toBe('/rooms?code=ABCD#x')
+  })
 })
 
 describe('stored choice', () => {
