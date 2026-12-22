@@ -193,6 +193,51 @@ describe('judging frames on the server (e9-t02)', () => {
     expect(judgeFrame(far, farClaim, context()).tracked.nextGate).toBe(next)
   })
 
+  // 2026-12-23: the room's server restarted mid-race: its count of this kart starts again from
+  // nothing. The kart's own count is taken once a frame of it is near the gate it says it passed,
+  // not only on its first frame; within the laps the game has, or one more just over the line, and
+  // that only once the room knows it forgot (`restored`)
+  it('catches up with a kart it forgot, from a later frame near the gate it passed', () => {
+    const { tracked: known } = drive(400)
+    const laps = lapsDone(known.crossings)
+    const forgotten = startTracking(track, 0)
+    // First frame after: far from the last gate passed (the gate 5 on from the next one)
+    const far = middle(track.gates[(known.nextGate + 5) % count]!)
+    const claim = { ...known.last!, tick: known.last!.tick + 3, x: far.x, z: far.z, crossings: known.crossings, nextGate: known.nextGate }
+    const first = judgeFrame(forgotten, claim, context(laps))
+    expect(first.tracked.nextGate).toBe(0)
+    // Then right past a gate, saying so: taken, though it is not the first frame
+    const gate = (known.nextGate + 6) % count
+    const at = middle(track.gates[gate]!)
+    // (seconds on, driven there)
+    const near = { ...claim, tick: claim.tick + 600, x: at.x, z: at.z, nextGate: (gate + 1) % count }
+    const caught = judgeFrame(first.tracked, near, context(laps))
+    expect(caught.tracked.nextGate).toBe((gate + 1) % count)
+    expect(caught.tracked.crossings).toBe(known.crossings)
+    expect(caught.kind === 'taken' && caught.lapAt).toBe(null)
+    // In step now: a claim two gates on is not believed
+    const on = middle(track.gates[(gate + 2) % count]!)
+    const skip = { ...near, tick: near.tick + 600, x: on.x, z: on.z, nextGate: (gate + 3) % count }
+    expect(judgeFrame(caught.tracked, skip, context(laps)).tracked.nextGate).toBe((gate + 1) % count)
+    // Nor more laps than the game has
+    const more = { ...near, crossings: known.crossings + 1 }
+    expect(judgeFrame(first.tracked, more, context(laps)).tracked.nextGate).toBe(0)
+  })
+
+  it('counts the lap of a kart it forgot that went over the line meanwhile, only once it knows it forgot', () => {
+    const { tracked: known } = drive(400)
+    const laps = lapsDone(known.crossings)
+    const line = middle(track.gates[0]!)
+    const over = { ...known.last!, tick: known.last!.tick + 3, x: line.x, z: line.z, crossings: known.crossings + 1, nextGate: 1 }
+    const restored = judgeFrame(startTracking(track, 0), over, { ...context(laps), restored: true })
+    expect(restored.tracked.crossings).toBe(known.crossings + 1)
+    expect(restored.kind === 'taken' && restored.lapAt).toBe(Math.round((over.tick / 60) * 1000))
+    // At the start (nothing forgotten), a kart on the line saying it has done a lap is not believed
+    const start = judgeFrame(startTracking(track, 0), over, context(laps))
+    expect(start.kind === 'taken' && start.lapAt).toBe(null)
+    expect(start.tracked.crossings).not.toBe(known.crossings + 1)
+  })
+
   it('undoes a gate driven back over', () => {
     const { tracked } = drive(200)
     const before = gatesPassed(tracked.crossings, tracked.nextGate, count)

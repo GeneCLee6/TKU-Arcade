@@ -15,6 +15,7 @@ import {
 import type { KartAction, KartState } from '../../shared/games/kart/types.ts'
 import { isGameError, type Actor, type RealtimeMemory } from '../../shared/games/types.ts'
 import type { KartFrame } from '../../shared/kart/net.ts'
+import { judgeFrame, startTracking } from '../../shared/kart/race.ts'
 import { ALL_RACE_TRACK_IDS, RACE_TRACK_IDS } from '../../shared/kart/tracks/list.ts'
 import { raceTrack } from '../../shared/kart/tracks/registry.ts'
 import { bytes, driveFrames } from '../kart/raceDriver.ts'
@@ -225,5 +226,56 @@ describe('the race judged from frames (e9-t02)', () => {
       GO + RETIRE_AFTER_MS + 2000,
     )
     expect(late.actions).toContainEqual({ t: 'retire', seat: 1 })
+  })
+
+  // 2026-12-23: the room's server restarted mid-race (every deploy does): its memory of the race is
+  // new and empty. The first kart heard from again must not drop out the others, and every kart's
+  // laps go on being counted, from its own count, near the gate it says it passed
+  it('carries on after the room forgot the race: nobody dropped, the laps still counted', () => {
+    let state = racing(2, 3, GO)
+    const memoryBefore = kart.realtime!.memory()
+    // Each kart's own count, as its browser keeps it: the judge's, with nothing forgotten
+    const own = [0, 1].map((slot) => ({ source: driveFrames(track, slot), tracked: startTracking(track, slot) }))
+    const send = (memory: RealtimeMemory, seat: number, now: number) => {
+      const kartOf = own[seat]!
+      const frame = kartOf.source.next().value as KartFrame
+      const racer = state.racers.find((one) => one.seat === seat)!
+      const judged = judgeFrame(kartOf.tracked, frame, { track, slot: seat, now, goAt: GO, laps: racer.lapMs.length })
+      kartOf.tracked = judged.tracked
+      const claimed = { ...frame, nextGate: judged.tracked.nextGate, crossings: judged.tracked.crossings }
+      const answer = kart.realtime!.frame(state, memory, seat, bytes(claimed), now)
+      for (const action of answer.actions) state = act(state, action)
+      return answer.actions
+    }
+    let now = GO
+    const drive = (memory: RealtimeMemory, ms: number) => {
+      const actions: KartAction[] = []
+      for (const end = now + ms; now < end; now += 50) for (const seat of [0, 1]) actions.push(...send(memory, seat, now))
+      return actions
+    }
+    drive(memoryBefore, 25_000)
+    const lapsBefore = state.racers.map((racer) => racer.lapMs.length)
+    // A new memory, as after a restart; seat 0 is back first, seat 1 a few seconds later
+    const memoryAfter = kart.realtime!.memory()
+    const first: KartAction[] = []
+    for (let i = 0; i < 60; i++, now += 50) first.push(...send(memoryAfter, 0, now))
+    expect(first.filter((action) => action.t === 'retire')).toEqual([])
+    const after = drive(memoryAfter, 70_000)
+    expect(after.filter((action) => action.t === 'retire')).toEqual([])
+    // Both still racing, each with laps counted since
+    state.racers.forEach((racer, seat) => {
+      expect(racer.out).toBeFalsy()
+      expect(racer.lapMs.length).toBeGreaterThan(lapsBefore[seat]!)
+    })
+  })
+
+  it('still drops out a kart not heard from since the room forgot the race', () => {
+    const state = racing(2, 3, GO)
+    const source = driveFrames(track, 0)
+    const memory = kart.realtime!.memory()
+    const at = GO + 60_000
+    expect(kart.realtime!.frame(state, memory, 0, bytes(source.next().value as KartFrame), at).actions).toEqual([])
+    const later = kart.realtime!.frame(state, memory, 0, bytes(source.next().value as KartFrame), at + RETIRE_AFTER_MS + 1000)
+    expect(later.actions).toContainEqual({ t: 'retire', seat: 1 })
   })
 })
