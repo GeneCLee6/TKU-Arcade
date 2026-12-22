@@ -90,5 +90,14 @@ jobs:
             sleep 5
           done
           # Any unknown path falls back to the React app
-          code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE_URL/smoke/spa-fallback")
-          [ "$code" = 200 ] || { echo "::error::SPA fallback answered $code"; exit 1; }
+          # 2026-12-23: a Worker deployed under a new name (each pull request's first preview) served
+          # its home page within a second but answered an unknown path 404 for a few seconds more: the
+          # single-page fallback takes effect after the assets (#247, #254, both passing on a re-run).
+          # Asked every 5 s for up to 60 s, each answer printed; still not 200 then, it fails
+          for i in $(seq 1 13); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE_URL/smoke/spa-fallback")
+            echo "SPA fallback, try $i: $code"
+            [ "$code" = 200 ] && break
+            [ "$i" = 13 ] && { echo "::error::SPA fallback answered $code after 60 s"; exit 1; }
+            sleep 5
+          done
