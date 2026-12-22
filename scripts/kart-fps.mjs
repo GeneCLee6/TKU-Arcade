@@ -136,7 +136,14 @@ const fixedQuality = args.includes('--fixed')
 // 2026-12-05 (docs/KART-PERF.md §33): `--body magpie` races the player in that vehicle (the garage's
 // pick, `tku-arcade.kart.body`), so that one vehicle's model is weighed against another's
 const bodyOption = option('body', '')
-const inRoom = args.includes('--room')
+// 2026-12-14 (docs/KART-PERF.md §47): `--guest` the measured page is a guest in a room: a second browser (not
+// measured, small and on low) makes the room, adds the room's computer karts and starts it once the guest is
+// ready; `--net` slows the guest's socket alone. Says, besides the room's numbers, how far apart GO came on
+// the two screens
+const asGuest = args.includes('--guest')
+const inRoom = args.includes('--room') || asGuest
+/** The host's browser context in a `--guest` run */
+let hostContext = null
 // 2026-12-04 (docs/KART-PERF.md §29): `--trial` races the time trial alone (/kart?track=…, the free
 // run's own trial, driven by the autopilot) instead of a race against the computer
 const trialRun = args.includes('--trial')
@@ -573,6 +580,42 @@ async function startBotRace(page, { track, laps, wait = true, beforeStart = asyn
   await page.getByTestId('kart-race').waitFor({ timeout: 60_000 })
   if (wait) await page.waitForFunction(() => (window.__kartSpike?.tick ?? 0) > 60, undefined, { timeout: 60_000 })
 }
+
+/** §47: a room made by another browser, joined by `page` as a guest; the host adds the computer karts and starts */
+async function startGuestRace(page, { track, laps }) {
+  hostContext = await browser.newContext({ viewport: { width: 640, height: 360 }, locale: 'en-US' })
+  await hostContext.addInitScript(() => {
+    localStorage.setItem('tku-arcade.kart.quality', 'low')
+    window.__kartJank = true
+  })
+  const host = await hostContext.newPage()
+  const response = await host.request.post(`${base}/api/rooms`, {
+    data: { gameId: 'kart', options: { track, laps, mode: 'items' } },
+  })
+  const { id } = await response.json()
+  for (const [who, name] of [[host, 'Ann'], [page, 'Bob']]) {
+    await who.goto(`${base}/r/${id}?autopilot`)
+    await who.getByRole('textbox', { name: 'Nickname' }).fill(name)
+    await who.getByRole('textbox', { name: 'Nickname' }).press('Enter')
+    await who.getByTestId('kart-lobby').waitFor({ timeout: 60_000 })
+  }
+  for (let count = 3; count <= Number(bots) + 1; count++) {
+    await host.getByTestId('kart-lobby-add-bot').click()
+    await host.getByTestId('kart-lobby-count').filter({ hasText: `${count}/8` }).waitFor()
+  }
+  await page.getByTestId('kart-lobby-ready').click()
+  await host.getByTestId('kart-lobby-waiting').filter({ hasText: 'Everyone is ready' }).waitFor()
+  await host.getByRole('button', { name: 'Start game' }).click()
+  await page.getByTestId('kart-race').waitFor({ timeout: 60_000 })
+  return host
+}
+
+/** §47: when GO came on this page, ms since the epoch (its jank log's) */
+const goEpoch = (page) =>
+  page.evaluate(() => {
+    const log = window.__kartSpike?.jank
+    return log?.go == null ? null : performance.timeOrigin + log.started + log.go
+  }).catch(() => null)
 
 /** A room's race (`--room`): the host and seven room bots, started by the host */
 async function startRoomRace(page, { track, laps }) {
@@ -1052,7 +1095,9 @@ async function measureJank(screenName, track, quality) {
     await page.waitForTimeout(3000)
     loadProfile = (await cdp.send('Profiler.stop')).profile
   }
-  if (inRoom) await startRoomRace(page, { track, laps: lapsOption })
+  let host = null
+  if (asGuest) host = await startGuestRace(page, { track, laps: lapsOption })
+  else if (inRoom) await startRoomRace(page, { track, laps: lapsOption })
   else if (trialRun) {
     await page.goto(`${base}/kart?track=${track}&autopilot`)
     await page.getByTestId('kart-race-clock').waitFor({ timeout: 60_000 })
@@ -1274,8 +1319,12 @@ async function measureJank(screenName, track, quality) {
     waited: got.keys.filter((one) => one.frames > 0).length,
   }
   const drawnKarts = got.net.between + got.net.ahead + got.net.stale
+  // §47: GO on the guest's screen less GO on the host's (one machine: one clock)
+  const guestGo = host ? await goEpoch(page) : null
+  const hostGo = host ? await goEpoch(host) : null
   const net = inRoom
     ? {
+        goSkewMs: guestGo !== null && hostGo !== null ? Math.round(guestGo - hostGo) : null,
         arrivals: got.net.arrivals,
         spacing: q(got.net.spacing),
         late: q(got.net.late),
@@ -1412,6 +1461,7 @@ async function measureJank(screenName, track, quality) {
     console.log(`  others: ${net.arrivals} frames in; spacing ${qs(net.spacing)}; late ${qs(net.late)}`)
     console.log(`  others drawn: carried on ${net.aheadShare} %, standing ${net.staleShare} %; behind ${qs(net.lag)}; buffer ${qs(net.buffer)}`)
     console.log(`  others' jumps > 0.25 m: ${net.jumpsPerKartMinute} a kart a minute; ${qs(net.jumps, 'm')}`)
+    if (asGuest) console.log(`  GO on the guest's screen less the host's: ${net.goSkewMs ?? '-'} ms`)
   }
   console.log(`  load to GO ${row.loadToGo} s (warming ${row.warmMs ?? '-'} ms); GO ±2 s: longest ${row.nearGo.max} ms, ${row.nearGo.over33} over 33; after GO the GPU took on ${row.afterGo ? `${row.afterGo.programs} programs, ${row.afterGo.geometries} geometries, ${row.afterGo.textures} textures` : '-'}`)
   console.log(`  collections in the race: ${row.gcs ?? '-'} (${row.gcsLong ?? '-'} in a long frame); GO's frame: ${row.goFrame ? `${row.goFrame.gap} ms (its JS ${row.goFrame.work} ms; ${row.goFrame.marks.join(', ')})` : '-'}`)
@@ -1479,6 +1529,8 @@ async function measureJank(screenName, track, quality) {
     console.log(`  cause ${String(cause.count).padStart(4)} x  +${cause.excessMs} ms  ${cause.cause}   e.g. ${cause.examples.join(' | ')}`)
   }
   await context.close()
+  await hostContext?.close()
+  hostContext = null
 }
 
 function print(row) {
