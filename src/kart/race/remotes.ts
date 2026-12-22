@@ -18,7 +18,7 @@
 // past its newest frame and then put back on its path (the frames came after all) has the error
 // eased out over about a tenth of a second instead of shown in one frame.
 import { SEND_EVERY_STEPS, type KartFrame } from '../../../shared/kart/net.ts'
-import { JUMP_M, jankKeep, jankNet, type JankNet } from '../jank.ts'
+import { JUMP_M, jankItemNear, jankKeep, jankNet, type JankNet } from '../jank.ts'
 
 /** How far behind its newest frame a kart is drawn at first, seconds (then learnt) */
 export const INTERP_DELAY = 0.1
@@ -31,6 +31,8 @@ export const MIN_DELAY = SPACING + MARGIN
 export const MAX_DELAY = 0.2
 /** How far past its newest frame a kart is carried on along its speed, seconds */
 export const EXTRAPOLATE_MAX = 0.2
+/** After that, how long it takes to slow to a stop, seconds */
+export const COAST_SECONDS = 0.15
 /** Frames kept per kart */
 const KEEP = 24
 /** The clock gap and the lateness are learnt from the arrivals of this many seconds */
@@ -74,7 +76,7 @@ interface Arrival {
   readonly at: number
 }
 
-type Drawn = 'between' | 'ahead' | 'stale'
+export type Drawn = 'between' | 'ahead' | 'stale'
 
 interface Remote {
   arrivals: Arrival[]
@@ -102,6 +104,10 @@ interface Remote {
   eh: number
   /** Measuring only: the smallest gap ever */
   quickestEver: number
+  /** Measuring only (§61): the last drawn step, m, and its length, s (-1 none) */
+  stepX: number
+  stepZ: number
+  stepDt: number
 }
 
 const wrapAngle = (angle: number) => angle - 2 * Math.PI * Math.round(angle / (2 * Math.PI))
@@ -142,7 +148,8 @@ function learn(remote: Remote, gap: number, at: number): void {
   remote.quickest = quickest
   remote.target = quickest + delayFor(inWindow, n)
   // The first few teach little: the start's hold-back stands until there are some
-  if (remote.count < FIRST_ARRIVALS) remote.target = Math.max(remote.target, quickest + INTERP_DELAY)
+  if (remote.count < FIRST_ARRIVALS)
+    remote.target = Math.max(remote.target, quickest + INTERP_DELAY)
 }
 
 export interface Remotes {
@@ -156,14 +163,86 @@ export interface Remotes {
   drop(seat: number): void
 }
 
+/** Measuring only (§61): what the drawing went through this frame, for a jump's cause */
+export interface DrawnWay {
+  readonly how: Drawn
+  readonly before: Drawn
+  readonly snapped: boolean
+  readonly segment: Segment | null
+  /** The error being eased out when this frame began, m */
+  readonly easing: number
+  /** Since the last drawing, s */
+  readonly dt: number
+}
+
+/** Two frames drawn between: how far the second is off where the first's speed takes it, m; their span, s */
+export interface Segment {
+  readonly apart: number
+  readonly span: number
+  readonly airborne: boolean
+  /** Where in the segment the moment drawn fell, 0 to 1 before clamping (below 0: before the oldest frame kept) */
+  readonly share: number
+}
+
+/** A segment whose frames are this far apart broke the kart's own path, m */
+const SEGMENT_BROKEN_M = 0.5
+/** An error still being eased out over this, m: a jump then is the easing's */
+const EASING_M = 0.05
+/** This browser's own frame was longer than this, s */
+const LONG_FRAME_S = 0.025
+/** A segment this many frames' spacing long had frames lost or late between */
+const SEGMENT_GAP_SPACINGS = 3
+
+export function jumpCause(seat: number, at: number, way: DrawnWay): string {
+  const item = jankItemNear(seat, at)
+  if (item) return `item:${item}`
+  if (way.snapped) return 'snap'
+  if (way.how === 'between' && way.before !== 'between') return 'rejoin'
+  if (way.how === 'stale') return 'stale'
+  if (way.segment && way.segment.apart > SEGMENT_BROKEN_M)
+    return way.segment.airborne ? 'frames-air' : 'frames'
+  if (way.segment && way.segment.span > SEGMENT_GAP_SPACINGS * SPACING + 1e-3) return 'gap'
+  if (way.segment && way.segment.share < 0) return 'before-first'
+  if (way.easing > EASING_M) return 'blend'
+  if (way.dt > LONG_FRAME_S) return 'long-frame'
+  // (What is left, with how far apart its frames were, by the tenth of a metre)
+  return `other:${way.before}>${way.how}@${Math.round(way.dt * 1000)}ms`
+}
+
 /** While measuring: how this kart was drawn, and whether it jumped off its path since the last frame */
-function measured(measure: JankNet, remote: Remote, pose: RemotePose, at: number, how: Drawn): void {
+function measured(
+  measure: JankNet,
+  remote: Remote,
+  pose: RemotePose,
+  at: number,
+  way: DrawnWay,
+): void {
+  const how = way.how
   measure[how]++
   const dt = at - remote.drawnAt
   if (remote.drawnAt >= 0 && dt > 0 && dt < 0.25 && !pose.frame.reset) {
     const jump = Math.hypot(pose.x - (remote.x + pose.vx * dt), pose.z - (remote.z + pose.vz * dt))
-    if (jump > JUMP_M) jankKeep(measure.jumps, jump)
-  }
+    const scale = remote.stepDt > 0 ? dt / remote.stepDt : 0
+    const drawn =
+      remote.stepDt > 0
+        ? Math.hypot(
+            pose.x - remote.x - remote.stepX * scale,
+            pose.z - remote.z - remote.stepZ * scale,
+          )
+        : 0
+    if (jump > JUMP_M || drawn > JUMP_M) {
+      const cause = jumpCause(pose.seat, at, way)
+      if (jump > JUMP_M) {
+        jankKeep(measure.jumps, jump)
+        if (measure.jumpCauses.length < 40_000) measure.jumpCauses.push([cause, jump])
+      }
+      if (drawn > JUMP_M && measure.drawnJumps.length < 40_000)
+        measure.drawnJumps.push([cause, drawn])
+    }
+    remote.stepX = pose.x - remote.x
+    remote.stepZ = pose.z - remote.z
+    remote.stepDt = dt
+  } else remote.stepDt = -1
   jankKeep(measure.buffer, (remote.hold - remote.quickest) * 1000)
 }
 
@@ -172,7 +251,8 @@ function framesAt(
   seat: number,
   arrivals: readonly Arrival[],
   time: number,
-): { pose: RemotePose; how: Drawn; base: KartFrame | null } {
+  measuring = false,
+): { pose: RemotePose; how: Drawn; base: KartFrame | null; segment: Segment | null } {
   let after = -1
   for (let i = 0; i < arrivals.length; i++) {
     if (arrivals[i]!.frame.tick / 60 >= time) {
@@ -200,26 +280,44 @@ function framesAt(
       },
       how: 'between',
       base: null,
+      // (Measuring only, §61)
+      segment: !measuring
+        ? null
+        : {
+            apart: Math.hypot(
+              b.x - (a.x + ((a.vx + b.vx) / 2) * span),
+              b.z - (a.z + ((a.vz + b.vz) / 2) * span),
+            ),
+            span,
+            airborne: (a.airborne ?? false) || (b.airborne ?? false),
+            share: span > 0 ? (time - a.tick / 60) / span : 1,
+          },
     }
   }
   // Past the newest frame: on along its speed, for a while
   const frame = arrivals[arrivals.length - 1]!.frame
   const ahead = Math.max(0, time - frame.tick / 60)
-  const carried = Math.min(ahead, EXTRAPOLATE_MAX)
+  // 2026-12-23 (docs/KART-PERF.md §61): past EXTRAPOLATE_MAX it slows to a stop over COAST_SECONDS
+  // instead of stopping dead (a step of up to a metre in one drawn frame); stale all the same, so
+  // nothing bumps into it or tows to it
+  const over = Math.min(Math.max(0, ahead - EXTRAPOLATE_MAX), COAST_SECONDS)
+  const carried = Math.min(ahead, EXTRAPOLATE_MAX) + over - (over * over) / (2 * COAST_SECONDS)
+  const speed = 1 - over / COAST_SECONDS
   return {
     pose: {
       seat,
       x: frame.x + frame.vx * carried,
       z: frame.z + frame.vz * carried,
       heading: frame.heading,
-      vx: frame.vx,
-      vz: frame.vz,
+      vx: frame.vx * speed,
+      vz: frame.vz * speed,
       frame,
       stale: ahead > EXTRAPOLATE_MAX,
       time: frame.tick / 60 + carried,
     },
     how: ahead > EXTRAPOLATE_MAX ? 'stale' : 'ahead',
     base: frame,
+    segment: null,
   }
 }
 
@@ -251,6 +349,9 @@ export function createRemotes(): Remotes {
           ez: 0,
           eh: 0,
           quickestEver: gap,
+          stepX: 0,
+          stepZ: 0,
+          stepDt: -1,
         }
         karts.set(seat, remote)
       }
@@ -286,7 +387,13 @@ export function createRemotes(): Remotes {
         const snapped = !first && Math.abs(off) > SNAP_HOLD
         if (first || snapped) remote.hold = remote.target
         else remote.hold += Math.max(-EASE_ON * dt, Math.min(EASE_BACK * dt, off))
-        const { pose, how, base } = framesAt(seat, remote.arrivals, at - remote.hold)
+        const { pose, how, base, segment } = framesAt(
+          seat,
+          remote.arrivals,
+          at - remote.hold,
+          measure !== null,
+        )
+        const easingBefore = measure ? Math.hypot(remote.ex, remote.ez) : 0
         // Put back on its path after being carried on (or the hold-back taken at once): from where
         // it would have gone on to, eased to where it is
         if (dt > 0 && (snapped || (remote.drawn !== 'between' && base !== remote.base))) {
@@ -317,7 +424,15 @@ export function createRemotes(): Remotes {
               }
         out.push(eased)
         // (a kart over the line stands, its frames' clock stopped: not measured)
-        if (measure && !eased.frame.finished) measured(measure, remote, eased, at, how)
+        if (measure && !eased.frame.finished)
+          measured(measure, remote, eased, at, {
+            how,
+            before: remote.drawn,
+            snapped,
+            segment,
+            easing: easingBefore,
+            dt,
+          })
         remote.drawnAt = at
         remote.drawn = how
         remote.base = base

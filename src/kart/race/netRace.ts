@@ -78,7 +78,7 @@ import type { SpikeNet } from '../spikeLoop.ts'
 import { createRemotes, type RemotePose } from './remotes.ts'
 import { gestureAt } from '../driverGestures.ts'
 import { raceEpochNow, raceNow } from './raceClock.ts'
-import { jankKeep, jankNet } from '../jank.ts'
+import { jankItem, jankKeep, jankNet } from '../jank.ts'
 
 /**
  * Clock pings: quick ones until the clock is settled (2026-11-23, shared/kart/net.ts's
@@ -396,6 +396,13 @@ export function createRaceNet(options: RaceNetOptions): RaceNet {
     for (const event of view.events) {
       if (event.n < seen) continue
       seen = event.n + 1
+      // Measuring only (docs/KART-PERF.md §61): which karts this item may move or stop, for their jumps
+      if (jankNet()) {
+        const heard = raceNow() / 1000
+        jankItem(event.by, event.item, heard)
+        for (const target of event.targets) if (!event.blocked.includes(target)) jankItem(target, event.item, heard)
+        for (const warp of event.warps) jankItem(warp.seat, event.item, heard)
+      }
       const reached = event.targets.includes(seat) && !event.blocked.includes(seat)
       // A shot that hit this kart (e9-t06b): stunned, and a tow let go
       if (event.hit) {

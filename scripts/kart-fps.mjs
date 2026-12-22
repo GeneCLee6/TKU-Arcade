@@ -636,6 +636,19 @@ const goEpoch = (page) =>
     return log?.go == null ? null : performance.timeOrigin + log.started + log.go
   }).catch(() => null)
 
+/** §61: [cause, m] pairs as [cause, how many, the largest m], the commonest first */
+const byCause = (pairs = []) =>
+  Object.entries(
+    pairs.reduce((by, [cause, m]) => {
+      const one = (by[cause] ??= { n: 0, max: 0 })
+      one.n++
+      one.max = Math.max(one.max, m)
+      return by
+    }, {}),
+  )
+    .sort((x, y) => y[1].n - x[1].n)
+    .map(([cause, one]) => [cause, one.n, Number(one.max.toFixed(2))])
+
 /** A room's race (`--room`): the host and seven room bots, started by the host */
 async function startRoomRace(page, { track, laps }) {
   const response = await page.request.post(`${base}/api/rooms`, {
@@ -1377,6 +1390,10 @@ async function measureJank(screenName, track, quality) {
         lag: q(got.net.lag),
         buffer: q(got.net.buffer),
         jumps: q(got.net.jumps),
+        // §61: the jumps by what they came with: [cause, how many, the largest m]
+        jumpCauses: byCause(got.net.jumpCauses),
+        drawnJumps: byCause(got.net.drawnJumps),
+        drawnJumpsPerKartMinute: Number(((got.net.drawnJumps ?? []).length / ((Number(bots) * raceSeconds) / 60)).toFixed(2)),
         // Jumps a kart a minute
         jumpsPerKartMinute: Number(
           (got.net.jumps.length / ((Number(bots) * raceSeconds) / 60)).toFixed(2),
@@ -1504,6 +1521,8 @@ async function measureJank(screenName, track, quality) {
     console.log(`  others: ${net.arrivals} frames in; spacing ${qs(net.spacing)}; late ${qs(net.late)}`)
     console.log(`  others drawn: carried on ${net.aheadShare} %, standing ${net.staleShare} %; behind ${qs(net.lag)}; buffer ${qs(net.buffer)}`)
     console.log(`  others' jumps > 0.25 m: ${net.jumpsPerKartMinute} a kart a minute; ${qs(net.jumps, 'm')}`)
+    if (net.jumpCauses?.length) console.log(`  others' jumps by cause [cause, n, max m]: ${JSON.stringify(net.jumpCauses)}`)
+    console.log(`  the drawn path's own jumps > 0.25 m: ${net.drawnJumpsPerKartMinute} a kart a minute; by cause [cause, n, max m]: ${JSON.stringify(net.drawnJumps)}`)
     if (asGuest) console.log(`  GO on the guest's screen less the host's: ${net.goSkewMs ?? '-'} ms`)
   }
   console.log(`  load to GO ${row.loadToGo} s (warming ${row.warmMs ?? '-'} ms); GO ±2 s: longest ${row.nearGo.max} ms, ${row.nearGo.over33} over 33; after GO the GPU took on ${row.afterGo ? `${row.afterGo.programs} programs, ${row.afterGo.geometries} geometries, ${row.afterGo.textures} textures` : '-'}`)
