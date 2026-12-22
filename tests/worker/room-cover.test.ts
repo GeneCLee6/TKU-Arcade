@@ -75,6 +75,22 @@ describe('coverable seats between rounds', () => {
     expect(stuck(coverableSeats(module, spent, (seat) => seat === 0))).toEqual([])
   })
 
+  // 8b: a giver's `accept` of a wrong guess has no skip, but the guesser there may go on (`next`)
+  it('clue-clash at the reveal of a wrong guess: a giver gone is not "cannot go on"', () => {
+    const module = getGame('clue-clash') as AnyGameModule
+    const accepts = (state: State) =>
+      state.phase === 'reveal' &&
+      [0, 1, 2].some((seat) =>
+        module.legalActions(state, seat).some((action) => (action as { type?: string }).type === 'accept'),
+      )
+    const { game } = reach('clue-clash', accepts)
+    const giver = game.seats.find(({ id }) =>
+      module.legalActions(game.match.state, id).some((action) => (action as { type?: string }).type === 'accept'),
+    )!.id
+    expect(game.timers).toEqual([])
+    expect(stuck(coverableSeats(module, game, (seat) => seat === giver))).toEqual([])
+  })
+
   it('word-bridge at setup: anyone present may begin, so not "cannot go on"', () => {
     const { module, game } = reach('word-bridge', (state) => state.phase === 'setup')
     expect(stuck(coverableSeats(module, game, (seat) => seat === 0))).toEqual([])
