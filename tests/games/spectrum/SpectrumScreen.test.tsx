@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act as flush, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeSeats } from '../../../shared/games/match.ts'
 import { createRng } from '../../../shared/games/rng.ts'
@@ -206,6 +206,53 @@ describe('answering', () => {
     fireEvent.submit(form)
     expect(room.act).toHaveBeenCalledTimes(2)
     expect(room.act).toHaveBeenLastCalledWith({ type: 'submitAnswer', text: 'soup' })
+  })
+
+  // 2026-12-23: an answer given up on a reconnect leaves `sent` as it was: the button must not stay grey
+  it('takes the answer again after 4 seconds with no answer from the room', () => {
+    vi.useFakeTimers()
+    try {
+      const state = start()
+      const room = show(state, state.answerers[0].seat)
+      const input = screen.getByRole('textbox', { name: 'Your answer' })
+      fireEvent.change(input, { target: { value: 'rice' } })
+      const form = input.closest('form')!
+      fireEvent.submit(form)
+      flush(() => vi.advanceTimersByTime(3_900))
+      fireEvent.submit(form)
+      expect(room.act).toHaveBeenCalledOnce()
+      flush(() => vi.advanceTimersByTime(100))
+      expect(screen.getByRole('button', { name: 'Send answer' })).toBeEnabled()
+      fireEvent.submit(form)
+      expect(room.act).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('takes the answer again at once when it was given up on a reconnect', () => {
+    const state = start()
+    const seat = state.answerers[0].seat
+    const room = parts(NAMES[seat], 'playing')
+    const game = projection(state, seat)
+    const screenOf = (unsent: number) => (
+      <MemoryRouter>
+        <ToastProvider>
+          <SpectrumScreen room={{ ...room, unsent, view: { ...room.view, game } }} game={game} />
+        </ToastProvider>
+      </MemoryRouter>
+    )
+    const { rerender } = render(screenOf(0))
+    const input = screen.getByRole('textbox', { name: 'Your answer' })
+    fireEvent.change(input, { target: { value: 'rice' } })
+    const form = input.closest('form')!
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+    expect(room.act).toHaveBeenCalledOnce()
+    rerender(screenOf(1))
+    expect(screen.getByRole('button', { name: 'Send answer' })).toBeEnabled()
+    fireEvent.submit(form)
+    expect(room.act).toHaveBeenCalledTimes(2)
   })
 
   it('lets an answerer change a sent answer, and says it is in', () => {

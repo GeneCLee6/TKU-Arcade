@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import styled from 'styled-components'
 import {
   answerProblem,
@@ -12,9 +12,14 @@ import { monoType } from '../../styles/esports.ts'
 import { color, fontSize, space } from '../../styles/tokens.ts'
 import { TableSection as Section } from '../../components/table/tableKit.ts'
 
+/** 2026-12-23: if the room never answers, the button comes back after this (as the other screens') */
+export const ANSWER_WAIT_MS = 4000
+
 interface AnswerFormProps {
   /** What the room has from you so far: null until it has an answer */
   sent: string | null
+  /** 2026-12-23: the room's `unsent` (RoomParts): moves when a tap was given up on a reconnect */
+  unsent?: number
   onSend(text: string): void
 }
 
@@ -22,7 +27,7 @@ interface AnswerFormProps {
  * Your answer, which you may change until everyone's are in. The room decides what it accepts and
  * says why it refuses (a toast in your language); while you type, the same check warns you first.
  */
-export function AnswerForm({ sent, onSend }: AnswerFormProps) {
+export function AnswerForm({ sent, unsent = 0, onSend }: AnswerFormProps) {
   const t = useT()
   const id = useId()
   const [draft, setDraft] = useState(sent ?? '')
@@ -33,15 +38,21 @@ export function AnswerForm({ sent, onSend }: AnswerFormProps) {
   const count = [...text].length
   // 2026-12-22: sent once until the room's answer (`sent` changes): the last answer in ends the
   // phase, and a second press of it would only be refused, with a red toast. Typing again lets it go,
-  // in case the room refused this one
-  const [askedOver, setAskedOver] = useState<{ sent: string | null } | null>(null)
-  if (askedOver !== null && askedOver.sent !== sent) setAskedOver(null)
+  // in case the room refused this one. 2026-12-23: and no longer than ANSWER_WAIT_MS, nor past the
+  // answer given up on a reconnect (`unsent`): `sent` would not change then, and the button stayed grey
+  const [askedOver, setAskedOver] = useState<{ sent: string | null; unsent: number } | null>(null)
+  if (askedOver !== null && (askedOver.sent !== sent || askedOver.unsent !== unsent)) setAskedOver(null)
   const asked = askedOver !== null
+  useEffect(() => {
+    if (!asked) return undefined
+    const timer = setTimeout(() => setAskedOver(null), ANSWER_WAIT_MS)
+    return () => clearTimeout(timer)
+  }, [asked])
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (unchanged || asked) return
-    setAskedOver({ sent })
+    setAskedOver({ sent, unsent })
     onSend(draft)
   }
 

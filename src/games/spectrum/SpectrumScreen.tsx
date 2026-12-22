@@ -175,6 +175,7 @@ export default function SpectrumScreen({ room, game }: GameScreenProps) {
                 <AnswerForm
                   key={`answer-${view.round}`}
                   sent={own.text}
+                  unsent={room.unsent ?? 0}
                   onSend={(text) => room.act({ type: 'submitAnswer', text })}
                 />
               </Pair>
