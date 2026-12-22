@@ -232,6 +232,11 @@ export interface RaceDebug {
   wheels: { seat: number; x: number; y: number }[]
   /** 2026-12-05 (docs/KART-PERF.md §34): the name tags as the scene drew them, CSS pixels */
   tags: readonly TagRect[]
+  /**
+   * 2026-12-23: each racer as the room has it, as of the last running order asked for (`order`): laps
+   * counted, out, finished (the e2e of a room restarted in a race)
+   */
+  room?: { seat: number; laps: number; out: boolean; finished: boolean }[]
 }
 
 declare global {
@@ -638,6 +643,12 @@ export function createRaceNet(options: RaceNetOptions): RaceNet {
       .sort((a, b) => b.at - a.at)
       .map(({ racer }) => racer)
     const out = racers.filter((racer) => racer.finishMs === null && racer.out)
+    debug.room = racers.map((racer) => ({
+      seat: racer.seat,
+      laps: racer.lapMs.length,
+      out: racer.out,
+      finished: racer.finishMs !== null,
+    }))
     return [...finished, ...racing, ...out].map((racer) => racer.seat)
   }
 

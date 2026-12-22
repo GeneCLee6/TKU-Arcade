@@ -56,6 +56,10 @@ jobs:
       - name: JS budgets
         run: npm run budget
 
+      # 2026-12-23: the browser tests' hooks (worker/testHooks.ts) are not in the deployed Worker
+      - name: No test hooks in the build
+        run: npm run check-test-hooks
+
   # e7-t10 (AC-7.8): visual regression and axe. The real app on Vite's dev server, its API answered by
   # fixtures (e2e-visual/pages.visual.ts), screenshotted in Playwright's container so that fonts
   # match the baselines in e2e-visual/__screenshots__. When a screenshot differs, the diffs and a
