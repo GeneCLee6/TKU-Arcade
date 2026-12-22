@@ -270,7 +270,7 @@ export class RoomDO extends DurableObject<Env> {
     // as after a deploy. Aborting drops what this object holds in memory and every socket; the next
     // request builds it again from storage, as the constructor does. The Worker forwards sockets with
     // their own /ws/ address, never this one
-    if (import.meta.env.DEV && new URL(request.url).pathname === '/test-hooks/restart') {
+    if (import.meta.env?.DEV === true && new URL(request.url).pathname === '/test-hooks/restart') {
       this.ctx.abort('restarted for a test')
     }
     if (request.headers.get('Upgrade') !== 'websocket') {
