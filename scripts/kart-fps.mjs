@@ -152,6 +152,8 @@ const bodyOption = option('body', '')
 // ready; `--net` slows the guest's socket alone. Says, besides the room's numbers, how far apart GO came on
 // the two screens
 const asGuest = args.includes('--guest')
+// 2026-12-23 (docs/KART-PERF.md §62): `--scene modes --mode watch --emotes` emotes from the racing host
+const emotes = args.includes('--emotes')
 const inRoom = args.includes('--room') || asGuest
 /** The host's browser context in a `--guest` run */
 let hostContext = null
@@ -1892,7 +1894,13 @@ async function measureModes(screenName, quality) {
    * Frames from now until `until` resolves (or `most` seconds; `until` FOR_ITS_TIME: those seconds, by
    * design): the page's gaps by the wall
    */
+  // 2026-12-23 (§62): the main thread's script, style and layout time over each part (DevTools)
+  const mainThread = async () => {
+    const { metrics } = await cdp.send('Performance.getMetrics')
+    return Object.fromEntries(metrics.map(({ name, value }) => [name, value]))
+  }
   const part = async (label, until, most = 60) => {
+    const busyFrom = await mainThread()
     const from = await wall()
     if (until === FOR_ITS_TIME) await page.waitForTimeout(most * 1000)
     else {
@@ -1904,6 +1912,8 @@ async function measureModes(screenName, quality) {
       if (ended === timedOut) trouble.push(`ran out of its ${most} s`)
     }
     const to = await wall()
+    const busyTo = await mainThread()
+    const busy = (name) => Math.round((busyTo[name] - busyFrom[name]) * 1000)
     const gaps = await page.evaluate(([a, b]) => {
       const inside = window.__wallGaps.filter(([at, gap]) => at + gap > a && at < b)
       return { long: inside.map(([, gap]) => gap), at: inside.filter(([, gap]) => gap > 50).map(([at, gap]) => [Math.round(at - a), Math.round(gap)]) }
@@ -1914,6 +1924,7 @@ async function measureModes(screenName, quality) {
       scene: 'modes', mode, part: label, screen: screen.label, quality, seconds: Number(((to - from) / 1000).toFixed(1)),
       over33: long.filter((gap) => gap > LONG_MS).length, over50: long.filter((gap) => gap > 50).length,
       longest: Math.round(Math.max(16.7, ...long)),
+      scriptMs: busy('ScriptDuration'), styleMs: busy('RecalcStyleDuration'), layoutMs: busy('LayoutDuration'),
     }
     if (trouble.length > 0) {
       row.incomplete = true
@@ -1926,7 +1937,7 @@ async function measureModes(screenName, quality) {
       for (const frame of frames) console.log(`    ${Math.round(frame.gap)} ms at race ${frame.race.toFixed(1)} s, ${frame.phase}: work ${frame.work.toFixed(1)} draw ${frame.draw.toFixed(1)}, programs ${frame.programs}, heap -${frame.heapDrop} MB, ${frame.marks.join(' ')}`)
     }
     rows.push(row)
-    console.log(`${mode.padEnd(9)} ${label.padEnd(26)} ${String(row.seconds).padStart(5)} s  over 33 ms ${row.over33}  over 50 ms ${row.over50}  longest ${row.longest} ms${row.incomplete ? `  INCOMPLETE (${row.trouble.join('; ')})` : ''}`)
+    console.log(`${mode.padEnd(9)} ${label.padEnd(26)} ${String(row.seconds).padStart(5)} s  over 33 ms ${row.over33}  over 50 ms ${row.over50}  longest ${row.longest} ms  script ${row.scriptMs} style ${row.styleMs} layout ${row.layoutMs} ms${row.incomplete ? `  INCOMPLETE (${row.trouble.join('; ')})` : ''}`)
   }
   /**
    * From the player's finish to the podium, or to the results where there is none (the cup's last race):
@@ -1999,15 +2010,39 @@ async function measureModes(screenName, quality) {
     }
     await host.getByRole('button', { name: 'Start game' }).click()
     await host.getByTestId('kart-race').waitFor({ timeout: 60_000 })
+    // (The emotes that came on the page, counted)
+    await page.addInitScript(() => {
+      window.__bubbles = 0
+      new MutationObserver((changes) => {
+        for (const change of changes) {
+          for (const node of change.addedNodes) if (node instanceof HTMLElement && node.dataset.testid === 'emote-bubble') window.__bubbles++
+        }
+      }).observe(document, { childList: true, subtree: true })
+    })
     await page.goto(`${base}/r/${id}`)
     await page.getByRole('textbox', { name: 'Nickname' }).fill('Cara')
     await page.getByRole('textbox', { name: 'Nickname' }).press('Enter')
     await page.getByTestId('kart-spectate').waitFor({ timeout: 60_000 })
     await loading()
     await page.waitForTimeout(1000)
-    await part('watching live', FOR_ITS_TIME, 25)
+    // 2026-12-23 (§62): `--emotes` the racing host sends an emote every 2.6 s (the room's pace) while
+    // the page watches: it floats by the host's name tag, followed every frame
+    let emoting = emotes
+    const emoteLoop = (async () => {
+      for (let round = 0; emoting; round++) {
+        // (Dispatched: the host's page is behind the measured one, its frames held back, and a click
+        // waits for a frame to see the button stand still)
+        await host.getByTestId('emote-toggle').dispatchEvent('click').catch(() => {})
+        await host.locator('#room-reactions button').nth(round % 4).dispatchEvent('click').catch(() => {})
+        await host.waitForTimeout(2600)
+      }
+    })()
+    await part(emotes ? 'watching live, emotes' : 'watching live', FOR_ITS_TIME, 25)
     await page.getByTestId('kart-broadcast-toggle').click({ timeout: 10_000 }).catch(failed('the broadcast toggle'))
-    await part('watching, the broadcast', FOR_ITS_TIME, 25)
+    await part(emotes ? 'watching, broadcast, emotes' : 'watching, the broadcast', FOR_ITS_TIME, 25)
+    emoting = false
+    await emoteLoop
+    if (emotes) console.log(`watch     emotes on the page: ${await page.evaluate(() => window.__bubbles)}`)
   } else if (mode === 'replay') {
     await quickRace()
     await page.getByTestId('kart-replay-open').click()

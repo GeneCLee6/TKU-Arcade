@@ -288,6 +288,18 @@ function anchorOf(member: RoomMember | undefined): DOMRect | null {
   return tag && !offPage(tag) ? tag : null
 }
 
+/**
+ * 2026-12-23 (docs/KART-PERF.md §62): a bubble is placed every frame while it shows; its place (whole
+ * pixels) written only when it moved by one, and its `data-anchored` only when that changes: each
+ * write, the same or not, had the browser work out the bubble's style again
+ */
+const placed = new WeakMap<HTMLElement, string>()
+function moveTo(element: HTMLElement, transform: string) {
+  if (placed.get(element) === transform) return
+  placed.set(element, transform)
+  element.style.transform = transform
+}
+
 const offPage = (rect: DOMRect) =>
   rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth
 
@@ -324,14 +336,14 @@ export function Bubbles({ reactions, members, nameOf, racing }: BubblesProps) {
           const below = rect.top < 72
           const x = Math.min(Math.max(rect.left + rect.width / 2, 48), window.innerWidth - 48)
           const y = below ? rect.bottom + 6 : rect.top - 6
-          element.dataset.anchored = ''
-          element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, ${below ? '0' : '-100%'})`
+          if (element.dataset.anchored === undefined) element.dataset.anchored = ''
+          moveTo(element, `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, ${below ? '0' : '-100%'})`)
         } else {
-          delete element.dataset.anchored
+          if (element.dataset.anchored !== undefined) delete element.dataset.anchored
           // Stacked up from beside the corner button
           const x = (dock?.right ?? 64) + space.sm
           const y = (dock?.bottom ?? window.innerHeight - 16) - corner * 72
-          element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(0, -100%)`
+          moveTo(element, `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(0, -100%)`)
           corner += 1
         }
       }

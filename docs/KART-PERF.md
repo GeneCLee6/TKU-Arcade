@@ -2569,3 +2569,66 @@ GPU 時間不跟像素數成正比（固定成本大），兩種螢幕換算後�
 - G2 那場有外插到頭（standing 0.02 %），沒有一次 `stale` 跳動。修正前有外插到頭的場次，每場有 4 次將近一公尺的停頓。
 - 全部類別的總次數兩邊都在 1–2.8 之間起伏，主要是撞車與擦牆，這次沒改。
 - 幀時間不變。量測與滑停都只在別人的車的畫法裡，對電腦車的單機比賽沒有影響。
+
+## 62. 觀戰、重播、比賽中多做的三件事（2026-12-23，`perf/kart-view-redraws`）
+
+審查找到三處確定多做的工作，成本都小。合成一個 PR 一起修。
+
+**1. 轉播模式每 200 ms 整頁重繪**
+- 問題：`SpectateView`／`ReplayView` 每 `READOUT_MS` 都 `setReadout(run.readout())`。每次都是新物件，所以就算畫面一樣，整個觀戰或重播畫面也會重繪。
+- 修法：
+  - 新增 `src/kart/watch/broadcast/sameReadout.ts`。`sameReadout` 只比對轉播層顯示出來的內容；差距照塔上的寫法比，10 秒以下到毫秒、以上到 0.1 秒。`keepSame` 在內容相同時沿用舊物件，React 就不會往下重繪。
+  - 下方字幕那行（圈數 · 速度）改由 `HeldLine` 用 `writeHeldText` 寫進一個以 `holdBox` 固定大小的 block。改字只會 layout 這個框。resize 與網頁字型載入後會重新固定大小，跟比賽計時器的做法相同（§29、§52）。
+  - 轉播小地圖的 `dots` 用 `useMemo`：觀戰依車手座位字串，重播依 `seats`。
+- 實際效果有限：比賽進行中，速度與差距幾乎每次取樣都會變，所以省下的主要是畫面靜止的時候，例如起跑前、全部完賽後、暫停的重播。
+
+**2. 小地圖的 handle 每次 render 重建**
+- 問題：`Minimap` 的 `dots = []` 預設值每次 render 都是新陣列。團隊賽的 `RaceView`、觀戰與重播的轉播也每次傳新的 `dots`。`useImperativeHandle` 因此重建 handle，重設 `drawn`、`pose`、`gate`，結果每次都整張重畫，跳過了「沒動就不畫」。
+- 修法：
+  - 預設值改成模組層常數 `NO_DOTS`。
+  - 團隊賽的 `dots` 依「其他車的座位:隊伍」字串做 `useMemo`。沒有直接依 `view.teams`，因為 gauge 和 fills 一直在變，依它的話 memo 還是會一直失效。
+
+**3. 表情泡泡在比賽中每幀讀寫 DOM**
+- 問題：
+  - `Bubbles` 有泡泡時每幀都重算位置。比賽中的錨點（`RaceView`／`SpectateView` 的 `seatAnchor`）每幀都 `stage.getBoundingClientRect()`。
+  - 每幀都寫一次 `dataset.anchored` 與 `style.transform`，值一樣也照寫。
+- 修法：
+  - 新增 `src/kart/stageRect.ts` 的 `useStageRect`：stage 的 rect 快取起來，ResizeObserver、視窗 resize 或任何捲動時才標成過期，下次要用時再讀。
+  - 泡泡的 transform（整數 px）跟上次寫入的相同就不寫；`data-anchored` 只在狀態改變時才寫。
+  - 跟隨的位置與外觀不變：寫入的值本來就四捨五入到整數 px，跳過的只是值完全相同的寫入。
+
+**測試**
+- `tests/kart/sameReadout.test.tsx`：
+  - `sameReadout` 的各欄位比對，包含差距到毫秒；
+  - 內容相同的 readout 不會讓下層 render，速度改變時才 render 一次。
+- `tests/kart/minimapDots.test.tsx`「keeps its handle while the dots are the same list, or none」：
+  - 同一個 `dots` 陣列、或不傳 `dots`，handle 都不重建；
+  - 換成新陣列才重建。
+  - 修正前，不傳 `dots` 這一段會失敗。
+
+**前後**
+- 量法：`node scripts/kart-fps.mjs --scene modes --mode watch --emotes --screens fhd --qualities high`，1920×1080@1，build 後的站（`vite preview`）。
+  - 房主（不量）帶 7 台電腦車跑 2 圈，每 2.6 秒送一個表情；被量的 Cara 觀戰。
+  - 先看 25 秒，再開轉播看 25 秒，每段 Cara 的頁面收到 20 個泡泡。
+- `kart-fps` 這次加了：
+  - 每段的主執行緒 script／style／layout 時間（DevTools `Performance.getMetrics`）；
+  - `--emotes`，房主的頁面在背景，用 `dispatchEvent` 點擊；
+  - 泡泡計數。
+- 順序：前、後、前、後、前、後、前、後（4 輪交錯）。幀間隔鎖 vsync。
+
+| 段落 | 量 | 修正前（4 輪） | 修正後（4 輪） |
+| --- | --- | --- | --- |
+| 觀戰＋表情 | script ms | 5994、5979、5620、6214（中位數 5987） | 6903、5609、6102、5197（中位數 5856） |
+| 觀戰＋表情 | > 33 ms 幀 | 33、6、1、20 | 19、5、7、3 |
+| 觀戰＋表情 | > 50 ms 幀（最長） | 2、0、0、0（50） | 0、0、0、0（50） |
+| 轉播＋表情 | script ms | 5004、5683、5150、5388（中位數 5269） | 5107、5067、5799、4889（中位數 5087） |
+| 轉播＋表情 | style ms | 228、276、256、290（中位數 266） | 222、237、255、251（中位數 244） |
+| 轉播＋表情 | layout ms | 75、71、70、88 | 70、77、74、71 |
+| 轉播＋表情 | > 33 ms 幀 | 1、7、1、6 | 16、9、9、3 |
+| 轉播＋表情 | > 50 ms 幀（最長） | 0、0、0、0（33） | 0、1、0、0（67） |
+
+- **看不出差別**。每 25 秒的 script 時間約 5–6 秒，大多是 WebGL 繪圖與比賽本身，每輪起伏約 ±500 ms，比這次省下的量大得多。
+- 轉播段的 style 中位數少約 20 ms／25 秒，但也落在起伏範圍內。
+- > 33 ms 幀數兩邊都在 1–33 之間亂跳，沒有一邊明顯較多。修正後轉播段有一次 67 ms，修正前沒有，但修正前觀戰段有兩次 50 ms。判斷是雜訊。
+- 結論：沒有變差，也量不出變好。這三處是確定多做的工作，省下的量在桌機 1080p 上小到看不出來。
+- 團隊賽的 `RaceView`（dots 與泡泡錨點）沒有另外量，它跟觀戰共用同一套修法。
