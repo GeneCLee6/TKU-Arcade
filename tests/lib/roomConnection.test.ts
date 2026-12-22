@@ -306,7 +306,7 @@ describe('timers', () => {
   // room replaced): whatever was held is from before it
   it('clears what is held on every welcome, before the view', () => {
     const h = handlers()
-    connectRoom(ROOM, 'Al', h)
+    connectAndTrack(ROOM, h)
     const socket = FakeWebSocket.last
     socket.open()
     socket.receive(welcome({}))
@@ -1089,7 +1089,8 @@ describe('leaving and closing', () => {
     FakeWebSocket.last.open()
     FakeWebSocket.last.receive(welcome({}))
     expect(h.onView).toHaveBeenCalledOnce()
-    expect(h.onTimers).not.toHaveBeenCalled()
+    // Only the clearing every welcome does (2026-12-22)
+    expect(h.onTimers).toHaveBeenCalledExactlyOnceWith([])
     expect(vi.getTimerCount()).toBe(1)
   })
 

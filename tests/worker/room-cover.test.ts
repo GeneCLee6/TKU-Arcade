@@ -14,11 +14,11 @@ import { coverableSeats, type StoredGame } from '../../worker/room-turn.ts'
 type State = JsonValue & { phase?: string }
 
 /** A game played with random legal actions (and its countdowns when nobody can move) until `until` */
-function reach(id: string, until: (state: State) => boolean, seed = 1) {
+function reach(id: string, until: (state: State) => boolean, seed = 1, over: Record<string, unknown> = {}) {
   const module = getGame(id) as AnyGameModule
   const count = Math.min(module.meta.maxPlayers, Math.max(module.meta.minPlayers, 3))
   const seats = makeSeats(count)
-  const options = defaultOptions(module.options)
+  const options = { ...defaultOptions(module.options), ...over } as StoredGame['options']
   let match: Match<JsonValue> = startMatch(module, seats, options, seed)
   const rng = createRng(seed)
   for (let step = 0; !until(match.state as State); step++) {
@@ -67,7 +67,8 @@ describe('coverable seats between rounds', () => {
     ['wasabi', 'roundEnd'],
     ['secret-scroll', 'roundEnd'],
   ])('%s at %s: a countdown moves it on, so not "cannot go on"', (id, phase) => {
-    const { module, game } = reach(id, (state) => state.phase === phase)
+    // More than one round (tiles plays one by default, and then it is over)
+    const { module, game } = reach(id, (state) => state.phase === phase, 1, id === 'tiles' ? { rounds: 3 } : {})
     expect(game.timers.length).toBeGreaterThan(0)
     expect(stuck(coverableSeats(module, game, (seat) => seat === 0))).toEqual([])
     // Nor once the countdown is spent, while the others there can press on themselves
