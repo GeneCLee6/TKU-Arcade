@@ -764,3 +764,22 @@ CPU 12× 一次：Bob 預熱 9.4 s、18.2 s 送 `loaded`，`goAt` 一樣在它�
 - 最後已知**位置**沒有存：即時記憶本來就只在記憶體，重啟就沒了；遊戲狀態裡沒有位置，為此加進狀態會讓每個 frame 都寫 storage，不做。距離由「閘門線後、60 m 內」與上面的時間上限一起限制。
 
 **測試**（`tests/kart/race.test.ts`）：停機期間跑了三圈，重連後總圈數、之後每圈的時間都等於沒停機的，補上的圈依序且晚於停機前最後一圈；遊戲剛記完一圈 1.5 秒就宣稱多三圈、多一圈，都不信。修正前這兩個測試失敗。
+
+## 33. 比賽中重啟房間的 e2e（2026-12-23，`test/kart-restart-e2e`）
+
+§30、§30.1、§32.1 原本只有單元測試，因為沒有方法在本機 worker 比賽到一半時重啟 DO。
+
+**做法**
+- 測試專用的入口 `POST /api/test-hooks/rooms/<id>/restart`（`worker/testHooks.ts`）。它請房間的 DO 用 `ctx.abort()` 重來，效果和部署一樣：記憶體裡的東西（包括即時記憶）全部丟掉、所有 socket 斷線，下一個請求再從 storage 重建，跟建構子做的事一樣。DO 那一側是在 `fetch` 裡認一個沒有 socket 會用的位址（`/test-hooks/restart`）。Worker 轉送 socket 時用的是原本的 `/ws/<id>`，所以碰不到這裡。
+- **正式環境沒有這個入口**：
+  - 入口和 DO 裡的那一段都包在 `import.meta.env.DEV` 裡。Vite dev server（e2e 用的）是 true；`vite build` 會把它換成 false，整段被拿掉。
+  - `scripts/check-test-hooks.mjs`（`npm run check-test-hooks`）在 build 後檢查 `dist/`，找到 `test-hooks` 或 abort 的字串就失敗。CI 的 verify 在 budget 後面跑它。
+  - 就算在 dev server 上，入口也只回應本機位址（`cf-connecting-ip` 不是 loopback 就回 404）。
+  - `tests/worker/testHooks.test.ts` 測只收本機、只收 POST 與合法房號，以及 DO 收到的位址。
+
+**e2e**（`e2e/kart-restart.spec.ts`，跟其他卡丁車 e2e 一樣只在本機跑）
+- 兩人加一台簡單電腦車（房主的瀏覽器代跑），河濱兩圈。
+- GO 後 26 秒（超過 `RETIRE_AFTER_MS`）重啟。兩頁都各多開一個房間 socket（自己重連）、重新收到 frame、看得到另外兩台。
+- 第一個人完賽前沒有人被判退賽；兩個人的圈數在重啟後都繼續增加；比賽結束時兩人都有完賽時間，電腦車也完賽，或照一般規則在完賽後 10 秒內沒跑完而「未完賽」。
+- 為了讓測試看得到房間記的圈數，`__kartRace` 多了 `room`：每台車的圈數、退賽、完賽，每次排名更新時寫入。
+- 把 §30 的退賽修正改回舊的（`heard = lastAt ?? 0`），這支 e2e 會失敗。
