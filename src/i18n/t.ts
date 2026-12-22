@@ -150,7 +150,9 @@ function dropLangFromUrl(): void {
 export function initLanguage(): void {
   const forced = fromUrl()
   if (forced) writeStored(STORAGE_KEY, forced)
-  dropLangFromUrl()
+  // 2026-12-22: only once it is kept (read back): where storage is blocked (a private window), the
+  // address is all that keeps the language over a reload
+  if (forced === null || readStored(STORAGE_KEY) === forced) dropLangFromUrl()
   const stored = forced ?? readStored(STORAGE_KEY)
   apply(stored === 'en' || stored === 'zh-TW' ? stored : detectLanguage())
 }
