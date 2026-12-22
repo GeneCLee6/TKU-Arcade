@@ -1571,6 +1571,23 @@ async function measureJank(screenName, track, quality) {
   for (const cause of row.causes) {
     console.log(`  cause ${String(cause.count).padStart(4)} x  +${cause.excessMs} ms  ${cause.cause}   e.g. ${cause.examples.join(' | ')}`)
   }
+  // 2026-12-23 (§59, `--guest --to-end`): how the room counted the race, on the result it shows after
+  // the podium: each racer's note ("Finished in", or "Did not finish (n laps)": a racer the room dropped
+  // out, or whose laps it missed, reads so), against the guest's own count of the line's crossings
+  if (asGuest && host && args.includes('--to-end')) {
+    const own = await page.evaluate(() => window.__kartRace?.crossings ?? null).catch(() => null)
+    let notes = null
+    for (let i = 0; i < 40 && notes === null; i++) {
+      const text = await page.evaluate(() => document.body.innerText).catch(() => '')
+      const lines = text.split('\n').map((one) => one.trim()).filter(Boolean)
+      if (lines.some((one) => /^(Finished in|Did not finish)/.test(one))) {
+        // Each note with the line before it (the racer's name)
+        notes = lines.flatMap((one, at) => (/^(Finished in|Did not finish)/.test(one) ? [`${lines[at - 1]}: ${one}`] : []))
+      } else await page.waitForTimeout(3000)
+    }
+    rows.push({ scene: 'guest-end', notes, crossings: own })
+    console.log(`  the room's result: ${JSON.stringify(notes)}; the guest's own line crossings at the race's end ${own} (laps done ${own === null ? '-' : Math.max(0, own - 1)} of ${lapsOption})`)
+  }
   await context.close()
   await hostContext?.close()
   hostContext = null
