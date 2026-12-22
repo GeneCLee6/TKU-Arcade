@@ -1,10 +1,24 @@
 // 2026-12-23: hooks for the browser tests only. `import.meta.env.DEV` is true under the Vite dev
 // server (the e2e runs, CI's included) and replaced by false in `vite build`, which then drops this
 // whole branch: the deployed Worker has no such path (scripts/check-test-hooks.mjs looks for it in the
-// built Worker, and CI fails if it is there). Answered to this machine only, besides.
+// built Worker, and CI fails if it is there). Read as `import.meta.env?.DEV === true`: without Vite
+// (plain `wrangler dev`) there is no `import.meta.env`, and that is not the dev server. Answered to
+// this machine only, besides: a loopback address, or with none given, a request to localhost itself.
 import { clientAddress, isLoopback } from './address.ts'
 import { isRoomId } from '../shared/room-id.ts'
 import type { Env } from './app.ts'
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+/**
+ * 2026-12-23: a loopback address; or, where none is given (the dev server gives none), a request
+ * addressed to this machine by name (Host). Anything else, never
+ */
+export function fromThisMachine(request: Request, url: URL): boolean {
+  const address = clientAddress(request)
+  if (address !== null) return isLoopback(address)
+  return LOCAL_HOSTS.has(url.hostname)
+}
 
 /** The path's beginning, which the built Worker must not contain */
 export const TEST_HOOK_PREFIX = '/api/test-hooks/'
@@ -17,10 +31,7 @@ const RESTART_PATH = /^\/api\/test-hooks\/rooms\/([^/]+)\/restart$/
  * (RoomDO's `fetch`, at an address no socket comes in on)
  */
 export async function handleTestHook(request: Request, env: Env, url: URL): Promise<Response> {
-  const address = clientAddress(request)
-  if (!import.meta.env.DEV || (address !== null && !isLoopback(address))) {
-    return new Response('Not found', { status: 404 })
-  }
+  if (import.meta.env?.DEV !== true || !fromThisMachine(request, url)) return new Response('Not found', { status: 404 })
   const match = RESTART_PATH.exec(url.pathname)
   if (request.method !== 'POST' || !match || !isRoomId(match[1])) return new Response('Not found', { status: 404 })
   const room = env.ROOM.get(env.ROOM.idFromName(match[1]))

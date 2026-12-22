@@ -168,7 +168,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     return handleRooms(request, env, url)
   }
   // 2026-12-23: the browser tests' hooks, under the dev server only (worker/testHooks.ts)
-  if (import.meta.env.DEV && url.pathname.startsWith(TEST_HOOK_PREFIX)) return handleTestHook(request, env, url)
+  if (import.meta.env?.DEV === true && url.pathname.startsWith(TEST_HOOK_PREFIX)) return handleTestHook(request, env, url)
   if (url.pathname.startsWith('/api/codes/')) return handleRoomCode(request, env, url)
   if (url.pathname === '/api/lobby') return handleLobby(request, env, url)
   if (url.pathname === '/api/voice') return handleVoice(request, env)
