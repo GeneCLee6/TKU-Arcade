@@ -201,7 +201,8 @@ function countWebGL() {
   // Bytes a texel by internal format (RGBA16F, RGBA32F, R11F_G11F_B10F, RGBA8, RGB8, DEPTH24,
   // DEPTH24_STENCIL8, SRGB8_ALPHA8, R8, R16F, RG8, RG16F, ..., ALPHA, RGB, RGBA)
   // 2026-12-08 (docs/KART-PERF.md §36, `--gpu`): the GPU's time from one requestAnimationFrame to the
-  // next (EXT_disjoint_timer_query_webgl2 on the context that last drew), [page ms, GPU ms] pairs
+  // next (EXT_disjoint_timer_query_webgl2 on the context that last drew), [page ms, GPU ms] pairs.
+  // 2026-12-23 (§57): and the race's phase as the frame began (`--scene long` counts racing frames only)
   let lastDrawn = null
   let open = null
   const pending = []
@@ -209,13 +210,13 @@ function countWebGL() {
   window.__gpuTimes = gpuTimes
   const timeGpu = (now) => {
     for (let i = 0; i < pending.length; ) {
-      const { gl, ext, query, at } = pending[i]
+      const { gl, ext, query, at, phase } = pending[i]
       if (!gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) {
         i++
         continue
       }
       if (!gl.getParameter(ext.GPU_DISJOINT_EXT) && gpuTimes.length < 60000) {
-        gpuTimes.push([at, gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6])
+        gpuTimes.push([at, gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6, phase])
       }
       gl.deleteQuery(query)
       pending.splice(i, 1)
@@ -231,7 +232,7 @@ function countWebGL() {
     if (!ext) return
     const query = gl.createQuery()
     gl.beginQuery(ext.TIME_ELAPSED_EXT, query)
-    open = { gl, ext, query, at: now }
+    open = { gl, ext, query, at: now, phase: window.__kartSpike?.jank?.phase ?? null }
   }
   const BYTES = {
     0x881a: 8, 0x8814: 16, 0x8c3a: 4, 0x8058: 4, 0x8051: 4, 0x81a6: 4, 0x88f0: 4, 0x8c43: 4,
@@ -2000,11 +2001,13 @@ function longCounter() {
   const minutes = (window.__longMinutes = [])
   let before = null
   const tick = (at) => {
-    if (before !== null && window.__longFrom != null && window.__kartSpike?.jank?.phase === 'racing') {
+    // (§57: not while the measuring forces a collection, `__holding`)
+    if (before !== null && window.__longFrom != null && !window.__holding && window.__kartSpike?.jank?.phase === 'racing') {
       const gap = at - before
       const minute = Math.floor((at - window.__longFrom) / 60_000)
-      const row = (minutes[minute] ??= { frames: 0, over33: 0, over50: 0, hist: new Array(201).fill(0) })
+      const row = (minutes[minute] ??= { frames: 0, ms: 0, over33: 0, over50: 0, hist: new Array(201).fill(0) })
       row.frames++
+      row.ms += gap
       if (gap > 33) row.over33++
       if (gap > 50) row.over50++
       row.hist[Math.min(200, Math.round(gap))]++
@@ -2029,7 +2032,8 @@ async function measureLong(screenName, quality) {
   const minutes = Number(option('minutes', '30'))
   const laps = option('race-laps', '3')
   const track = tracks[0]
-  const started = Date.now()
+  // §57: one start for all of it, the page's `__longFrom` (set below), on the wall clock
+  let started = Date.now()
   const elapsed = () => (Date.now() - started) / 60_000
   await page.goto(`${base}/kart?autopilot`)
   await page.getByTestId('kart-hud').waitFor({ timeout: 60_000 })
@@ -2040,7 +2044,10 @@ async function measureLong(screenName, quality) {
   await setup.getByTestId('kart-bots-count').selectOption(bots)
   await setup.getByTestId('kart-bots-mode').selectOption('items')
   await setup.getByTestId('kart-bots-laps').selectOption(laps)
-  await page.evaluate(() => (window.__longFrom = performance.now()))
+  started = await page.evaluate(() => {
+    window.__longFrom = performance.now()
+    return performance.timeOrigin + window.__longFrom
+  })
   const newRace = async (start) => {
     await page.evaluate(() => (window.__kartSpikeBefore = window.__kartSpike ?? null))
     await start()
@@ -2054,7 +2061,8 @@ async function measureLong(screenName, quality) {
     while (sampling) {
       const now = await page.evaluate(() => {
         const render = window.__kartSpike?.render
-        const times = (window.__gpuTimes ?? []).splice(0).map(([, ms]) => ms)
+        // §57: racing frames only (the results and the podium draw far less)
+        const times = (window.__gpuTimes ?? []).splice(0).filter(([, , phase]) => phase === 'racing').map(([, ms]) => ms)
         return { ratio: render?.pixelRatio ?? null, shed: render?.shed ?? null, phase: window.__kartSpike?.jank?.phase ?? null, times }
       }).catch(() => null)
       if (now) {
@@ -2067,6 +2075,14 @@ async function measureLong(screenName, quality) {
   // Every 5 minutes: what the page holds
   const holds = []
   const hold = async () => {
+    // §57: what is still held, not what waits for the collector (the frames meanwhile not counted)
+    await page.evaluate(() => (window.__holding = true)).catch(() => {})
+    for (let i = 0; i < 2; i++) {
+      await cdp.send('HeapProfiler.collectGarbage')
+      await page.waitForTimeout(250)
+    }
+    await page.waitForTimeout(500)
+    await page.evaluate(() => (window.__holding = false)).catch(() => {})
     const { metrics } = await cdp.send('Performance.getMetrics')
     const value = (name) => metrics.find((one) => one.name === name)?.value ?? 0
     const page_ = await page.evaluate(() => ({ gl: window.__webgl(), render: window.__kartSpike?.render ?? null })).catch(() => ({ gl: {}, render: null }))
@@ -2078,11 +2094,12 @@ async function measureLong(screenName, quality) {
     console.log(`  holds at ${holds.at(-1).at} min (${holds.at(-1).wall}): ${JSON.stringify(holds.at(-1))}`)
   }
   let nextHold = 0
+  // (In a race, five seconds in, so that each holds the same: not on the results)
+  const inRace = () => page.waitForFunction(() => window.__kartSpike?.jank?.phase === 'racing' && window.__kartSpike.jank.race > 5, undefined, { timeout: 180_000, polling: 500 })
   const holding = (async () => {
     while (sampling) {
       if (elapsed() >= nextHold) {
-        // (In a race, so that each holds the same: not on the results)
-        await page.waitForFunction(() => window.__kartSpike?.jank?.phase === 'racing' && window.__kartSpike.jank.race > 5, undefined, { timeout: 180_000, polling: 500 }).catch(() => {})
+        await inRace().catch(() => {})
         await hold().catch(() => {})
         nextHold += 5
       }
@@ -2110,11 +2127,17 @@ async function measureLong(screenName, quality) {
   sampling = false
   await sampler
   await holding
+  // (The frames counted up to here: the race below is only for the last holds)
+  const counted = await page.evaluate(() => window.__longMinutes.map((row) => row ?? null))
+  const end = elapsed()
+  // §57: the last one too in a race, five seconds into one more (not on the results, while the race
+  // just over is still being put away)
+  await newRace(() => page.getByTestId('kart-bots-again').click())
+  await inRace()
   await hold()
   // By five minutes: the frames while racing, the GPU, the pixel ratio and the shed level
-  const counted = await page.evaluate(() => window.__longMinutes.map((row) => row ?? null))
   const windows = []
-  for (let from = 0; from < Math.ceil(elapsed()); from += 5) {
+  for (let from = 0; from < Math.ceil(end); from += 5) {
     const rowsIn = counted.slice(from, from + 5).filter(Boolean)
     const frames = rowsIn.reduce((sum, row) => sum + row.frames, 0)
     const hist = new Array(201).fill(0)
@@ -2128,7 +2151,8 @@ async function measureLong(screenName, quality) {
         break
       }
     }
-    const racingMinutes = frames / 60 / 60
+    // §57: the frames' own intervals summed (not 16.7 ms each)
+    const racingMinutes = rowsIn.reduce((sum, row) => sum + row.ms, 0) / 60_000
     const gpuIn = gpu.filter(([at]) => at >= from && at < from + 5).map(([, ms]) => ms).sort((a, b) => a - b)
     const trailIn = trail.filter(([at, , , phase]) => at >= from && at < from + 5 && phase === 'racing')
     const ratios = trailIn.map(([, ratio]) => ratio).filter((ratio) => ratio != null)
@@ -2140,13 +2164,14 @@ async function measureLong(screenName, quality) {
       over50: rowsIn.reduce((sum, row) => sum + row.over50, 0), p99,
       ratio: ratios.length ? [Math.min(...ratios), Math.max(...ratios)] : null, shed: sheds.length ? [Math.min(...sheds), Math.max(...sheds)] : null,
       gpuP50: quantile(gpuIn, 0.5), gpuP95: quantile(gpuIn, 0.95),
+      over33ByMinute: counted.slice(from, from + 5).map((one) => one?.over33 ?? null),
     }
     windows.push(row)
     rows.push(row)
-    console.log(`long ${String(from).padStart(2)}-${String(from + 5).padEnd(2)} min: racing ${row.racingMinutes} min, over 33 ms ${row.over33PerMinute} a minute (over 50: ${row.over50}), p99 ${row.p99} ms, ratio ${JSON.stringify(row.ratio)}, shed ${JSON.stringify(row.shed)}, GPU ms p50 ${row.gpuP50} p95 ${row.gpuP95}`)
+    console.log(`long ${String(from).padStart(2)}-${String(from + 5).padEnd(2)} min: racing ${row.racingMinutes} min, over 33 ms ${row.over33PerMinute} a minute (over 50: ${row.over50}), p99 ${row.p99} ms, ratio ${JSON.stringify(row.ratio)}, shed ${JSON.stringify(row.shed)}, GPU ms p50 ${row.gpuP50} p95 ${row.gpuP95}; over 33 ms by minute ${JSON.stringify(row.over33ByMinute)}`)
   }
   rows.push({ scene: 'long', holds, trail, races })
-  console.log(`  ${races} races in ${elapsed().toFixed(1)} min; started ${new Date(started).toISOString()}`)
+  console.log(`  ${races} races in ${end.toFixed(1)} min; started ${new Date(started).toISOString()}`)
   console.log(`  pixel ratio / shed changes: ${trail.filter((one, i) => i === 0 || one[1] !== trail[i - 1][1] || one[2] !== trail[i - 1][2]).map(([at, ratio, shed]) => `${ratio}/${shed}@${at}`).join(' ')}`)
   await context.close()
 }
