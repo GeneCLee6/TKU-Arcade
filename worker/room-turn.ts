@@ -20,7 +20,7 @@ import {
   type Viewer,
 } from '../shared/games/types.ts'
 import type { JsonValue } from '../shared/patch.ts'
-import type { TimerInfo } from '../shared/protocol.ts'
+import type { CoverableSeat, TimerInfo } from '../shared/protocol.ts'
 
 /**
  * A countdown the game's state asked for, with the time the room gave it. `spent` once it has fired:
@@ -213,6 +213,48 @@ export function coverOptions(
   } catch (error) {
     logFailure(module, 'cover', error)
     return null
+  }
+}
+
+/**
+ * The seats the game is waiting for whose player is absent or gone (`vacated`), and what the host
+ * can do for each. 2026-12-22: a seat with legal actions but neither a skip nor a proxy is the game
+ * standing still only when nothing else moves it on: no countdown running (the end of a round in
+ * tiles, wasabi, secret-scroll moves on by itself) and no other seat present with a move of its own
+ * (word-bridge's setup: anyone there may begin). Otherwise listing it would tell the host the game
+ * cannot go on (`room.cover.cannotContinue`) when it is only between rounds
+ */
+export function coverableSeats(
+  module: AnyGameModule,
+  game: StoredGame,
+  vacated: (seat: SeatId) => boolean,
+): CoverableSeat[] {
+  const coverable: CoverableSeat[] = []
+  let othersMove: boolean | null = null
+  for (const { id: seat } of game.seats) {
+    if (!vacated(seat)) continue
+    const options = coverOptions(module, game, seat)
+    if (!options) continue
+    const skip = options.skip !== null
+    const proxy = options.proxy.length > 0
+    if (!skip && !proxy) {
+      if (game.timers.some((timer) => !timer.spent)) continue
+      othersMove ??= game.seats.some(
+        (other) => !vacated(other.id) && hasMoves(module, game, other.id),
+      )
+      if (othersMove) continue
+    }
+    coverable.push({ seat, skip, proxy })
+  }
+  return coverable
+}
+
+function hasMoves(module: AnyGameModule, game: StoredGame, seat: SeatId): boolean {
+  try {
+    return module.legalActions(game.match.state, seat).length > 0
+  } catch (error) {
+    logFailure(module, 'cover', error)
+    return false
   }
 }
 
