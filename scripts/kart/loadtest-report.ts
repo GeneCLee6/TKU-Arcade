@@ -218,6 +218,9 @@ export interface BotTally {
   raceDown: DownTraffic
   /** Same-process relay time of every frame this bot received: sent → received, ms */
   relayMs: number[]
+  /** 2026-12-23 (KART-NETCODE §31): of those, the frames that arrived near a state change, and the rest */
+  relayNearWriteMs?: number[]
+  relayAwayMs?: number[]
   /** The same, by the synced clock: arrival (server time) − the frame's tick time, ms */
   tickMs: number[]
   /** Clock ping round trips, ms */
@@ -307,6 +310,8 @@ export interface Report {
     upPerSecond: Distribution
     downPerSecond: Distribution
     relayMs: Distribution
+    relayNearWriteMs: Distribution
+    relayAwayMs: Distribution
     tickMs: Distribution
     rttMs: Distribution
     /** Spread of the bots' clock offsets: they share one clock, so this is the sync error, ms */
@@ -388,6 +393,8 @@ export function buildReport(run: RunInfo, tallies: readonly BotTally[]): Report 
       upPerSecond: distribution(bots.map((bot) => bot.upPerSecond)),
       downPerSecond: distribution(bots.map((bot) => bot.downPerSecond)),
       relayMs: distribution(tallies.flatMap((bot) => bot.relayMs)),
+      relayNearWriteMs: distribution(tallies.flatMap((bot) => bot.relayNearWriteMs ?? [])),
+      relayAwayMs: distribution(tallies.flatMap((bot) => bot.relayAwayMs ?? [])),
       tickMs: distribution(tallies.flatMap((bot) => bot.tickMs)),
       rttMs: distribution(tallies.flatMap((bot) => bot.rttMs)),
       offsetSpreadMs:
@@ -450,6 +457,7 @@ export function formatReport(report: Report): string {
     `- Room: ${summary.roomInPerSecond} frames/s in, ${summary.roomOutPerSecond} out in ${summary.roomOutMessagesPerSecond} messages/s`,
     `- Relay (same clock) ms p50/p95/p99/max: ${pcts(summary.relayMs)} / ${show(summary.relayMs.max)}`,
     `- Relay by synced clock (tick) ms p50/p95/p99: ${pcts(summary.tickMs)}`,
+    `- Relay near a state change (a room write) / the rest, ms p50/p95/p99 (frames): ${pcts(summary.relayNearWriteMs)} (${summary.relayNearWriteMs.count}) / ${pcts(summary.relayAwayMs)} (${summary.relayAwayMs.count})`,
     `- Clock round trip ms p50/p95: ${show(summary.rttMs.p50)} / ${show(summary.rttMs.p95)}; offsets spread ${show(summary.offsetSpreadMs)} ms`,
     `- Frames judged ${summary.framesSent}, dropped by the room ${summary.dropped} (${counts(summary.droppedWhy)}), lost after relay ${summary.partial}`,
     `- Laps agree with the room: ${summary.lapsAgree ? 'yes' : 'NO'}; all finished: ${summary.allFinished ? 'yes' : 'NO'}`,
@@ -463,4 +471,24 @@ export function formatReport(report: Report): string {
     )
   }
   return lines.join('\n')
+}
+
+/** Within this of a state change's arrival, a relayed frame counts as near a room write */
+export const NEAR_WRITE_MS = 25
+
+/**
+ * 2026-12-23 (KART-NETCODE §31): the relay times of frames that arrived near a state change (the room
+ * wrote its storage then; the output gate holds what is sent until the write is confirmed), and of
+ * the rest. Both lists in arrival order
+ */
+export function splitByWrites(relayMs: readonly number[], relayAt: readonly number[], patchAt: readonly number[]) {
+  const relayNearWriteMs: number[] = []
+  const relayAwayMs: number[] = []
+  let next = 0
+  relayAt.forEach((at, i) => {
+    while (next < patchAt.length && patchAt[next]! < at - NEAR_WRITE_MS) next++
+    const near = next < patchAt.length && patchAt[next]! <= at + NEAR_WRITE_MS
+    ;(near ? relayNearWriteMs : relayAwayMs).push(relayMs[i]!)
+  })
+  return { relayNearWriteMs, relayAwayMs }
 }
