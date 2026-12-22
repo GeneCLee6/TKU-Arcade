@@ -107,6 +107,11 @@ export interface Resolution {
   /** The lowest ratio whose trial failed, and how many more seconds it stays out of reach */
   readonly cap: number
   readonly capped: number
+  /**
+   * The ratio the failed trials in a row were at (Infinity: none): only a trial passed there or higher
+   * ends them (2026-12-22, §51)
+   */
+  readonly failedAt: number
   /** Seconds still not counted: the race has just come on screen */
   readonly grace: number
   /** The ratio the race is known to hold: where it opened, or the lowest it has had to step down to */
@@ -154,6 +159,7 @@ export function startResolution(
     trial: 0,
     blockFor: BLOCK_SECONDS,
     cap: Infinity,
+    failedAt: Infinity,
     capped: 0,
     grace,
     base: lower ? from : top,
@@ -202,6 +208,16 @@ export function reachOf(top: number, times: readonly number[]): number {
   return top * Math.sqrt(GPU_LIMIT_MS / quickest)
 }
 
+/** §51: frames timed when a canvas too small to time before the race has grown big enough */
+export const RETIME_FRAMES = 2
+
+/** The smallest ratio, from the quality's own and the floor's share (`floorShare`) */
+export const floorRatio = (top: number, share: number): number => round(top * share)
+
+/** GPU times taken at `ratio`, as if at `top`: the pixels go as the ratio squared */
+export const asAtTop = (times: readonly number[], ratio: number, top: number): number[] =>
+  times.map((time) => time * (top / ratio) ** 2)
+
 /** A canvas this much bigger or smaller (by area) than when the GPU was timed is timed again (§49) */
 export const RESIZED = 0.2
 
@@ -243,9 +259,14 @@ export function nextResolution(state: Resolution, frameSeconds: number, share: n
   // On trial, short of steady is too slow: a step up that cannot hold 60 goes straight back
   const failed = state.trial > 0 && fps < STEADY_FPS
   // A trial passed with no failed one still in force: the failures in a row are over
-  const blockFor = state.trial > 0 && trial === 0 && !failed && cap === Infinity ? BLOCK_SECONDS : state.blockFor
+  // A trial passed at the ratio the failed ones were at, or above: the failures in a row are over. Not
+  // one a step lower (2026-12-22, §51: once the longer cap had run out, a pass there set blockFor back
+  // to 30, and the top's next failure kept it out for a minute, not eight)
+  const over = state.trial > 0 && trial === 0 && !failed && state.ratio >= state.failedAt
+  const blockFor = over ? BLOCK_SECONDS : state.blockFor
+  const failedAt = over ? Infinity : state.failedAt
   const lost = Math.max(0, total - LOST_LEAK * seconds)
-  const held = { blocked, ceiling, starved: 0, trial, blockFor, cap, capped, lost, settled: true }
+  const held = { blocked, ceiling, starved: 0, trial, blockFor, cap, capped, failedAt, lost, settled: true }
   const fresh = { ...state, frames: 0, seconds: 0, ...held }
   if (fps < LOW_FPS || failed) {
     if (state.ratio <= floor) return { ...fresh, steady: 0, starved: state.starved + seconds, trial: 0 }
@@ -265,7 +286,14 @@ export function nextResolution(state: Resolution, frameSeconds: number, share: n
     if (!failed) return down
     // A failed trial: its ratio stays out of reach twice as long as the last failed one's
     const block = Math.min(MAX_BLOCK_SECONDS, state.blockFor * 2)
-    return { ...down, blocked: block, blockFor: block, cap: Math.min(cap, state.ratio), capped: block }
+    return {
+      ...down,
+      blocked: block,
+      blockFor: block,
+      cap: Math.min(cap, state.ratio),
+      capped: block,
+      failedAt: Math.min(state.failedAt, state.ratio),
+    }
   }
   // Fast enough by the second, but at the limit: back to the step before, and not here again for long
   // (2026-12-22, §49: a failed trial's longer cap still in force stays: the lower ratio, the longer time)

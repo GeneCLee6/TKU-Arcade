@@ -47,6 +47,9 @@ import {
   reachOf,
   rescaled,
   RESIZED,
+  RETIME_FRAMES,
+  asAtTop,
+  floorRatio,
   SHED_SECONDS,
   startResolution,
 } from './resolution.ts'
@@ -753,21 +756,22 @@ export function* kartSceneSteps(
   /** Waits until the GPU has done all it was asked for */
   const finishGpu = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
   /** What the GPU takes for a frame at the top ratio, a few times over, ms (Scene `gauge`) */
-  const timeGpu = () => {
+  /** (`stay`: left at `at` after, for the caller to set the ratio it decides on) */
+  const timeGpu = (at = topRatio, frames = GAUGE_FRAMES, stay = false) => {
     const ratio = renderer.getPixelRatio()
-    if (ratio !== topRatio) {
-      renderer.setPixelRatio(topRatio)
+    if (ratio !== at) {
+      renderer.setPixelRatio(at)
       resize()
     }
     finishGpu()
     const times: number[] = []
-    for (let i = 0; i < GAUGE_FRAMES; i++) {
+    for (let i = 0; i < frames; i++) {
       present(0, 0, false)
       const asked = performance.now()
       finishGpu()
       times.push(performance.now() - asked)
     }
-    if (ratio !== topRatio) {
+    if (ratio !== at && !stay) {
       renderer.setPixelRatio(ratio)
       resize()
     }
@@ -783,18 +787,21 @@ export function* kartSceneSteps(
     const area = viewWidth * viewHeight
     const scale = area / gaugedArea
     gaugedArea = area
+    const share = floorShare(window.devicePixelRatio, topRatio, viewWidth, viewHeight)
     if (gaugeTimes.length === 0) {
       if (!gauged(topRatio, viewWidth, viewHeight)) return
-      gaugeTimes = timeGpu()
+      // §51: at the floor and for RETIME_FRAMES only, then as if at the top: four frames at the top of
+      // a 4K canvas, in the race, held it 317 ms
+      const floor = floorRatio(topRatio, share)
+      gaugeTimes = asAtTop(timeGpu(floor, RETIME_FRAMES, true), floor, topRatio)
     } else {
       gaugeTimes = gaugeTimes.map((time) => time * scale)
     }
-    const was = resolution.ratio
     resolution = rescaled(resolution, gaugeTimes, 1, {
-      share: floorShare(window.devicePixelRatio, topRatio, viewWidth, viewHeight),
+      share,
       grace: openingGrace(topRatio, viewWidth, viewHeight),
     })
-    if (resolution.ratio === was) return
+    if (resolution.ratio === renderer.getPixelRatio()) return
     renderer.setPixelRatio(resolution.ratio)
     resize()
   }
