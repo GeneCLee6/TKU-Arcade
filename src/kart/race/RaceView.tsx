@@ -548,7 +548,8 @@ export default function RaceView({
     return () => window.clearTimeout(timer)
   }, [note])
 
-  useEffect(() => {
+  // (Before the paint, as the corner's blur starts: the picture's fog starts with it)
+  useLayoutEffect(() => {
     if (fog === undefined) return
     fogFrom.current = performance.now()
     const timer = window.setTimeout(() => setFog(undefined), SHOT_TUNING.fogBlindMs)
@@ -648,7 +649,7 @@ export default function RaceView({
     <Page
       data-testid="kart-race"
       data-items={view.mode === 'items' || undefined}
-      data-fogged={fog !== undefined || undefined}
+      data-fogged={fog === undefined ? undefined : fog % 2 === 0 ? 'again' : 'true'}
       style={touch.shown ? touchSpace(touch.settings) : undefined}
     >
       <RaceBackdropOff />
@@ -869,6 +870,15 @@ const soften = keyframes`
   60% { filter: blur(2.25px); }
   100% { filter: blur(0); }
 `
+// The same blur under a name of its own: fog again before the last has cleared starts this one, so the
+// corner's blur starts over with the picture's (2026-12-22, docs/KART-PERF.md §49). Written a hair
+// differently (0px for 0), or styled-components would give it the first one's name
+const softenAgain = keyframes`
+  0% { filter: blur(0px); }
+  12% { filter: blur(3px); }
+  60% { filter: blur(2.25px); }
+  100% { filter: blur(0px); }
+`
 
 const Page = styled.main`
   position: fixed;
@@ -880,6 +890,13 @@ const Page = styled.main`
   /* In sea fog the scene blurs the picture itself (fogBlur.ts); this corner lies under the fog too */
   &[data-fogged] [data-fog-soft] {
     animation: ${soften} ${SHOT_TUNING.fogBlindMs}ms ease-out;
+  }
+
+  &[data-fogged='again'] [data-fog-soft] {
+    animation-name: ${softenAgain};
+  }
+
+  &[data-fogged] [data-fog-soft] {
 
     @media (prefers-reduced-motion: reduce) {
       animation: none;

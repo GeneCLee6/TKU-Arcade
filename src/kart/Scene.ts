@@ -44,6 +44,8 @@ import {
   openingGrace,
   openingRatio,
   reachOf,
+  rescaled,
+  RESIZED,
   SHED_SECONDS,
   startResolution,
 } from './resolution.ts'
@@ -362,6 +364,11 @@ export function* kartSceneSteps(
   // 2026-11-20 (resolution.ts): fewer pixels when the frames cannot keep up; not where the processor
   // draws (the browser tests), which never keeps up and whose pictures should stay as they are
   let resolution = software ? null : startResolution(topRatio)
+  // §49: the canvas's area (CSS pixels) when the GPU was timed (0: not yet) and the times, none on a
+  // canvas too small to time; a change of more than RESIZED since then times it again at the next frame
+  let gaugedArea = 0
+  let gaugeTimes: number[] = []
+  let regauge = false
   // 2026-12-01 (shed.ts): and less to draw on the processor when it is the processor that is slow
   const shed = software ? null : createShed()
   let shedding = SHEDDING[0]!
@@ -729,6 +736,7 @@ export function* kartSceneSteps(
     viewWidth = width
     viewHeight = height
     stale = true
+    if (gaugedArea > 0 && Math.abs((width * height) / gaugedArea - 1) > RESIZED) regauge = true
     renderer.setSize(width, height)
     post?.resize()
     camera.aspect = width / height
@@ -740,9 +748,63 @@ export function* kartSceneSteps(
   resize()
   /** Whether the frames are paced at a steady 30 (KartScene.steady) */
   const steady = () => shed !== null && steadyThirty(shed.level, loadSettings().frameRate)
+  const pixel = new Uint8Array(4)
+  /** Waits until the GPU has done all it was asked for */
+  const finishGpu = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+  /** What the GPU takes for a frame at the top ratio, a few times over, ms (Scene `gauge`) */
+  const timeGpu = () => {
+    const ratio = renderer.getPixelRatio()
+    if (ratio !== topRatio) {
+      renderer.setPixelRatio(topRatio)
+      resize()
+    }
+    finishGpu()
+    const times: number[] = []
+    for (let i = 0; i < GAUGE_FRAMES; i++) {
+      present(0, 0, false)
+      const asked = performance.now()
+      finishGpu()
+      times.push(performance.now() - asked)
+    }
+    if (ratio !== topRatio) {
+      renderer.setPixelRatio(ratio)
+      resize()
+    }
+    return times
+  }
+  /**
+   * §49: the canvas's area changed by more than RESIZED since the gauge. The times taken then, as if
+   * at the new size; a canvas too small to time then and big enough now is timed now (a stall, but
+   * where the canvas has just changed size, itself a long frame)
+   */
+  const retime = () => {
+    if (!resolution) return
+    const area = viewWidth * viewHeight
+    const scale = area / gaugedArea
+    gaugedArea = area
+    if (gaugeTimes.length === 0) {
+      if (!gauged(topRatio, viewWidth, viewHeight)) return
+      gaugeTimes = timeGpu()
+    } else {
+      gaugeTimes = gaugeTimes.map((time) => time * scale)
+    }
+    const was = resolution.ratio
+    resolution = rescaled(resolution, gaugeTimes, 1, {
+      share: floorShare(window.devicePixelRatio, topRatio, viewWidth, viewHeight),
+      grace: openingGrace(topRatio, viewWidth, viewHeight),
+    })
+    if (resolution.ratio === was) return
+    renderer.setPixelRatio(resolution.ratio)
+    resize()
+  }
   /** The frame rate's say on the pixel ratio (resolution.ts) */
   const tune = (frameSeconds: number) => {
     if (!resolution) return
+    if (regauge) {
+      regauge = false
+      retime()
+      return
+    }
     // §24: paced at 30, a frame on time is 33 ms: measured against 30 rather than 60
     const next = nextResolution(
       resolution,
@@ -1092,30 +1154,22 @@ export function* kartSceneSteps(
       if (!resolution || disposed) return
       const grace = openingGrace(topRatio, viewWidth, viewHeight)
       resolution = startResolution(topRatio, { grace })
+      gaugedArea = viewWidth * viewHeight
+      gaugeTimes = []
       if (!gauged(topRatio, viewWidth, viewHeight)) return
-      const pixel = new Uint8Array(4)
-      /** Waits until the GPU has done all it was asked for */
-      const finish = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
-      finish()
-      const times: number[] = []
-      for (let i = 0; i < GAUGE_FRAMES; i++) {
-        present(0, 0, false)
-        const asked = performance.now()
-        finish()
-        times.push(performance.now() - asked)
-      }
+      gaugeTimes = timeGpu()
       const share = floorShare(window.devicePixelRatio, topRatio, viewWidth, viewHeight)
       resolution = startResolution(topRatio, {
-        from: openingRatio(topRatio, times, share),
+        from: openingRatio(topRatio, gaugeTimes, share),
         grace,
-        reach: reachOf(topRatio, times),
+        reach: reachOf(topRatio, gaugeTimes),
       })
       if (resolution.ratio === topRatio) return
       renderer.setPixelRatio(resolution.ratio)
       resize()
       // (The smaller buffers made here too, not in the first frame on screen)
       present(0, 0, false)
-      finish()
+      finishGpu()
     },
     project: (points) => points.map(([x, y, z]) => onScreen(x, y, z)),
     tagPoints: (ids, above) =>

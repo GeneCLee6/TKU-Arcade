@@ -11,11 +11,23 @@ import {
   openingGrace,
   openingRatio,
   reachOf,
+  rescaled,
   SHED_SECONDS,
   startResolution,
   TRIAL_SECONDS,
   type Resolution,
 } from '../../src/kart/resolution.ts'
+
+/** STEADY_SECONDS and a frame: the steady time a step up waits for */
+const STEADY = 4
+
+/** A second at 60 with `lost` of its frames two refreshes long */
+function lossy(state: Resolution, lost: number): Resolution {
+  let next = state
+  for (let frame = 0; frame < 60 - 2 * lost; frame++) next = nextResolution(next, 1 / 60)
+  for (let frame = 0; frame < lost; frame++) next = nextResolution(next, 2 / 60)
+  return next
+}
 
 /** `seconds` of frames at `fps` */
 function run(state: Resolution, fps: number, seconds: number): Resolution {
@@ -110,6 +122,45 @@ describe('dynamic resolution (docs/KART-PERF.md)', () => {
       expect(state.ratio).toBe(below)
       state = run(state, 60, 2 * BLOCK_SECONDS)
       expect(state.ratio).toBe(top)
+    })
+
+    // §49: the step back for lost frames used to set the cap to its own ratio for its own 120 s,
+    // dropping a failed trial's longer one; a later trial then passed with no cap and reset blockFor
+    it('keeps a failed trial\'s longer cap through a step back for lost frames', () => {
+      let state = startResolution(top)
+      // Three failed trials at the top: its cap, out of reach for 240 s
+      state = run(state, 40, 1.05)
+      for (let tries = 0; tries < 3; tries++) {
+        // (Up as soon as its block is over, then a slow second on trial)
+        for (let second = 0; second < 600 && state.ratio < top; second++) state = run(state, 60, 1)
+        expect(state.trial).toBeGreaterThan(0)
+        state = run(state, 54, 1.05)
+        expect(state.ratio).toBe(below)
+      }
+      expect(state.blockFor).toBe(8 * BLOCK_SECONDS)
+      expect(state.capped).toBeGreaterThan(7 * BLOCK_SECONDS)
+      // A slow spell a step lower, then back up to `below`, its trial passed (the top's cap still on)
+      state = run(state, 40, 1.05)
+      expect(state.ratio).toBeLessThan(below)
+      state = run(state, 60, BLOCK_SECONDS + STEADY + TRIAL_SECONDS + 1)
+      expect(state.ratio).toBe(below)
+      expect(state.blockFor).toBe(8 * BLOCK_SECONDS)
+      // At `below`, two frames a second lost: back down for lost frames
+      const ratio = state.ratio
+      for (let second = 0; second < 10 && state.ratio === ratio; second++) state = lossy(state, 2)
+      expect(state.ratio).toBeLessThan(below)
+      // The cap keeps the lower ratio for the longer time: neither is tried sooner than its own
+      const capped = state.capped
+      expect(capped).toBeGreaterThan(LOST_BLOCK_SECONDS)
+      // Past the 120 s, not yet back, and the failed run not forgotten
+      state = run(state, 60, LOST_BLOCK_SECONDS + STEADY + TRIAL_SECONDS)
+      expect(state.ratio).toBeLessThan(below)
+      expect(state.blockFor).toBe(8 * BLOCK_SECONDS)
+      // Back to `below` only once the longer cap is over
+      let waited = LOST_BLOCK_SECONDS + STEADY + TRIAL_SECONDS
+      for (; waited < 600 && state.ratio < below; waited++) state = run(state, 60, 1)
+      expect(state.ratio).toBe(below)
+      expect(waited).toBeGreaterThanOrEqual(capped)
     })
 
     it('keeps a step up that holds, and forgets the failed ones after it', () => {
@@ -240,5 +291,33 @@ describe('dynamic resolution (docs/KART-PERF.md)', () => {
     for (let i = 0; i < 20; i++) state = nextResolution(state, 2)
     expect(state.ratio).toBe(1)
     expect(state.frames).toBe(0)
+  })
+
+  // 2026-12-22 (docs/KART-PERF.md §49): the GPU timed in a small window, the race then full screen
+  describe('a canvas resized after the gauge', () => {
+    const top = 1.5
+    // 9 ms at 1600x900@1.5: fits at the top there; 2.56 times the pixels full screen at 2560x1440
+    const times = [9, 9.4, 9.2, 9.1]
+    const scale = (2560 * 1440) / (1600 * 900)
+
+    it('opens lower when the canvas has grown, and reaches no higher than the bigger canvas allows', () => {
+      const small = startResolution(top, { from: openingRatio(top, times), reach: reachOf(top, times) })
+      expect(small.ratio).toBe(top)
+      const big = rescaled(small, times, scale, { grace: 2 })
+      expect(big.ratio).toBe(openingRatio(top, times.map((time) => time * scale)))
+      expect(big.ratio).toBeLessThan(top)
+      expect(big.reach).toBeCloseTo(small.reach / Math.sqrt(scale), 5)
+      expect(big.grace).toBe(2)
+      // The step above stays out of reach, as at any opening below the top
+      expect(big.ceiling).toBeGreaterThan(big.ratio)
+    })
+
+    it('never raises the ratio for a smaller canvas, only the reach', () => {
+      const down = run(startResolution(top, { reach: reachOf(top, times) }), 40, 1.05)
+      const smaller = rescaled(down, times, 1 / scale)
+      expect(smaller.ratio).toBe(down.ratio)
+      expect(smaller.reach).toBeGreaterThan(down.reach)
+      expect(smaller.blocked).toBe(down.blocked)
+    })
   })
 })
