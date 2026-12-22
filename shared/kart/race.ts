@@ -167,6 +167,13 @@ export interface Tracked {
    * there is taken, and the swap's count of gates with it
    */
   readonly warp?: Warp | null
+  /**
+   * 2026-12-23: not yet in step with the kart's own count since this was started (the race's start,
+   * or the room's memory lost mid-race: a restart of the room's server). Until then the kart's count
+   * is taken from any frame (not only the first) that is near the gate it says it last passed, within
+   * the laps the game has counted, or one more just over the line
+   */
+  readonly catchUp?: boolean
 }
 
 export const startTracking = (track: Track, slot: number): Tracked => ({
@@ -176,6 +183,7 @@ export const startTracking = (track: Track, slot: number): Tracked => ({
   nextGate: 0,
   crossings: 0,
   safe: gridSpot(track, slot),
+  catchUp: true,
 })
 
 export type Verdict =
@@ -197,6 +205,11 @@ export interface JudgeContext {
   readonly laps: number
   /** The kart's own speed cap (speedCapFor); SPEED_CAP, the fastest kart's, when left out */
   readonly speedCap?: number
+  /**
+   * 2026-12-23: the room's memory of the race was lost after GO (its server restarted): a kart that
+   * went over the line meanwhile may say so once (`Tracked.catchUp`)
+   */
+  readonly restored?: boolean
 }
 
 const near = (spots: readonly Spot[], x: number, z: number, reach: number) =>
@@ -308,7 +321,12 @@ export function judgeFrame(tracked: Tracked, frame: KartFrame, context: JudgeCon
   // The kart's own count, where the server's may have missed a gate or been forgotten
   const claimed = gatesPassed(frame.crossings, frame.nextGate, count)
   const counted = gatesPassed(progress.crossings, progress.nextGate, count)
-  const forgotten = last === null && lapsDone(frame.crossings) === context.laps
+  let catchUp = (tracked.catchUp ?? false) && progress.nextGate === tracked.nextGate && progress.crossings === tracked.crossings
+  // Forgotten (the first frame, or not in step since): the laps the game has, or (2026-12-23) one
+  // more for a kart just over the line (the gate it last passed is the line's)
+  const claimedLaps = lapsDone(frame.crossings)
+  const overTheLine = context.restored === true && claimedLaps === context.laps + 1 && frame.nextGate === 1 % count
+  const forgotten = (last === null || catchUp) && (claimedLaps === context.laps || overTheLine)
   if (frame.nextGate < count && (claimed === counted + 1 || (forgotten && claimed > counted))) {
     const passedAt = (frame.nextGate - 1 + count) % count
     // Any line of that gate: on a track with branches, the branch's stand-in too (2026-11-20)
@@ -323,9 +341,10 @@ export function judgeFrame(tracked: Tracked, frame: KartFrame, context: JudgeCon
         crossings: frame.crossings,
         safe: respawnNear(checkpoints, passedAt, frame.x, frame.z),
       }
-      if (lapsDone(progress.crossings) > before && !forgotten) {
+      if (lapsDone(progress.crossings) > before && (!forgotten || overTheLine)) {
         lapAt = Math.round((frame.tick / 60) * 1000)
       }
+      catchUp = false
     }
   }
   // A lap the game has not counted yet, and only the next one
@@ -341,6 +360,8 @@ export function judgeFrame(tracked: Tracked, frame: KartFrame, context: JudgeCon
       crossings: progress.crossings,
       safe: progress.safe,
       warp,
+      // In step once a gate has been counted, by the server or from the kart's count
+      ...(catchUp && progress.nextGate === tracked.nextGate && progress.crossings === tracked.crossings ? { catchUp: true } : {}),
     },
   }
 }

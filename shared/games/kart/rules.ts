@@ -188,6 +188,12 @@ type Memory = {
    * memory: then a kart at a crossing is taken to be on the lower road until its next frame
    */
   heights: Map<SeatId, number>
+  /**
+   * 2026-12-23: server time of the first frame this memory heard. Made again after GO, it was lost
+   * (the room's server restarted): a kart not heard since is given RETIRE_AFTER_MS from then, not
+   * from GO, and the karts' own counts are caught up with (race.ts `Tracked.catchUp`)
+   */
+  since?: number
 }
 
 const memoryOf = (memory: RealtimeMemory): Memory => {
@@ -689,6 +695,9 @@ export const kart: GameModule<KartState, KartAction, KartView, KartOptions> = {
     },
 
     frame(state, memory, seat, data, now) {
+      const remembered = memoryOf(memory)
+      remembered.since ??= now
+      const restored = state.goAt !== null && remembered.since > state.goAt
       const itemFrame = decodeItemFrame(data)
       if (itemFrame) {
         const actions =
@@ -723,6 +732,7 @@ export const kart: GameModule<KartState, KartAction, KartView, KartOptions> = {
         now,
         goAt: state.goAt,
         laps: racer.lapMs.length,
+        restored,
         // e10-t05a: held to its own kart's top speed, which the frame names (a faster kart is not a bug)
         speedCap: speedCapFor(loadoutOfByte(frame.body).kart),
       })
@@ -781,7 +791,7 @@ export const kart: GameModule<KartState, KartAction, KartView, KartOptions> = {
       if (state.phase === 'racing' && state.goAt !== null) {
         for (const other of state.racers) {
           if (other.seat === seat || done(other)) continue
-          const heard = tracked.get(other.seat)?.lastAt ?? 0
+          const heard = tracked.get(other.seat)?.lastAt ?? remembered.since
           if (now - Math.max(heard, state.goAt) > RETIRE_AFTER_MS) {
             actions.push({ t: 'retire', seat: other.seat })
           }
