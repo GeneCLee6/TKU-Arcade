@@ -84,6 +84,17 @@ export default function SilentTableScreen({ room, game }: GameScreenProps) {
     room.act({ type: 'ready' })
   }
 
+  // 2026-12-22: a chip, likewise, once until the moves on offer change (the room's answer). No timer:
+  // a second tap meanwhile would only be refused (noSuchChip, noChipThere), and in a game played
+  // without talking a red toast reads as something gone wrong
+  const [chipSentAt, setChipSentAt] = useState<string | null>(null)
+  if (chipSentAt !== null && chipSentAt !== legalKey) setChipSentAt(null)
+  const takeChip = (action: SilentTableAction) => {
+    if (chipSentAt === legalKey) return
+    setChipSentAt(legalKey)
+    room.act(action)
+  }
+
   const previous = useRef(state)
   const [news, setNews] = useState<TableNews | null>(null)
   useEffect(() => {
@@ -166,7 +177,7 @@ export default function SilentTableScreen({ room, game }: GameScreenProps) {
                 you={you}
                 legal={legal}
                 nameOf={nameOf}
-                onAct={(action) => room.act(action)}
+                onAct={takeChip}
               />
             </>
           )}

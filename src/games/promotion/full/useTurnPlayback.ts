@@ -62,9 +62,15 @@ export function nextTurnPlayback(
   count: number,
   last: FullLastTurn | null,
   reducedMotion: boolean,
+  /**
+   * 2026-12-22: the decision this turn brought is yours, and its countdown runs from now (the room's
+   * `timersFull`): what is left of the turn is not played, so the card shows at once. A turn with two
+   * throws, two moves and silver plays 6.8 s, two thirds of the shortest decision (10 s)
+   */
+  hurry = false,
 ): TurnPlayback {
-  if (count === current.count) return current
-  const played = count === current.count + 1 && last !== null && !reducedMotion
+  if (count === current.count) return hurry && current.beat !== null ? { ...current, beat: null } : current
+  const played = count === current.count + 1 && last !== null && !reducedMotion && !hurry
   return { count, at: 0, beat: played ? (beatsOf(last)[0] ?? null) : null }
 }
 
@@ -79,12 +85,14 @@ export function useTurnPlayback(
   over: boolean,
   reducedMotion: boolean,
   acts?: number,
+  /** Your decision is waiting on this turn (`nextTurnPlayback`): the rest of it is not played */
+  hurry = false,
 ): TurnPlayback {
   const count = turnCount(players, acts)
   const [playback, setPlayback] = useState<TurnPlayback>({ count, at: 0, beat: null })
 
   // During render, as React asks for state that follows a prop: no frame shows the end of a turn first
-  const next = nextTurnPlayback(playback, count, last, reducedMotion)
+  const next = nextTurnPlayback(playback, count, last, reducedMotion, hurry)
   if (next !== playback) setPlayback(next)
 
   const kind = next.beat?.kind ?? null

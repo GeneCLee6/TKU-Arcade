@@ -83,10 +83,18 @@ export function cellLooks(view: WbView): CellLook[] {
 }
 
 /**
- * What a button press waits on: the room's answer changes one of these
+ * What a button press waits on: the room's answer changes one of these. 2026-12-22: and, in setup,
+ * the partnerships and their givers (a shuffle writes no log, and may leave your own moves the same)
  */
 export const answerKey = (view: WbView, legal: unknown): string =>
-  JSON.stringify([view.phase, view.turn, view.picks, view.log.length, legal])
+  JSON.stringify([
+    view.phase,
+    view.turn,
+    view.picks,
+    view.log.length,
+    legal,
+    view.mode === 'teams' ? [view.teams, view.givers] : null,
+  ])
 
 type ClueEntry = Extract<WbLogEntry, { kind: 'clue' }>
 type PickEntry = Extract<WbLogEntry, { kind: 'pick' }>

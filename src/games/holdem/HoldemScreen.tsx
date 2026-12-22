@@ -95,7 +95,9 @@ export default function HoldemScreen({ room, game }: GameScreenProps) {
       <Stage>
         <TableCaption id={caption?.id ?? null} text={caption?.text ?? ''} tone={caption?.tone} />
         <Table view={view} nameOf={nameOf} toAct={toAct} winning={winning} />
-        <YourHand view={view} winning={winning} over={game.over} onAct={send} />
+        {/* Sitting out and the vote to stop go straight to the room: they change no bet (`answerKey`
+            would not move), so they must not hold the bet bar back for ANSWER_WAIT_MS */}
+        <YourHand view={view} winning={winning} over={game.over} onAct={room.act} />
         {view.last !== null && view.last.hand === view.hand && <HandResult view={view} names={names} winning={winning} />}
         <Note>{t('games.holdem.ui.playChips')}</Note>
       </Stage>

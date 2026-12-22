@@ -263,6 +263,27 @@ describe('the chips', () => {
     expect(room.act).toHaveBeenCalledWith({ type: 'takeFrom', seat: 1 })
   })
 
+  // 2026-12-22: a second tap before the room answers would be refused, with a red toast
+  it('sends one chip until the moves on offer change, then takes the next tap', () => {
+    const room = parts()
+    const { rerender } = render(screenOf(room, projection(state(), FREE)))
+    fireEvent.click(chipButton('Take chip 2'))
+    fireEvent.click(chipButton('Take chip 2'))
+    fireEvent.click(chipButton('Take chip 1'))
+    expect(room.act).toHaveBeenCalledOnce()
+    expect(room.act).toHaveBeenCalledWith({ type: 'takeChip', chip: 2 })
+    // The answer: chip 2 is yours now, and what you may do has changed
+    const after = state({ players: [player(0, { chip: 2 }), player(1), player(2)], tableChips: [1, 3] })
+    const legal: SilentTableAction[] = [
+      { type: 'takeChip', chip: 1 },
+      { type: 'takeChip', chip: 3 },
+    ]
+    rerender(screenOf(room, projection(after, legal)))
+    fireEvent.click(chipButton('Take chip 3'))
+    expect(room.act).toHaveBeenCalledTimes(2)
+    expect(room.act).toHaveBeenLastCalledWith({ type: 'takeChip', chip: 3 })
+  })
+
   it('goes by what the server allows: no legal action, nothing sent', () => {
     const room = parts()
     const view = state({ players: [player(0, { chip: 1, movesLeft: 0 }), player(1, { chip: 3 }), player(2)] })

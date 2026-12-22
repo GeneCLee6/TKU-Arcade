@@ -31,10 +31,17 @@ export function AnswerForm({ sent, onSend }: AnswerFormProps) {
   const problem = text === '' ? null : answerProblem(text)
   const unchanged = text === '' || text === sent
   const count = [...text].length
+  // 2026-12-22: sent once until the room's answer (`sent` changes): the last answer in ends the
+  // phase, and a second press of it would only be refused, with a red toast. Typing again lets it go,
+  // in case the room refused this one
+  const [askedOver, setAskedOver] = useState<{ sent: string | null } | null>(null)
+  if (askedOver !== null && askedOver.sent !== sent) setAskedOver(null)
+  const asked = askedOver !== null
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (unchanged) return
+    if (unchanged || asked) return
+    setAskedOver({ sent })
     onSend(draft)
   }
 
@@ -47,7 +54,10 @@ export function AnswerForm({ sent, onSend }: AnswerFormProps) {
         <BigInput
           id={`${id}-input`}
           value={draft}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => {
+            setDraft(event.target.value)
+            setAskedOver(null)
+          }}
           placeholder={t('games.spectrum.ui.answerPlaceholder')}
           autoComplete="off"
           enterKeyHint="send"
@@ -63,7 +73,7 @@ export function AnswerForm({ sent, onSend }: AnswerFormProps) {
         <FieldError id={`${id}-problem`} role="alert">
           {problem !== null && t(problem, { max: MAX_ANSWER_LENGTH })}
         </FieldError>
-        <Button type="submit" disabled={unchanged}>
+        <Button type="submit" disabled={unchanged || asked}>
           {t(sent === null ? 'games.spectrum.ui.send' : 'games.spectrum.ui.change')}
         </Button>
         {sent !== null && (

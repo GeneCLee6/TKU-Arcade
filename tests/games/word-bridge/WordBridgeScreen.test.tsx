@@ -103,6 +103,37 @@ describe('setup', () => {
     expect(screen.getByRole('button', { name: 'Deal the words' })).toBeDisabled()
   })
 
+  // 2026-12-22: a shuffle writes no log and may leave you on the same side with the same moves; the
+  // new sides are the answer, so Deal comes back at once, not after ANSWER_WAIT_MS
+  it('takes new sides that leave your own moves the same as the answer to a shuffle', () => {
+    const state = start()
+    if (state.mode !== 'teams') throw new Error('a team game')
+    const me = 2
+    const room = parts(NAMES[me], state.players.length)
+    const screenFor = (now: WbState) => {
+      const game = projection(now, me)
+      return (
+        <MemoryRouter>
+          <ToastProvider>
+            <WordBridgeScreen room={{ ...room, view: { ...room.view, game } }} game={game} />
+          </ToastProvider>
+        </MemoryRouter>
+      )
+    }
+    const { rerender } = render(screenFor(state))
+    const legalBefore = wordBridge.legalActions(state, me)
+    fireEvent.click(screen.getByRole('button', { name: 'Random sides' }))
+    expect(room.act).toHaveBeenCalledWith({ type: 'shuffle' })
+    expect(screen.getByRole('button', { name: 'Deal the words' })).toBeDisabled()
+    // The other side's caller changed; you are where you were, with the same moves
+    const other = state.teams.ns.includes(me) ? 'ew' : 'ns'
+    const swapped = state.teams[other].find((seat) => seat !== state.givers[other])!
+    const after = { ...state, givers: { ...state.givers, [other]: swapped } }
+    expect(wordBridge.legalActions(after, me)).toEqual(legalBefore)
+    rerender(screenFor(after))
+    expect(screen.getByRole('button', { name: 'Deal the words' })).toBeEnabled()
+  })
+
   it('lets three choose the key holders', () => {
     show(start(3), 2)
     expect(screen.getByTestId('wb-setup')).toHaveTextContent('Key holders')

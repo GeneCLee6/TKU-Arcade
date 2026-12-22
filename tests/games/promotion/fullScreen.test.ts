@@ -268,6 +268,19 @@ describe('a turn played out beat by beat', () => {
     expect(nextTurnPlayback(idle, 3, turn, false)).toBe(idle)
   })
 
+  // 2026-12-22: the decision's countdown runs from the moment it is asked; this turn plays 6.8 s
+  it('plays nothing more of a turn that left a decision to you, so the card shows at once', () => {
+    const idle = { count: 3, at: 0, beat: null }
+    const played = beatsOf(turn).reduce((ms, beat) => ms + { throw: 750, read: 900, move: 650, pay: 2200 }[beat.kind], 0)
+    expect(played).toBe(6800)
+    expect(nextTurnPlayback(idle, 4, turn, false, true).beat).toBeNull()
+    // Asked in the middle of it: the rest is dropped
+    const midway = { count: 4, at: 2, beat: { kind: 'throw' as const, index: 1 } }
+    expect(nextTurnPlayback(midway, 4, turn, false, true)).toEqual({ count: 4, at: 2, beat: null })
+    // Anyone else's (or no) decision: played as ever
+    expect(nextTurnPlayback(midway, 4, turn, false, false)).toBe(midway)
+  })
+
   it('shows the silver as it was until the transfers play', () => {
     const { money, bank } = beforeTransfers([player(0, 115), player(1, 95)], 90, turn.transfers)
     expect(money.get(0)).toBe(100)
