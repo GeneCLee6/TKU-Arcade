@@ -42,6 +42,14 @@ export function wakeAudio(): void {
   else setTimeout(make, 0)
 }
 
+/**
+ * 2026-12-23 (docs/KART-PERF.md §58): a gesture where a context must not be made then (a race is on:
+ * making one is 25-37 ms): wakes the one there is, as `wakeAudio` does, and makes none
+ */
+export function resumeAudio(): void {
+  if (context !== null) wakeAudio()
+}
+
 /** The context if it is there and playing, else null (and the next tap brings it) */
 export function runningAudio(): AudioContext | null {
   return context?.state === 'running' ? context : null
