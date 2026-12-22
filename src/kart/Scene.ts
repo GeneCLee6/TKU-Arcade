@@ -1,3 +1,4 @@
+import { releaseInParts } from './releaseParts.ts'
 import { jankActive, jankFirst, jankMark } from './jank.ts'
 import {
   BoxGeometry,
@@ -1215,36 +1216,39 @@ export function* kartSceneSteps(
     dispose() {
       disposed = true
       observer.disconnect()
-      releaseSharedTextures(renderer, scene)
-      for (const geometry of [groundGeometry, grid.geometry, wallGeometry]) {
-        geometry.dispose()
-      }
-      for (const material of [groundMaterial, wallMaterial]) {
-        material.dispose()
-      }
-      effects.dispose()
-      ownLights?.dispose()
-      for (const lights of otherLights.values()) lights.dispose()
-      streetLights?.dispose()
-      nightKit?.dispose()
-      speedLines.dispose()
-      tags.dispose()
-      fogBlur?.dispose()
-      kart.dispose()
-      ghostKart?.dispose()
-      for (const fx of otherEffects.values()) fx.dispose()
-      for (const model of otherKarts.values()) model.dispose()
-      pools.dispose()
-      itemArt?.dispose()
-      hitArt?.dispose()
-      art?.dispose()
-      environment?.dispose()
-      post?.dispose()
-      grid.material.dispose()
-      renderer.dispose()
-      // Browsers allow a handful of live contexts: don't wait for the collector to free this one
-      renderer.forceContextLoss()
+      // 2026-12-22 (docs/KART-PERF.md §50): off the page at once, its GPU memory given back a part at
+      // a time (releaseParts.ts): all of it in the one frame made a frame of 67-100 ms
       renderer.domElement.remove()
+      const gl = renderer.getContext()
+      releaseInParts([
+        () => releaseSharedTextures(renderer, scene),
+        () => {
+          for (const geometry of [groundGeometry, grid.geometry, wallGeometry]) geometry.dispose()
+          for (const material of [groundMaterial, wallMaterial]) material.dispose()
+          grid.material.dispose()
+        },
+        () => effects.dispose(),
+        () => ownLights?.dispose(),
+        ...[...otherLights.values()].map((lights) => () => lights.dispose()),
+        () => streetLights?.dispose(),
+        () => nightKit?.dispose(),
+        () => speedLines.dispose(),
+        () => tags.dispose(),
+        () => fogBlur?.dispose(),
+        () => kart.dispose(),
+        () => ghostKart?.dispose(),
+        ...[...otherEffects.values()].map((fx) => () => fx.dispose()),
+        ...[...otherKarts.values()].map((model) => () => model.dispose()),
+        () => pools.dispose(),
+        () => itemArt?.dispose(),
+        () => hitArt?.dispose(),
+        () => art?.dispose(),
+        () => environment?.dispose(),
+        () => post?.dispose(),
+        () => renderer.dispose(),
+        // Browsers allow a handful of live contexts: don't wait for the collector to free this one
+        () => renderer.forceContextLoss(),
+      ], () => gl.flush())
     },
   }
 }

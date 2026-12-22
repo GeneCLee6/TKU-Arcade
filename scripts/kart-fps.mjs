@@ -79,7 +79,7 @@
 // wrapped WebGL, and JS time from the DevTools protocol (`Performance.getMetrics`, ScriptDuration)
 import { writeFileSync } from 'node:fs'
 import { chromium } from '@playwright/test'
-import { countReact, printTrace, reactCounter, traceRace } from './kart-trace.mjs'
+import { countReact, printApart, printTrace, reactCounter, startTrace, takeApart, traceRace } from './kart-trace.mjs'
 
 const args = process.argv.slice(2)
 const option = (name, fallback) => {
@@ -138,7 +138,7 @@ const fixedQuality = args.includes('--fixed')
 // 2026-12-05 (docs/KART-PERF.md §33): `--body magpie` races the player in that vehicle (the garage's
 // pick, `tku-arcade.kart.body`), so that one vehicle's model is weighed against another's
 const bodyOption = option('body', '')
-// 2026-12-22 (docs/KART-PERF.md §48): `--scene modes --mode trial|school|challenge|watch|replay|cup` a mode
+// 2026-12-22 (docs/KART-PERF.md §48): `--scene modes --mode trial|school|challenge|watch|replay|cup|single` a mode
 // not raced against the computer, from where it comes on screen: the time trial with a ghost (a first run on a
 // clock eight times as fast leaves one; the page is loaded again and raced at speed), the driving school's
 // first lesson, the first challenge, watching a room's race live (then the broadcast's look), the replay and
@@ -173,6 +173,12 @@ const moments = args.includes('--moments')
 // and the DOM's changes for 10 s from 10 s after GO, then traces that many race seconds (CDP Tracing:
 // the main thread's tasks outside the frame's rAF callback, by source; kart-trace.mjs)
 const traceSeconds = Number(option('trace', '0'))
+/**
+ * A frame longer than this is a long one, ms: as src/kart/jank.ts LONG_MS. Two refreshes at 60 Hz
+ * (33.3 ms) count. 2026-12-22 (docs/KART-PERF.md §50): §45's moments and §48's modes had 33.4, which
+ * left those out
+ */
+const LONG_MS = 33
 // A stutter is a frame the screen waited for: counted with the frame rate locked to the screen
 const uncapped = (sceneName !== 'jank' && sceneName !== 'entry' && sceneName !== 'small' && sceneName !== 'chain' && sceneName !== 'modes') || args.includes('--uncapped')
 const entryOption = option('entry', 'menu')
@@ -387,6 +393,7 @@ function countWebGL() {
       if (veil !== (veils.at(-1)?.[1] ?? '')) veils.push([now, veil])
     }
     if (window.__measureGpu) timeGpu(now)
+    // (In the page: LONG_MS written out)
     if (lastTick !== null && now - lastTick > 33 && gaps.length < 2000) gaps.push([lastTick, now - lastTick])
     lastTick = now
     requestAnimationFrame(tick)
@@ -657,7 +664,7 @@ function spread(gaps) {
     p95: round(quantile(sorted, 0.95)),
     p99: round(quantile(sorted, 0.99)),
     max: round(sorted.at(-1) ?? 0),
-    over33: gaps.filter((gap) => gap > 33).length,
+    over33: gaps.filter((gap) => gap > LONG_MS).length,
     over50: gaps.filter((gap) => gap > 50).length,
     // 2026-12-01 (§24): how even the gaps are: the standard deviation, and the share (%) one, two,
     // three and more vsyncs of a 60 Hz screen long
@@ -1416,7 +1423,7 @@ async function measureJank(screenName, track, quality) {
           marks: one.marks,
           gap: Math.round(one.gap),
           longest: Math.round(Math.max(one.gap, ...after.map((frame) => frame.gap))),
-          over33: after.filter((frame) => frame.gap > 33.4).length,
+          over33: after.filter((frame) => frame.gap > LONG_MS).length,
           programs: one.programs,
         }
       }),
@@ -1708,6 +1715,8 @@ function warpClock() {
   let before = null
   const tick = (at) => {
     if (before !== null && at - before > 25) gaps.push([before, at - before])
+    // §50: a long one marked, for the trace (`--trace-finish`) to find
+    if (before !== null && at - before > 50) performance.mark('kart-gap', { detail: { gap: Math.round(at - before) } })
     before = at
     raf(tick)
   }
@@ -1719,17 +1728,53 @@ const FAST_TO = 30
 
 /** §48: a mode on screen, measured part by part */
 async function measureModes(screenName, quality) {
-  const { context, page, screen } = await newPage(screenName, quality)
+  const { context, page, cdp, screen } = await newPage(screenName, quality)
   await context.addInitScript(warpClock)
   await context.addInitScript(() => (window.__kartJank = true))
   const mode = option('mode', 'trial')
+  // §50: each race's finish traced, from `--trace-finish` race seconds (38) to the podium and 2 s on
+  const traceFrom = args.includes('--trace-finish') ? Number(option('trace-finish', '38')) || 38 : null
+  let stopTrace = null
+  const traceFinish = async () => {
+    if (traceFrom === null) return
+    await page.waitForFunction((at) => (window.__kartSpike?.jank?.race ?? 0) >= at || window.__kartSpike?.jank?.phase === 'finished', traceFrom, { timeout: 170_000, polling: 200 }).catch(() => {})
+    stopTrace = await startTrace(cdp)
+  }
+  const endTrace = async (label) => {
+    if (!stopTrace) return
+    await page.waitForTimeout(2000)
+    const events = await stopTrace()
+    stopTrace = null
+    const frames = takeApart(events)
+    rows.push({ scene: 'modes', mode, part: `${label}: traced`, frames })
+    printApart(frames, label)
+  }
   const track = tracks[0]
   const wall = () => page.evaluate(() => window.__wall())
-  const loading = () => page.getByTestId('kart-loading').waitFor({ state: 'detached', timeout: 120_000 }).catch(() => {})
-  /** Frames from now until `until` resolves (or `most` seconds): the page's gaps by the wall */
+  // 2026-12-22 (§50): what did not happen as it should (a loading screen that stayed, a button not
+  // there, a part that ran out of time) marks the next part `incomplete`, said on its line
+  let trouble = []
+  const failed = (what) => (error) => {
+    trouble.push(`${what}: ${String(error?.message ?? error).split('\n')[0]}`)
+  }
+  const loading = () => page.getByTestId('kart-loading').waitFor({ state: 'detached', timeout: 120_000 }).catch(failed('loading'))
+  /** A part that runs its full time by design */
+  const FOR_ITS_TIME = null
+  /**
+   * Frames from now until `until` resolves (or `most` seconds; `until` FOR_ITS_TIME: those seconds, by
+   * design): the page's gaps by the wall
+   */
   const part = async (label, until, most = 60) => {
     const from = await wall()
-    await Promise.race([until(), page.waitForTimeout(most * 1000)]).catch(() => {})
+    if (until === FOR_ITS_TIME) await page.waitForTimeout(most * 1000)
+    else {
+      const timedOut = Symbol('timed out')
+      const ended = await Promise.race([until(), page.waitForTimeout(most * 1000).then(() => timedOut)]).catch((error) => {
+        failed('until')(error)
+        return null
+      })
+      if (ended === timedOut) trouble.push(`ran out of its ${most} s`)
+    }
     const to = await wall()
     const gaps = await page.evaluate(([a, b]) => {
       const inside = window.__wallGaps.filter(([at, gap]) => at + gap > a && at < b)
@@ -1739,17 +1784,32 @@ async function measureModes(screenName, quality) {
     const long = gaps.long
     const row = {
       scene: 'modes', mode, part: label, screen: screen.label, quality, seconds: Number(((to - from) / 1000).toFixed(1)),
-      over33: long.filter((gap) => gap > 33.4).length, over50: long.filter((gap) => gap > 50).length,
+      over33: long.filter((gap) => gap > LONG_MS).length, over50: long.filter((gap) => gap > 50).length,
       longest: Math.round(Math.max(16.7, ...long)),
     }
+    if (trouble.length > 0) {
+      row.incomplete = true
+      row.trouble = trouble
+    }
+    trouble = []
     if (row.over50 > 0) {
       const frames = await page.evaluate(() => (window.__kartSpike?.jank?.long ?? []).filter((frame) => frame.gap > 40).slice(-3))
       row.long = frames
       for (const frame of frames) console.log(`    ${Math.round(frame.gap)} ms at race ${frame.race.toFixed(1)} s, ${frame.phase}: work ${frame.work.toFixed(1)} draw ${frame.draw.toFixed(1)}, programs ${frame.programs}, heap -${frame.heapDrop} MB, ${frame.marks.join(' ')}`)
     }
     rows.push(row)
-    console.log(`${mode.padEnd(9)} ${label.padEnd(26)} ${String(row.seconds).padStart(5)} s  over 33 ms ${row.over33}  over 50 ms ${row.over50}  longest ${row.longest} ms`)
+    console.log(`${mode.padEnd(9)} ${label.padEnd(26)} ${String(row.seconds).padStart(5)} s  over 33 ms ${row.over33}  over 50 ms ${row.over50}  longest ${row.longest} ms${row.incomplete ? `  INCOMPLETE (${row.trouble.join('; ')})` : ''}`)
   }
+  /**
+   * From the player's finish to the podium, or to the results where there is none (the cup's last race):
+   * the early results button pressed if it is there (it is not when the race closed at the finish)
+   */
+  const toPodium = () =>
+    Promise.race([
+      page.getByTestId('kart-podium').waitFor({ timeout: 60_000 }),
+      page.getByTestId('kart-bots-results').waitFor({ timeout: 60_000 }),
+      page.getByTestId('kart-bots-show-results').click({ timeout: 8000 }).then(() => new Promise(() => {}), () => new Promise(() => {})),
+    ])
   const racing = (past = 0) =>
     page.waitForFunction((after) => window.__kartSpike?.jank?.phase === 'racing' && window.__kartSpike.jank.race > after, past, { timeout: 120_000, polling: 100 })
   const finished = () => page.waitForFunction(() => window.__kartSpike?.jank?.phase === 'finished', undefined, { timeout: 170_000, polling: 100 })
@@ -1788,7 +1848,8 @@ async function measureModes(screenName, quality) {
     await page.reload()
     await racing()
     console.log(`  ghost drawn: ${await page.evaluate(() => window.__kartSpike?.render?.calls ?? null)} calls; picker ${await page.getByTestId('kart-ghost').count()}`)
-    await part('race with the ghost', finished, 70)
+    // (Its first 70 s: the trial runs three laps)
+    await part('race with the ghost', FOR_ITS_TIME, 70)
   } else if (mode === 'school' || mode === 'challenge') {
     await page.goto(`${base}/kart?${mode}&autopilot`)
     await page.locator(`[data-testid^="kart-${mode}-start-"]`).first().click()
@@ -1816,20 +1877,40 @@ async function measureModes(screenName, quality) {
     await page.getByTestId('kart-spectate').waitFor({ timeout: 60_000 })
     await loading()
     await page.waitForTimeout(1000)
-    await part('watching live', () => new Promise(() => {}), 25)
-    await page.getByTestId('kart-broadcast-toggle').click().catch((error) => console.log(`  no broadcast toggle: ${error.message.split('\n')[0]}`))
-    await part('watching, the broadcast', () => new Promise(() => {}), 25)
+    await part('watching live', FOR_ITS_TIME, 25)
+    await page.getByTestId('kart-broadcast-toggle').click({ timeout: 10_000 }).catch(failed('the broadcast toggle'))
+    await part('watching, the broadcast', FOR_ITS_TIME, 25)
   } else if (mode === 'replay') {
     await quickRace()
     await page.getByTestId('kart-replay-open').click()
     await loading()
     await page.waitForTimeout(500)
-    await part('replay', () => new Promise(() => {}), 30)
+    await part('replay', FOR_ITS_TIME, 30)
     await page.getByTestId('kart-watch-close').click().catch(() => page.keyboard.press('Escape'))
     await page.getByTestId('kart-bots-results').waitFor({ timeout: 30_000 })
     await page.getByTestId('kart-highlights-results').click()
     await loading()
     await part('highlights', () => page.getByTestId('kart-highlights-done').waitFor({ timeout: 120_000 }), 60)
+  } else if (mode === 'single') {
+    // §50: one race against the computer from the menu, at its own speed: its finish and what follows
+    await page.goto(`${base}/kart?autopilot`)
+    await page.getByTestId('kart-hud').waitFor({ timeout: 60_000 })
+    if (await page.getByTestId('kart-menu').isVisible()) await page.getByTestId('kart-menu').click()
+    await page.getByTestId('kart-bots-open').click()
+    const setup = page.getByTestId('kart-bots-setup')
+    await setup.getByTestId('kart-bots-track').selectOption(track)
+    await setup.getByTestId('kart-bots-count').selectOption(bots)
+    await setup.getByTestId('kart-bots-mode').selectOption('items')
+    await setup.getByTestId('kart-bots-laps').selectOption('1')
+    await page.evaluate(() => (window.__kartSpikeBefore = window.__kartSpike ?? null))
+    await setup.getByTestId('kart-bots-start').click()
+    await page.waitForFunction(() => window.__kartSpike && window.__kartSpike !== window.__kartSpikeBefore && window.__kartSpike.jank?.phase === 'racing', undefined, { timeout: 120_000, polling: 100 })
+    const tracing = traceFinish()
+    await part('race', () => Promise.race([finished(), page.getByTestId('kart-bots-show-results').waitFor({ timeout: 170_000 }), page.getByTestId('kart-podium').waitFor({ timeout: 170_000 })]), 150)
+    const traced = tracing.then(() => page.waitForTimeout(4000)).then(() => endTrace('race'))
+    await part('finish to podium or results', toPodium, 60)
+    await traced
+    await part('podium', () => page.getByTestId('kart-bots-results').waitFor({ timeout: 20_000 }), 15)
   } else if (mode === 'cup') {
     await page.goto(`${base}/kart?autopilot`)
     await page.getByTestId('kart-hud').waitFor({ timeout: 60_000 })
@@ -1847,8 +1928,12 @@ async function measureModes(screenName, quality) {
       await page.getByTestId('kart-cup-start-race').click()
       await page.waitForFunction(() => window.__kartSpike && window.__kartSpike !== window.__kartSpikeBefore && window.__kartSpike.jank?.phase === 'racing', undefined, { timeout: 120_000, polling: 100 })
       // (Over at the player's finish: its button for the results, or the podium if the others are in)
+      const tracing = traceFinish()
       await part(`race ${race}`, () => Promise.race([finished(), page.getByTestId('kart-bots-show-results').waitFor({ timeout: 170_000 }), page.getByTestId('kart-podium').waitFor({ timeout: 170_000 })]), 150)
-      await part(`race ${race}: finish to podium`, () => page.getByTestId('kart-bots-show-results').click({ timeout: 8000 }).catch(() => {}).then(() => page.getByTestId('kart-podium').waitFor({ timeout: 60_000 })), 60)
+      // (The trace ends 6 s after the finish, the podium or not)
+      const traced = tracing.then(() => page.waitForTimeout(4000)).then(() => endTrace(`race ${race}`))
+      await part(`race ${race}: finish to podium`, toPodium, 60)
+      await traced
       await part(`race ${race}: podium`, () => page.getByTestId('kart-podium').waitFor({ state: 'detached', timeout: 20_000 }), 15)
       await page.getByTestId('kart-bots-results').waitFor({ timeout: 30_000 })
       await page.getByTestId('kart-cup-next').click()
@@ -1857,7 +1942,7 @@ async function measureModes(screenName, quality) {
         // (The cup's podium runs its full seven seconds)
         await part('the cup\'s podium', () => page.getByTestId('kart-cup-podium').waitFor({ timeout: 20_000 }), 15)
         await page.waitForTimeout(500)
-        await part('the cup\'s card', () => new Promise(() => {}), 5)
+        await part('the cup\'s card', FOR_ITS_TIME, 5)
         break
       }
     }

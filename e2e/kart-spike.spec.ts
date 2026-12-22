@@ -358,13 +358,16 @@ test.describe('leaving the route', () => {
     expect(await counts()).toBe(before)
     expect((await reading(page)).tick).toBe(stopped.tick)
 
-    const lost = await page.evaluate(() =>
-      (window as unknown as { __contexts: WebGL2RenderingContext[] }).__contexts.map((context) =>
-        context.isContextLost(),
-      ),
-    )
-    expect(lost.length).toBeGreaterThan(0)
-    expect(lost.every(Boolean)).toBe(true)
+    const lost = () =>
+      page.evaluate(() =>
+        (window as unknown as { __contexts: WebGL2RenderingContext[] }).__contexts.map((context) =>
+          context.isContextLost(),
+        ),
+      )
+    expect((await lost()).length).toBeGreaterThan(0)
+    // 2026-12-22 (docs/KART-PERF.md §50): its GPU memory goes back a part at a time, the context
+    // last, within a second and a half
+    await expect.poll(async () => (await lost()).every(Boolean), { timeout: 5_000 }).toBe(true)
     expect(errors).toEqual([])
   })
 })
