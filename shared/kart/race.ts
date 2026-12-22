@@ -195,8 +195,17 @@ export const startTracking = (track: Track, slot: number): Tracked => ({
 export type Verdict =
   /** Not believable: dropped, not passed on */
   | { readonly kind: 'refused'; readonly why: RefusedWhy; readonly tracked: Tracked }
-  /** Taken: `lapAt` is set when this frame finished a lap, with the race time (ms) it did so */
-  | { readonly kind: 'taken'; readonly tracked: Tracked; readonly lapAt: number | null }
+  /**
+   * Taken: `lapAt` is set when this frame finished a lap, with the race time (ms) it did so.
+   * `missedLaps` (2026-12-22): after a restart, laps the kart finished before that one while the room
+   * was not hearing it, with the race times they are counted at, in order, before `lapAt`
+   */
+  | {
+      readonly kind: 'taken'
+      readonly tracked: Tracked
+      readonly lapAt: number | null
+      readonly missedLaps?: readonly number[]
+    }
 
 /** `obstacle` (2026-11-22): through a boom that was down, or into a sliding box (obstacles.ts) */
 export type RefusedWhy = 'speed' | 'tick' | 'jump' | 'reset' | 'old' | 'far' | 'obstacle'
@@ -216,6 +225,8 @@ export interface JudgeContext {
    * went over the line meanwhile may say so once (`Tracked.catchUp`)
    */
   readonly restored?: boolean
+  /** 2026-12-22: the race time (ms) of the last lap the game has counted (0 or left out: none) */
+  readonly lastLapAt?: number
 }
 
 const near = (spots: readonly Spot[], x: number, z: number, reach: number) =>
@@ -224,29 +235,40 @@ const near = (spots: readonly Spot[], x: number, z: number, reach: number) =>
 /** Each track's gates, as the distance from the first grid place to each gate's middle in turn */
 const gateChains = new WeakMap<Track, { toLine: number[]; lap: number }>()
 
+function chainOf(track: Track): { toLine: number[]; lap: number } {
+  let chain = gateChains.get(track)
+  if (chain) return chain
+  const gates = courseOf(track).checkpoints!.gates
+  const middle = (gate: Track['gates'][number]) => ({ x: (gate.ax + gate.bx) / 2, z: (gate.az + gate.bz) / 2 })
+  const toLine = [0]
+  for (let i = 1; i < gates.length; i++) {
+    const a = middle(gates[i - 1]!)
+    const b = middle(gates[i]!)
+    toLine.push(toLine[i - 1]! + Math.hypot(b.x - a.x, b.z - a.z))
+  }
+  const end = middle(gates[gates.length - 1]!)
+  const start = middle(gates[0]!)
+  chain = { toLine, lap: toLine.at(-1)! + Math.hypot(start.x - end.x, start.z - end.z) }
+  gateChains.set(track, chain)
+  return chain
+}
+
+/**
+ * 2026-12-22: no lap of `track` is quicker than this, ms: round the gates' middles (shorter than any
+ * road) at `cap` (the kart's speed cap, every boost at once and half again)
+ */
+const fastestLapMs = (track: Track, cap: number): number => (chainOf(track).lap / cap) * 1000
+
 /**
  * 2026-12-22: how far a kart on grid place `slot` drives, at the least, to have passed `passed`
  * gates (gatesPassed's count; the line is the first): straight from middle to middle, which no road
  * is shorter than
  */
 function gateDistance(track: Track, slot: number, passed: number): number {
-  let chain = gateChains.get(track)
+  const chain = chainOf(track)
   const gates = courseOf(track).checkpoints!.gates
-  const middle = (gate: Track['gates'][number]) => ({ x: (gate.ax + gate.bx) / 2, z: (gate.az + gate.bz) / 2 })
-  if (!chain) {
-    const toLine = [0]
-    for (let i = 1; i < gates.length; i++) {
-      const a = middle(gates[i - 1]!)
-      const b = middle(gates[i]!)
-      toLine.push(toLine[i - 1]! + Math.hypot(b.x - a.x, b.z - a.z))
-    }
-    const end = middle(gates[gates.length - 1]!)
-    const start = middle(gates[0]!)
-    chain = { toLine, lap: toLine.at(-1)! + Math.hypot(start.x - end.x, start.z - end.z) }
-    gateChains.set(track, chain)
-  }
   const grid = gridSpot(track, slot)
-  const line = middle(gates[0]!)
+  const line = { x: (gates[0]!.ax + gates[0]!.bx) / 2, z: (gates[0]!.az + gates[0]!.bz) / 2 }
   const laps = Math.floor((passed - 1) / gates.length)
   const index = (passed - 1) % gates.length
   // The grid is behind the line; a place far down it can be nearer a gate across the loop, never nearer by road
@@ -350,6 +372,7 @@ export function judgeFrame(tracked: Tracked, frame: KartFrame, context: JudgeCon
 
   let progress = { nextGate: tracked.nextGate, crossings: tracked.crossings, safe: tracked.safe }
   let lapAt: number | null = null
+  let missedLaps: number[] = []
   const count = checkpoints.gates.length
   const before = lapsDone(progress.crossings)
   // When this step went over the line by the server's own count (race time, ms), for a kart caught
@@ -393,7 +416,13 @@ export function judgeFrame(tracked: Tracked, frame: KartFrame, context: JudgeCon
   // 2026-12-22: near whichever gate it says it passed last, not only the line's: it may be well past
   // the line (or gate 1) by the time it is heard again
   const claimedLaps = lapsDone(frame.crossings)
-  const oneMore = restored && claimedLaps === context.laps + 1
+  // 2026-12-22: or more than one, while the room was down long enough (a short track, a long
+  // restart): at most one, plus as many as fit at the fastest a lap can go since the game's last lap
+  const ahead = claimedLaps - context.laps
+  const lastLapAt = context.lastLapAt ?? 0
+  const fastest = fastestLapMs(track, cap)
+  const raceNow = goAt === null ? 0 : now - goAt
+  const oneMore = restored && ahead >= 1 && ahead <= 1 + Math.floor(Math.max(0, raceNow - lastLapAt) / fastest)
   // 2026-12-22: in a race the server did not forget, a count it has not seen is believed only as far
   // as the kart could have driven since GO (its first frames lost on the way, say): not a lap claimed
   // a second after GO from beside the last gate, which is next to the grid
@@ -412,7 +441,11 @@ export function judgeFrame(tracked: Tracked, frame: KartFrame, context: JudgeCon
         Math.hypot(frame.x - (gate.ax + gate.bx) / 2, frame.z - (gate.az + gate.bz) / 2) <=
           CATCH_UP_REACH && !shortOfLine(gate, frame.x, frame.z),
     )
-    if (near) {
+    // 2026-12-22: laps from before the room heard it again end no sooner than one fastest lap apart
+    // from the game's last: what the kart could not have driven is not taken
+    const lapTime = passedAt === 0 && lineAt !== null ? lineAt : Math.round((frame.tick / 60) * 1000)
+    const inTime = !(forgotten && oneMore) || lapTime >= lastLapAt + ahead * fastest
+    if (near && inTime) {
       progress = {
         nextGate: frame.nextGate,
         crossings: frame.crossings,
@@ -420,7 +453,13 @@ export function judgeFrame(tracked: Tracked, frame: KartFrame, context: JudgeCon
       }
       if (lapsDone(progress.crossings) > before && (!forgotten || oneMore)) {
         // Over the line on this very step: when it did; otherwise only the frame's own time is known
-        lapAt = passedAt === 0 && lineAt !== null ? lineAt : Math.round((frame.tick / 60) * 1000)
+        lapAt = lapTime
+        // Laps before that one, missed while the room was down: spread evenly since the game's last
+        if (forgotten && oneMore && ahead > 1) {
+          missedLaps = Array.from({ length: ahead - 1 }, (_, k) =>
+            Math.round(lastLapAt + ((lapTime - lastLapAt) * (k + 1)) / ahead),
+          )
+        }
       }
       catchUp = false
     }
@@ -431,11 +470,15 @@ export function judgeFrame(tracked: Tracked, frame: KartFrame, context: JudgeCon
   }
   // Still a guess: no lap from it
   if (catchUp) lapAt = null
-  // A lap the game has not counted yet, and only the next one
-  if (lapAt !== null && lapsDone(progress.crossings) !== context.laps + 1) lapAt = null
+  // A lap the game has not counted yet, and only the next one (after the ones missed, if any)
+  if (lapAt === null || lapsDone(progress.crossings) !== context.laps + missedLaps.length + 1) {
+    lapAt = null
+    missedLaps = []
+  }
   return {
     kind: 'taken',
     lapAt,
+    ...(missedLaps.length > 0 ? { missedLaps } : {}),
     tracked: {
       last: frame,
       lastAt: now,

@@ -732,6 +732,7 @@ export const kart: GameModule<KartState, KartAction, KartView, KartOptions> = {
         now,
         goAt: state.goAt,
         laps: racer.lapMs.length,
+        lastLapAt: racer.lapMs.reduce((sum, lap) => sum + lap, 0),
         restored,
         // e10-t05a: held to its own kart's top speed, which the frame names (a faster kart is not a bug)
         speedCap: speedCapFor(loadoutOfByte(frame.body).kart),
@@ -755,11 +756,14 @@ export const kart: GameModule<KartState, KartAction, KartView, KartOptions> = {
         : undefined
       if (height !== undefined) heights.set(seat, height)
       const actions: KartAction[] = []
-      if (verdict.lapAt !== null && state.phase === 'racing') {
-        actions.push({ t: 'lap', seat, ms: Math.max(0, verdict.lapAt) })
+      // 2026-12-22: laps missed while the room was down first (race.ts `missedLaps`), never past the race's
+      const counted = verdict.lapAt === null ? [] : [...(verdict.missedLaps ?? []), verdict.lapAt]
+      const laps = counted.slice(0, Math.max(0, state.laps - racer.lapMs.length))
+      if (state.phase === 'racing') {
+        for (const ms of laps) actions.push({ t: 'lap', seat, ms: Math.max(0, ms) })
       }
       // e9-t06b: the kart's path since its last frame, against every shot on the road
-      const finishing = verdict.lapAt !== null && racer.lapMs.length + 1 >= state.laps
+      const finishing = laps.length > 0 && racer.lapMs.length + laps.length >= state.laps
       if (state.phase === 'racing' && state.mode === 'items' && !finishing) {
         // After a jump (a reset, a swap) or a long gap, only where the kart is now counts
         const last = before?.last

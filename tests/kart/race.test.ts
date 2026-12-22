@@ -268,9 +268,13 @@ describe('judging frames on the server (e9-t02)', () => {
       const laps = sent.slice(0, from).filter((one) => one.lapAt !== null).map((one) => one.lapAt!)
       let tracked = startTracking(t, 0)
       for (const one of sent.slice(back)) {
-        const verdict = judgeFrame(tracked, one.frame, { ...on(t, laps.length, one.now), restored: true })
+        const verdict = judgeFrame(tracked, one.frame, {
+          ...on(t, laps.length, one.now),
+          restored: true,
+          lastLapAt: laps.at(-1) ?? 0,
+        })
         tracked = verdict.tracked
-        if (verdict.kind === 'taken' && verdict.lapAt !== null) laps.push(verdict.lapAt)
+        if (verdict.kind === 'taken' && verdict.lapAt !== null) laps.push(...(verdict.missedLaps ?? []), verdict.lapAt)
       }
       return { laps, tracked }
     }
@@ -300,6 +304,47 @@ describe('judging frames on the server (e9-t02)', () => {
       expect([tracked.crossings, tracked.nextGate]).toEqual([last.crossings, last.nextGate])
       // Every lap after the one it was down for, to the moment
       expect(laps.slice(2)).toEqual(all.slice(2))
+    })
+
+    // 2026-12-22: down long enough (or a short enough track) for more than one lap meanwhile
+    it('takes every lap finished while it was down, three of them, spread no closer than they could be', () => {
+      const sent = driven(track, Math.ceil(roadLength(track) / 2.5) * 7)
+      const all = lapsOf(sent)
+      const ends = sent.flatMap((one, i) => (one.lapAt !== null ? [i] : []))
+      expect(ends.length).toBeGreaterThanOrEqual(6)
+      // Down from just before the 2nd lap's end until after the 4th's: three laps it does not hear
+      const { laps, tracked } = replay(track, sent, ends[1]! - 5, ends[3]! + 30)
+      const last = sent.at(-1)!.frame
+      expect(laps).toHaveLength(all.length)
+      expect([tracked.crossings, tracked.nextGate]).toEqual([last.crossings, last.nextGate])
+      // The laps after, to the moment; the missed ones in order, after the last known
+      expect(laps.slice(5)).toEqual(all.slice(5))
+      for (let i = 1; i < laps.length; i++) expect(laps[i]!).toBeGreaterThan(laps[i - 1]!)
+      expect(laps[1]!).toBeGreaterThan(all[0]!)
+    })
+
+    // 2026-12-22: no more laps than fit since the game's last, at the fastest a lap can go
+    it('does not take laps claimed after a restart that the kart could not have driven', () => {
+      const sent = driven(track, Math.ceil(roadLength(track) / 2.5) * 3)
+      const ends = sent.flatMap((one, i) => (one.lapAt !== null ? [i] : []))
+      // Heard again right after the game counted lap 1, saying it has done three more
+      const at = sent[ends[0]! + 20]!
+      const lastLapAt = at.now - GO - 1500
+      const near = { ...at.frame, crossings: at.frame.crossings + 3 }
+      const verdict = judgeFrame(startTracking(track, 0), near, {
+        ...on(track, 1, at.now),
+        restored: true,
+        lastLapAt,
+      })
+      expect(verdict.tracked.crossings).toBe(0)
+      expect(verdict.kind === 'taken' && verdict.lapAt).toBe(null)
+      // Nor one more, a second and a half after the last: no lap is that quick
+      const one = judgeFrame(startTracking(track, 0), { ...at.frame, crossings: at.frame.crossings + 1 }, {
+        ...on(track, 1, at.now),
+        restored: true,
+        lastLapAt,
+      })
+      expect(one.tracked.crossings).toBe(0)
     })
 
     it('is not put out of step by its own count reaching the line first', () => {
