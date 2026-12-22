@@ -127,12 +127,30 @@ function fromUrl(): Language | null {
   }
 }
 
+/**
+ * Takes `lang` out of the address once it has been read, keeping the path, the other parameters, the
+ * hash and the history entry's state. Otherwise every reload would read it again and undo a language
+ * the user picked since
+ */
+function dropLangFromUrl(): void {
+  try {
+    const url = new URL(location.href)
+    if (!url.searchParams.has('lang')) return
+    url.searchParams.delete('lang')
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash)
+  } catch {
+    // An address that cannot be rewritten: the parameter stays, the language is still right
+  }
+}
+
 // `?lang=` in the address wins and is saved as the choice, so a link (the owner's portfolio) can
-// open the site in a given language. Otherwise a stored choice wins. Detection is not stored, so
-// it runs again until the user chooses.
+// open the site in a given language; it is then taken out of the address, so a reload goes by the
+// stored choice (index.html's preload decides the same way: the address first, then storage).
+// Otherwise a stored choice wins. Detection is not stored, so it runs again until the user chooses.
 export function initLanguage(): void {
   const forced = fromUrl()
   if (forced) writeStored(STORAGE_KEY, forced)
+  dropLangFromUrl()
   const stored = forced ?? readStored(STORAGE_KEY)
   apply(stored === 'en' || stored === 'zh-TW' ? stored : detectLanguage())
 }
