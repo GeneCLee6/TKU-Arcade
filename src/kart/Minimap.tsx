@@ -54,6 +54,8 @@ interface MinimapProps {
 
 /** Room around the road, metres */
 const MARGIN = 6
+/** 2026-12-23 (docs/KART-PERF.md §62): no dots, one list for every render (a new `[]` made the handle anew) */
+const NO_DOTS: NonNullable<MinimapProps['dots']> = []
 
 /**
  * The track from above (e8-t09), drawn from the same JSON the physics drives on: the road at its
@@ -61,7 +63,7 @@ const MARGIN = 6
  * own coordinates; it does not turn with the car.
  */
 export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
-  { t, road, gates, walls = [], dots = [], forks, obstacles: obstacleList },
+  { t, road, gates, walls = [], dots = NO_DOTS, forks, obstacles: obstacleList },
   ref,
 ) {
   const obstacles = useMemo(

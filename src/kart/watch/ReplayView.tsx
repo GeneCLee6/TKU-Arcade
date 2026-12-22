@@ -73,6 +73,7 @@ import { unlockOnGesture, useWatchKeys } from './watchDom.ts'
 import type { TagLabel } from '../art/nameTags.ts'
 import type { Highlight } from '../../../shared/kart/highlights.ts'
 import type { BroadcastReadout, BroadcastRun } from './broadcast/broadcastRun.ts'
+import { keepSame } from './broadcast/sameReadout.ts'
 import { prefersReducedMotion, useBroadcastKit } from './broadcastSwitch.ts'
 
 /** The kart and driver a frame's body byte names (e10-t05) */
@@ -211,6 +212,8 @@ export default function ReplayView({
     outfitRef.current = outfitOf
   })
   const seats = useMemo(() => [...reel.samples.keys()], [reel])
+  // 2026-12-23 (docs/KART-PERF.md §62): the broadcast map's dots, one list for the replay
+  const broadcastDots = useMemo(() => seats.map((seat) => ({ seat, fill: color.text })), [seats])
   useLayoutEffect(() => {
     const labels = seats.map((seat): TagLabel => ({ id: seat, text: nameOf(seat), look: 'watch' }))
     if (JSON.stringify(labels) !== JSON.stringify(tagLabels.current)) tagLabels.current = labels
@@ -498,7 +501,7 @@ export default function ReplayView({
     })
     const playing = clips.current
     if (playing) run.current.favour(playing.list[playing.index]?.seat ?? null)
-    const timer = setInterval(() => setReadout(run.current?.readout() ?? null), READOUT_MS)
+    const timer = setInterval(() => setReadout(keepSame(run.current?.readout() ?? null)), READOUT_MS)
     return () => {
       clearInterval(timer)
       run.current = null
@@ -659,7 +662,7 @@ export default function ReplayView({
             gates={track.gates}
             forks={track.forks}
             obstacles={track.obstacles}
-            dots={directing ? seats.map((seat) => ({ seat, fill: color.text })) : undefined}
+            dots={directing ? broadcastDots : undefined}
           />
         </MapCorner>
       </WatchTop>

@@ -144,4 +144,22 @@ describe('the minimap and the other karts', () => {
     await settle()
     expect(await dotsDrawn()).toBe(0)
   })
+
+  // 2026-12-23 (docs/KART-PERF.md §62): a render with the same dots keeps the handle (a new one draws
+  // everything again and forgets what it last drew)
+  it('keeps its handle while the dots are the same list, or none', () => {
+    const map = createRef<MinimapHandle>()
+    const dots = [{ seat: 1, fill: color.text }]
+    const { rerender } = render(<Minimap ref={map} t={en} road={riverside.road} gates={riverside.gates} dots={dots} />)
+    const first = map.current
+    rerender(<Minimap ref={map} t={en} road={riverside.road} gates={riverside.gates} dots={dots} />)
+    expect(map.current).toBe(first)
+    rerender(<Minimap ref={map} t={en} road={riverside.road} gates={riverside.gates} dots={[...dots]} />)
+    expect(map.current).not.toBe(first)
+    // None given: the same empty list each render
+    rerender(<Minimap ref={map} t={en} road={riverside.road} gates={riverside.gates} />)
+    const bare = map.current
+    rerender(<Minimap ref={map} t={en} road={riverside.road} gates={riverside.gates} />)
+    expect(map.current).toBe(bare)
+  })
 })

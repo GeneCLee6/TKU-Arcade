@@ -3,6 +3,7 @@
 // gets every kart's frames (docs/KART-NETCODE.md §2): they are drawn as a racer draws the others
 // (remotes.ts, 100 ms behind), and the camera follows the kart chosen, from behind or from above.
 import { addSeatAnchor } from '../../components/social/bus.ts'
+import { useStageRect } from '../stageRect.ts'
 import type { TagLabel, TagRect } from '../art/nameTags.ts'
 import { loadoutOfByte } from '../../../shared/kart/karts.ts'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -55,6 +56,7 @@ import { Button } from '../../components/Button.tsx'
 import { color } from '../../styles/tokens.ts'
 import { TeamGauges, TeamScore } from '../race/TeamHud.tsx'
 import type { BroadcastReadout, BroadcastRun } from './broadcast/broadcastRun.ts'
+import { keepSame } from './broadcast/sameReadout.ts'
 import { prefersReducedMotion, useBroadcastKit } from './broadcastSwitch.ts'
 
 // The countdown's words (2026-11-23), without the rest of the kart's
@@ -133,16 +135,17 @@ export default function SpectateView({ view, realtime, nameOf, onClose, outfitOf
     if (JSON.stringify(labels) !== JSON.stringify(tagLabels.current)) tagLabels.current = labels
   })
   // The emotes of someone racing float by their kart's name tag, drawn by the scene
+  const stageRect = useStageRect(stage)
   useEffect(
     () =>
       addSeatAnchor((seat) => {
         const box = shownTags.current.find((tag) => tag.id === seat)
-        const where = stage.current?.getBoundingClientRect()
+        const where = stageRect()
         return box && where
           ? new DOMRect(where.left + box.left, where.top + box.top, box.width, box.height)
           : null
       }),
-    [],
+    [stageRect],
   )
 
   /** The broadcast off, the camera left on the kart it was showing */
@@ -388,7 +391,7 @@ export default function SpectateView({ view, realtime, nameOf, onClose, outfitOf
       laps: latest.current.laps,
       reducedMotion: prefersReducedMotion(),
     })
-    const timer = setInterval(() => setReadout(run.current?.readout() ?? null), READOUT_MS)
+    const timer = setInterval(() => setReadout(keepSame(run.current?.readout() ?? null)), READOUT_MS)
     return () => {
       clearInterval(timer)
       run.current = null
@@ -415,6 +418,17 @@ export default function SpectateView({ view, realtime, nameOf, onClose, outfitOf
     }, POLL_MS)
     return () => clearInterval(timer)
   }, [track])
+  // 2026-12-23 (docs/KART-PERF.md §62): the broadcast map's dots, one list while the racers are the
+  // same (a new list each render made the map's handle anew, and it drew everything again)
+  const racerSeats = view.racers.map((one) => one.seat).join(',')
+  const broadcastDots = useMemo(
+    () =>
+      racerSeats
+        .split(',')
+        .filter((one) => one !== '')
+        .map((one) => ({ seat: Number(one), fill: color.text })),
+    [racerSeats],
+  )
 
   if (failure || !track) {
     return (
@@ -499,7 +513,7 @@ export default function SpectateView({ view, realtime, nameOf, onClose, outfitOf
             gates={track.gates}
             forks={track.forks}
             obstacles={track.obstacles}
-            dots={directing ? view.racers.map((one) => one.seat).map((seat) => ({ seat, fill: color.text })) : undefined}
+            dots={directing ? broadcastDots : undefined}
           />
         </MapCorner>
       </WatchTop>

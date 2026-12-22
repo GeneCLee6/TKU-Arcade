@@ -7,6 +7,7 @@
 // Sized for a big screen as for a laptop: every length is a share of a 1920×1080 frame (`--u`, one
 // such pixel, the smaller of the width's and the height's), never below what reads on a laptop, so
 // that on a projector at 1080p or a monitor at 1440p the overlay covers the same part of the picture.
+import { useLayoutEffect, useRef } from 'react'
 import styled, { css } from 'styled-components'
 import type { Caption } from '../../../../shared/kart/broadcast.ts'
 import type { HighlightKind } from '../../../../shared/kart/highlights.ts'
@@ -15,7 +16,9 @@ import type { TextKey, Translate } from '../../../i18n/t.ts'
 import { displayType } from '../../../styles/esports.ts'
 import { color } from '../../../styles/tokens.ts'
 import { broadcast, digits, slam, splitShadow, streak, ticker } from '../../ui/broadcast.ts'
+import { holdBox, writeHeldText } from '../../ui/domText.ts'
 import type { BroadcastReadout, ShownCaption } from './broadcastRun.ts'
+import { gapText } from './sameReadout.ts'
 
 /** A length of `px` in a 1920×1080 frame, never under `min` px */
 const u = (px: number, min = px * 0.62) => `max(${min.toFixed(1)}px, calc(var(--u) * ${px}))`
@@ -30,8 +33,6 @@ export interface BroadcastOverlayProps {
   /** Playing the highlights: which, of how many, and what */
   highlight?: { readonly n: number; readonly total: number; readonly kind: HighlightKind } | null
 }
-
-const gapText = (gap: number) => `+${gap.toFixed(gap >= 10 ? 1 : 3)}`
 
 export function BroadcastOverlay({ t, readout, nameOf, laps, live, highlight }: BroadcastOverlayProps) {
   const leader = readout.rows[0]
@@ -84,9 +85,13 @@ export function BroadcastOverlay({ t, readout, nameOf, laps, live, highlight }: 
             <PlateText>
               <PlateName>{nameOf(focus.seat)}</PlateName>
               <PlateLine>
-                {focus.finishMs !== null
-                  ? `${t('games.kart.race.finished')} · ${raceTime(focus.finishMs)}`
-                  : `${t('games.kart.broadcast.lap', { lap: focus.lap, laps })} · ${t('games.kart.broadcast.speed', { speed: readout.speed })}`}
+                <HeldLine
+                  text={
+                    focus.finishMs !== null
+                      ? `${t('games.kart.race.finished')} · ${raceTime(focus.finishMs)}`
+                      : `${t('games.kart.broadcast.lap', { lap: focus.lap, laps })} · ${t('games.kart.broadcast.speed', { speed: readout.speed })}`
+                  }
+                />
               </PlateLine>
             </PlateText>
           </Plate>
@@ -106,6 +111,33 @@ export function BroadcastOverlay({ t, readout, nameOf, laps, live, highlight }: 
       </Captions>
     </Layer>
   )
+}
+
+/**
+ * 2026-12-23 (docs/KART-PERF.md §62): the lower third's line (the lap and the speed, which changes
+ * with each readout) written outside React into a box held at its size (ui/domText.ts `holdBox`):
+ * a change lays out only the box, not the page. A block inside the grid item, as holdBox needs; held
+ * again when the page is resized and once the web fonts are in, as the race's clock is
+ */
+function HeldLine({ text }: { text: string }) {
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => writeHeldText(box.current, text), [text])
+  useLayoutEffect(() => {
+    const hold = () => holdBox(box.current)
+    window.addEventListener('resize', hold)
+    const fonts = typeof document.fonts === 'object' ? document.fonts : null
+    let live = true
+    void fonts?.ready.then(() => {
+      if (live) hold()
+    })
+    fonts?.addEventListener('loadingdone', hold)
+    return () => {
+      live = false
+      window.removeEventListener('resize', hold)
+      fonts?.removeEventListener('loadingdone', hold)
+    }
+  }, [])
+  return <div ref={box} data-testid="kart-broadcast-line" />
 }
 
 function captionText(

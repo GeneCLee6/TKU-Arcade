@@ -8,6 +8,7 @@ import {
   type ComponentProps,
 } from 'react'
 import { addSeatAnchor } from '../../components/social/bus.ts'
+import { useStageRect } from '../stageRect.ts'
 import styled, { css, keyframes } from 'styled-components'
 import type { KartAction, KartItemEvent, KartView } from '../../../shared/games/kart/types.ts'
 import { actionKeys } from '../../../shared/kart/input.ts'
@@ -321,16 +322,17 @@ export default function RaceView({
     if (JSON.stringify(labels) !== JSON.stringify(tagLabels.current)) tagLabels.current = labels
   })
   // The emotes of someone racing float by their kart's name tag, drawn by the scene
+  const stageRect = useStageRect(stage)
   useEffect(
     () =>
       addSeatAnchor((one) => {
         const box = shownTags.current.find((tag) => tag.seat === one)?.box
-        const where = stage.current?.getBoundingClientRect()
+        const where = stageRect()
         return box && where
           ? new DOMRect(where.left + box.left, where.top + box.top, box.width, box.height)
           : null
       }),
-    [],
+    [stageRect],
   )
   // Testing a room alone: a second tab can drive itself
   const [autopiloted] = useState(() => new URLSearchParams(window.location.search).has('autopilot'))
@@ -597,6 +599,31 @@ export default function RaceView({
     const timer = window.setTimeout(() => setCallout(undefined), CALLOUT_MS)
     return () => window.clearTimeout(timer)
   }, [callout])
+  // 2026-12-23 (docs/KART-PERF.md §62): a team race's dots on the map, one list while the others and
+  // their sides are the same (a new list each render made the map's handle anew)
+  const dotSides = view.teams
+    ? view.racers
+        .filter((racer) => racer.seat !== seat)
+        .map((racer) => `${racer.seat}:${isTeamId(racer.team) ? racer.team : ''}`)
+        .join(',')
+    : null
+  const teamDots = useMemo(
+    () =>
+      dotSides === null
+        ? undefined
+        : dotSides
+            .split(',')
+            .filter((one) => one !== '')
+            .map((one) => {
+              const [place, side] = one.split(':')
+              const team = Number(side)
+              return {
+                seat: Number(place),
+                fill: side !== '' && isTeamId(team) ? teamColor(team) : color.muted,
+              }
+            }),
+    [dotSides],
+  )
 
   if (failure || !track) {
     return (
@@ -640,7 +667,6 @@ export default function RaceView({
         ],
       )
     : null
-  const others = view.racers.filter((racer) => racer.seat !== seat)
   // The track's name on the fly round's card; a custom track has none of its own here
   const courseKey = `kart.course.${view.track}`
   const courseTitle = courseKey in KART_MESSAGES.en ? t(courseKey as KartMessageKey) : null
@@ -728,14 +754,7 @@ export default function RaceView({
           walls={track.walls}
           forks={track.forks}
           obstacles={track.obstacles}
-          dots={
-            view.teams
-              ? others.map((racer) => {
-                  const side = teamOf(racer.seat)
-                  return { seat: racer.seat, fill: side === null ? color.muted : teamColor(side) }
-                })
-              : undefined
-          }
+          dots={teamDots}
         />
       </MapCorner>
       {view.phase === 'loading' && (
