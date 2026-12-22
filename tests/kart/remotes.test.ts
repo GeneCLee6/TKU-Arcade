@@ -3,8 +3,10 @@
 import { describe, expect, it } from 'vitest'
 import type { KartFrame } from '../../shared/kart/net.ts'
 import {
+  COAST_SECONDS,
   createRemotes,
   delayFor,
+  EXTRAPOLATE_MAX,
   INTERP_DELAY,
   MAX_DELAY,
   MIN_DELAY,
@@ -145,6 +147,35 @@ describe('remotes', () => {
     expect(worstStepChange).toBeLessThan(0.1)
     // And it does come to a stop
     expect(still).toBeGreaterThan(10)
+  })
+
+  // 2026-12-23 (docs/KART-PERF.md §63): the coasting carries it some 0.075 s further on; a kart
+  // that stopped dead against something while its frames stalled is put back by easing, not at once
+  it.each([30, 35, 40])('eases back a kart at %i m/s that stopped while its frames stalled', (speed) => {
+    const remotes = createRemotes()
+    const going = (tick: number) => frameAt(tick, { x: (tick / 60) * speed, vx: speed })
+    // Frames every 3 steps up to 4 s; then it stops dead where it was, and those frames come late
+    for (let tick = 0; tick / 60 <= 4; tick += 3) remotes.add(7, going(tick), tick / 60 + 0.02)
+    const stopped = (tick: number) => frameAt(tick, { x: 4 * speed, vx: 0 })
+    let worstStep = 0
+    let x: number | null = null
+    let sent = 243
+    for (let at = 3.9; at < 5.5; at += 1 / 60) {
+      // The stall ends at 4.6 s: what was held back comes all at once, then on time
+      while (sent / 60 <= at - 0.02 && at >= 4.6) {
+        remotes.add(7, stopped(sent), Math.max(4.6, sent / 60 + 0.02))
+        sent += 3
+      }
+      const pose = remotes.poses(at)[0]!
+      if (x !== null && at > 4.55) worstStep = Math.max(worstStep, Math.abs(pose.x - x))
+      x = pose.x
+    }
+    // Drawn past where it stopped: carried on 0.2 s and coasting another 0.075 s
+    const off = speed * (EXTRAPOLATE_MAX + COAST_SECONDS / 2)
+    expect(off).toBeGreaterThan(8)
+    // Eased back over a few frames: no one step of the whole way
+    expect(worstStep).toBeLessThan(off / 3)
+    expect(x).toBeCloseTo(4 * speed, 1)
   })
 
   it('jumps on a reset, never drawing the way in between', () => {
