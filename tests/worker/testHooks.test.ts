@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Env } from '../../worker/app.ts'
-import { fromThisMachine, handleTestHook, TEST_HOOK_PREFIX } from '../../worker/testHooks.ts'
+import { fromNoOtherPage, fromThisMachine, handleTestHook, TEST_HOOK_PREFIX } from '../../worker/testHooks.ts'
 
 // 2026-12-23: the browser tests' restart hook (e2e/kart-restart.spec.ts). Gone from the built Worker
 // (scripts/check-test-hooks.mjs, in CI after the build); under the dev server, this machine only
@@ -61,6 +61,23 @@ describe('the restart hook for the browser tests', () => {
     expect(at('127.0.0.1', 'example.com')).toBe(true)
     expect(at('::1', 'localhost')).toBe(true)
     expect(at('203.0.113.9', 'localhost')).toBe(false)
+  })
+
+  // 2026-12-23: a page on another site, open in the developer's browser, cannot restart a room
+  it('refuses a request a web page elsewhere sent, by its Origin', async () => {
+    const { env, stub } = envWith(() => Promise.resolve(new Response(null)))
+    for (const origin of ['https://evil.example', 'http://localhost.example.com', 'null', 'not an address']) {
+      const { request, url } = ask(`${TEST_HOOK_PREFIX}rooms/${ROOM}/restart`, { headers: { Origin: origin } })
+      expect((await handleTestHook(request, env, url)).status, origin).toBe(404)
+    }
+    expect(stub.fetch).not.toHaveBeenCalled()
+    for (const origin of ['http://localhost:5291', 'http://127.0.0.1:5173', 'http://[::1]:5173']) {
+      const { request, url } = ask(`${TEST_HOOK_PREFIX}rooms/${ROOM}/restart`, { headers: { Origin: origin } })
+      expect((await handleTestHook(request, env, url)).status, origin).toBe(204)
+    }
+    expect(stub.fetch).toHaveBeenCalledTimes(3)
+    // No Origin at all: the e2e's own request
+    expect(fromNoOtherPage(new Request('http://localhost/'))).toBe(true)
   })
 
   it('takes only a POST for a room id', async () => {
