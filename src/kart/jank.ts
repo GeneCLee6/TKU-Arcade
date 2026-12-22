@@ -156,6 +156,55 @@ export interface JankNet {
   readonly buffer: number[]
   /** m a drawn kart jumped off its own path from one frame to the next (over JUMP_M only) */
   readonly jumps: number[]
+  /**
+   * 2026-12-23 (docs/KART-PERF.md §61): the same jumps, each with what was going on (`JumpCause`):
+   * [cause, m]
+   */
+  readonly jumpCauses: [string, number][]
+  /**
+   * 2026-12-23 (§61): jumps of the drawn path itself: the step from the last frame off the step
+   * before it (scaled by the frames' lengths) by more than JUMP_M, which a viewer sees as a jump; the
+   * jumps above compare with the frames' own speed, which also counts a kart drawn at another speed
+   * than its frames say (smooth, but quicker or slower). [cause, m]
+   */
+  readonly drawnJumps: [string, number][]
+}
+
+/**
+ * 2026-12-23 (§61): what a drawn kart's jump came with, the first that applies:
+ * - `item:<item>`: an item that moves or stops a kart (a warp, a tow, a shot that hit) involving it
+ *   was heard within ITEM_WINDOW of the jump
+ * - `snap`: the hold-back was taken at once (more than half a second off)
+ * - `rejoin`: back between two frames after being carried on past the newest (frames came late)
+ * - `stale`: carried on as far as it goes, and stopped there waiting
+ * - `frames`: the two frames drawn between are themselves apart (the kart's own path broke: a wall,
+ *   a landing, a stun's spin), `frames-air` with one of them in the air
+ * - `gap`: drawn between two frames further apart than three frames' spacing (frames lost or late)
+ * - `other`
+ */
+export type JumpCause = string
+
+/** An item heard this long before (or after) a kart's jump is what it came with, seconds */
+export const ITEM_WINDOW = { before: 1.5, after: 0.5 } as const
+
+/** Measuring only: the items heard that move or stop a kart, by seat: [item, raceNow seconds] */
+const itemsHeard = new Map<number, [string, number][]>()
+
+/** Measuring only (§61): an item that moved or stopped `seat`, heard at `at` (raceNow seconds) */
+export function jankItem(seat: number, item: string, at: number): void {
+  if (!jankNet()) return
+  const list = itemsHeard.get(seat) ?? []
+  list.push([item, at])
+  if (list.length > 64) list.shift()
+  itemsHeard.set(seat, list)
+}
+
+/** Measuring only (§61): the item heard for `seat` around `at`, if any */
+export function jankItemNear(seat: number, at: number): string | null {
+  for (const [item, heard] of itemsHeard.get(seat) ?? []) {
+    if (heard <= at + ITEM_WINDOW.after && heard >= at - ITEM_WINDOW.before) return item
+  }
+  return null
 }
 
 /** A drawn kart that moved this far (m) off where its speed would take it jumped */
@@ -277,6 +326,8 @@ export function startJank(): JankRecorder | null {
       lag: [],
       buffer: [],
       jumps: [],
+      jumpCauses: [],
+      drawnJumps: [],
     },
     warmed: null,
     go: null,
@@ -290,6 +341,7 @@ export function startJank(): JankRecorder | null {
     sheds: [],
   }
   measured = log
+  itemsHeard.clear()
   const observers: PerformanceObserver[] = []
   const observe = (type: string, seen: (entry: PerformanceEntry) => void) => {
     try {

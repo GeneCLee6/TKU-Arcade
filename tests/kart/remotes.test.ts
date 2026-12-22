@@ -122,6 +122,31 @@ describe('remotes', () => {
     expect(worst).toBeLessThan(0.5)
   })
 
+  // 2026-12-23 (docs/KART-PERF.md §61): frames that stop for longer than the carrying on covers
+  it('slows a kart whose frames stopped to a stop, not all at once', () => {
+    const remotes = createRemotes()
+    // Frames every 3 steps up to 4 s, then none
+    for (let tick = 0; tick / 60 <= 4; tick += 3) remotes.add(7, frameAt(tick), tick / 60 + 0.02)
+    let worstStepChange = 0
+    let step: number | null = null
+    let x: number | null = null
+    let still = 0
+    for (let at = 3.5; at < 5; at += 1 / 60) {
+      const pose = remotes.poses(at)[0]!
+      if (x !== null) {
+        const now = pose.x - x
+        if (step !== null) worstStepChange = Math.max(worstStepChange, Math.abs(now - step))
+        step = now
+        if (Math.abs(now) < 1e-9) still++
+      }
+      x = pose.x
+    }
+    // One drawn step at full speed is 0.5 m: it never changes by half of that from one to the next
+    expect(worstStepChange).toBeLessThan(0.1)
+    // And it does come to a stop
+    expect(still).toBeGreaterThan(10)
+  })
+
   it('jumps on a reset, never drawing the way in between', () => {
     const remotes = createRemotes()
     for (let tick = 0; tick <= 60; tick += 3) remotes.add(1, frameAt(tick), tick / 60 + 0.02)
