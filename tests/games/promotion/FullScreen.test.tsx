@@ -13,7 +13,6 @@ import { ToastProvider } from '../../../src/components/Toast.tsx'
 import { loadFullData } from '../../../src/games/promotion/full/fullData.ts'
 import FullScreen from '../../../src/games/promotion/full/FullScreen.tsx'
 import { setLanguage } from '../../../src/i18n/t.ts'
-import { ChatDraft } from '../../../src/lib/chatState.ts'
 import { MemoryRouter } from '../../../src/lib/router.tsx'
 import { stubDialog } from '../../lib/stubDialog.ts'
 
@@ -78,7 +77,6 @@ function parts(you: string, actSpy = vi.fn()): RoomParts {
     onReopen: vi.fn(),
     onRematch: vi.fn(),
     act: actSpy,
-    chat: { messages: [], locked: false, onSend: vi.fn(), draftStore: new ChatDraft() },
   }
 }
 

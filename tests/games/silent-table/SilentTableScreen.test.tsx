@@ -14,7 +14,6 @@ import { ToastProvider } from '../../../src/components/Toast.tsx'
 import SilentTableScreen from '../../../src/games/silent-table/SilentTableScreen.tsx'
 import { REVEAL_STEP_MS } from '../../../src/games/silent-table/useRevealPlayback.ts'
 import { setLanguage } from '../../../src/i18n/t.ts'
-import { ChatDraft } from '../../../src/lib/chatState.ts'
 import { MemoryRouter } from '../../../src/lib/router.tsx'
 import { stubDialog } from '../../lib/stubDialog.ts'
 
@@ -98,7 +97,6 @@ function parts(status: RoomStatus = 'playing', you = 'Al'): RoomParts {
     onReopen: vi.fn(),
     onRematch: vi.fn(),
     act: vi.fn(),
-    chat: { messages: [], locked: false, onSend: vi.fn(), draftStore: new ChatDraft() },
   }
 }
 

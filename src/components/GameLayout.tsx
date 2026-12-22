@@ -12,7 +12,6 @@ import { useMainFlag } from '../lib/pageFlags.ts'
 import { useCompact } from '../lib/useMediaQuery.ts'
 import { color, space } from '../styles/tokens.ts'
 import { Button } from './Button.tsx'
-import type { ChatPanelProps } from './ChatPanel.tsx'
 import { Countdown } from './Countdown.tsx'
 import {
   LateChatPanel as ChatPanel,
@@ -21,16 +20,16 @@ import {
   LateTabs as Tabs,
 } from './LateParts.tsx'
 import { RoomInPlay, type RoomInPlayProps } from './RoomInPlay.tsx'
+import { useRoomChat } from './roomChat.ts'
 import { seatedMembers } from './roomParts.ts'
 
-export type RoomChat = Pick<ChatPanelProps, 'messages' | 'locked' | 'onSend' | 'draftStore'>
+export type { RoomChat } from './roomChat.ts'
 
 /** Everything of the room that the game's screen does not draw itself */
 export type RoomParts = Omit<
   RoomInPlayProps,
   'seatDetail' | 'turnSeat' | 'seatTint' | 'urgentElsewhere' | 'hidePlaying' | 'resultElsewhere'
 > & {
-  chat: RoomChat
   act(action: JsonValue): void
   /**
    * 2026-12-23: moves each time taps made while reconnecting were given up (useRoom's `unsent`): a
@@ -167,7 +166,7 @@ export function GameLayout({
           {panels.map((panel) => (
             <Fragment key={panel.id}>{panel.content}</Fragment>
           ))}
-          <ChatPanel {...room.chat} you={room.you} />
+          <RoomChatView you={room.you} />
         </SideColumn>
       </Wide>
     )
@@ -255,10 +254,10 @@ interface PhoneDockProps {
 export function PhoneDock({ room, dock, players, panels = NO_PANELS }: PhoneDockProps) {
   const t = useT()
   const [open, setOpen] = useState<PanelId | null>(null)
-  const unread = useUnread(room.chat.messages, room.you, open === 'chat')
+  const unread = useUnread(useRoomChat().messages, room.you, open === 'chat')
   const chatLabel = unread > 0 ? t('room.panel.chatUnread', { count: unread }) : t('chat.heading')
   const close = () => setOpen(null)
-  const chat = <ChatPanel {...room.chat} you={room.you} />
+  const chat = <RoomChatView you={room.you} />
   const tabs: GamePanel[] = [
     ...(players === null ? [] : [{ id: 'players', label: t('room.panel.members'), content: players }]),
     ...panels,
@@ -307,7 +306,12 @@ export function PhoneDock({ room, dock, players, panels = NO_PANELS }: PhoneDock
 export function RoomChatPanel({ room, panels }: { room: RoomParts; panels?: readonly GamePanel[] }) {
   const compact = useCompact()
   if (compact) return <PhoneDock room={room} players={null} panels={panels} />
-  return <ChatPanel {...room.chat} you={room.you} />
+  return <RoomChatView you={room.you} />
+}
+
+/** The chat panel, the one part of the room that reads its messages (roomChat.ts) */
+function RoomChatView({ you }: { you: string }) {
+  return <ChatPanel {...useRoomChat()} you={you} />
 }
 
 // In the app shell (src/pages/RoomPage.tsx) each part below is held to the screen: the game's stage

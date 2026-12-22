@@ -11,7 +11,6 @@ import type { RoomParts } from '../../../src/components/GameLayout.tsx'
 import { ToastProvider } from '../../../src/components/Toast.tsx'
 import WasabiScreen from '../../../src/games/wasabi/WasabiScreen.tsx'
 import { setLanguage } from '../../../src/i18n/t.ts'
-import { ChatDraft } from '../../../src/lib/chatState.ts'
 import { MemoryRouter } from '../../../src/lib/router.tsx'
 import { stubDialog } from '../../lib/stubDialog.ts'
 
@@ -71,7 +70,6 @@ function parts(you: string, status: RoomStatus = 'playing'): RoomParts {
     onReopen: vi.fn(),
     onRematch: vi.fn(),
     act: vi.fn(),
-    chat: { messages: [], locked: false, onSend: vi.fn(), draftStore: new ChatDraft() },
   }
 }
 
