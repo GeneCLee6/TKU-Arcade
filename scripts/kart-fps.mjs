@@ -182,7 +182,7 @@ const traceSeconds = Number(option('trace', '0'))
  */
 const LONG_MS = 33
 // A stutter is a frame the screen waited for: counted with the frame rate locked to the screen
-const uncapped = (sceneName !== 'jank' && sceneName !== 'entry' && sceneName !== 'small' && sceneName !== 'chain' && sceneName !== 'modes') || args.includes('--uncapped')
+const uncapped = (sceneName !== 'jank' && sceneName !== 'entry' && sceneName !== 'small' && sceneName !== 'chain' && sceneName !== 'modes' && sceneName !== 'long') || args.includes('--uncapped')
 const entryOption = option('entry', 'menu')
 const rows = []
 
@@ -533,7 +533,7 @@ async function newPage(screenName, quality) {
     const settings = { ...(rate !== 'auto' ? { frameRate: rate } : {}), ...(fixed ? { autoQuality: false } : {}) }
     if (Object.keys(settings).length > 0) localStorage.setItem('tku-arcade.kart.settings', JSON.stringify(settings))
     if (jank) window.__kartJank = true
-  }, [quality, sceneName === 'jank' || sceneName === 'entry' || sceneName === 'small' || sceneName === 'chain' || sceneName === 'modes', frameRate, fixedQuality, bodyOption])
+  }, [quality, sceneName === 'jank' || sceneName === 'entry' || sceneName === 'small' || sceneName === 'chain' || sceneName === 'modes' || sceneName === 'long', frameRate, fixedQuality, bodyOption])
   const page = await context.newPage()
   // A page that fails mid-run says so (a race that stops early is otherwise a short, odd row)
   page.on('pageerror', (error) => console.log(`  page error: ${error.message}`))
@@ -1970,6 +1970,165 @@ async function measureModes(screenName, quality) {
   hostContext = null
 }
 
+/**
+ * §52: in the page, each frame's interval while a race is on (by the minute since `__longFrom`): how
+ * many, how many over LONG_MS (33, written out: this runs in the page) and a histogram by the ms
+ */
+function longCounter() {
+  const minutes = (window.__longMinutes = [])
+  let before = null
+  const tick = (at) => {
+    if (before !== null && window.__longFrom != null && window.__kartSpike?.jank?.phase === 'racing') {
+      const gap = at - before
+      const minute = Math.floor((at - window.__longFrom) / 60_000)
+      const row = (minutes[minute] ??= { frames: 0, over33: 0, over50: 0, hist: new Array(201).fill(0) })
+      row.frames++
+      if (gap > 33) row.over33++
+      if (gap > 50) row.over50++
+      row.hist[Math.min(200, Math.round(gap))]++
+    }
+    before = at
+    requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+}
+
+/**
+ * 2026-12-22 (docs/KART-PERF.md §52): a long sitting. Races against the computer on one page, one after
+ * another ("race again"), for `--minutes` (30); `--race-laps` (3) each. Every 10 s the pixel ratio and
+ * the shed level; every 5 minutes the frames while racing (over 33 ms a minute, p99), the JS heap, the
+ * DOM's nodes, what WebGL holds and the GPU's time a frame. The wall-clock times are printed so that
+ * the machine's own counters (typeperf, alongside) can be matched to each five minutes
+ */
+async function measureLong(screenName, quality) {
+  const { context, page, cdp, screen } = await newPage(screenName, quality)
+  await context.addInitScript(() => (window.__kartJank = true))
+  await context.addInitScript(longCounter)
+  const minutes = Number(option('minutes', '30'))
+  const laps = option('race-laps', '3')
+  const track = tracks[0]
+  const started = Date.now()
+  const elapsed = () => (Date.now() - started) / 60_000
+  await page.goto(`${base}/kart?autopilot`)
+  await page.getByTestId('kart-hud').waitFor({ timeout: 60_000 })
+  if (await page.getByTestId('kart-menu').isVisible()) await page.getByTestId('kart-menu').click()
+  await page.getByTestId('kart-bots-open').click()
+  const setup = page.getByTestId('kart-bots-setup')
+  await setup.getByTestId('kart-bots-track').selectOption(track)
+  await setup.getByTestId('kart-bots-count').selectOption(bots)
+  await setup.getByTestId('kart-bots-mode').selectOption('items')
+  await setup.getByTestId('kart-bots-laps').selectOption(laps)
+  await page.evaluate(() => (window.__longFrom = performance.now()))
+  const newRace = async (start) => {
+    await page.evaluate(() => (window.__kartSpikeBefore = window.__kartSpike ?? null))
+    await start()
+    await page.waitForFunction(() => window.__kartSpike && window.__kartSpike !== window.__kartSpikeBefore && window.__kartSpike.jank?.phase === 'racing', undefined, { timeout: 180_000, polling: 200 })
+  }
+  // Every 10 s: the pixel ratio and the shed level, and what the GPU took a frame since the last time
+  const trail = []
+  const gpu = []
+  let sampling = true
+  const sampler = (async () => {
+    while (sampling) {
+      const now = await page.evaluate(() => {
+        const render = window.__kartSpike?.render
+        const times = (window.__gpuTimes ?? []).splice(0).map(([, ms]) => ms)
+        return { ratio: render?.pixelRatio ?? null, shed: render?.shed ?? null, phase: window.__kartSpike?.jank?.phase ?? null, times }
+      }).catch(() => null)
+      if (now) {
+        trail.push([Number(elapsed().toFixed(2)), now.ratio, now.shed, now.phase])
+        for (const ms of now.times) gpu.push([elapsed(), ms])
+      }
+      await page.waitForTimeout(10_000)
+    }
+  })()
+  // Every 5 minutes: what the page holds
+  const holds = []
+  const hold = async () => {
+    const { metrics } = await cdp.send('Performance.getMetrics')
+    const value = (name) => metrics.find((one) => one.name === name)?.value ?? 0
+    const page_ = await page.evaluate(() => ({ gl: window.__webgl(), render: window.__kartSpike?.render ?? null })).catch(() => ({ gl: {}, render: null }))
+    holds.push({
+      at: Number(elapsed().toFixed(2)), wall: new Date().toISOString(), heapMB: MB(value('JSHeapUsedSize')), nodes: value('Nodes'),
+      listeners: value('JSEventListeners'), glObjects: page_.gl.objects, glMB: MB(page_.gl.bytes ?? 0), contexts: page_.gl.contexts,
+      programs: page_.render?.programs, textures: page_.render?.textures, geometries: page_.render?.geometries,
+    })
+    console.log(`  holds at ${holds.at(-1).at} min (${holds.at(-1).wall}): ${JSON.stringify(holds.at(-1))}`)
+  }
+  let nextHold = 0
+  const holding = (async () => {
+    while (sampling) {
+      if (elapsed() >= nextHold) {
+        // (In a race, so that each holds the same: not on the results)
+        await page.waitForFunction(() => window.__kartSpike?.jank?.phase === 'racing' && window.__kartSpike.jank.race > 5, undefined, { timeout: 180_000, polling: 500 }).catch(() => {})
+        await hold().catch(() => {})
+        nextHold += 5
+      }
+      await page.waitForTimeout(5000)
+    }
+  })()
+  let races = 0
+  await newRace(() => setup.getByTestId('kart-bots-start').click())
+  for (;;) {
+    races++
+    // (The finish, or what follows it if that went by between two looks)
+    await Promise.race([
+      page.waitForFunction(() => window.__kartSpike?.jank?.phase === 'finished', undefined, { timeout: 600_000, polling: 250 }),
+      page.getByTestId('kart-podium').waitFor({ timeout: 600_000 }),
+      page.getByTestId('kart-bots-results').waitFor({ timeout: 600_000 }),
+    ])
+    await Promise.race([
+      page.getByTestId('kart-bots-results').waitFor({ timeout: 90_000 }),
+      page.getByTestId('kart-bots-show-results').click({ timeout: 8000 }).then(() => new Promise(() => {}), () => new Promise(() => {})),
+    ])
+    console.log(`  race ${races} done at ${elapsed().toFixed(1)} min`)
+    if (elapsed() >= minutes) break
+    await newRace(() => page.getByTestId('kart-bots-again').click())
+  }
+  sampling = false
+  await sampler
+  await holding
+  await hold()
+  // By five minutes: the frames while racing, the GPU, the pixel ratio and the shed level
+  const counted = await page.evaluate(() => window.__longMinutes.map((row) => row ?? null))
+  const windows = []
+  for (let from = 0; from < Math.ceil(elapsed()); from += 5) {
+    const rowsIn = counted.slice(from, from + 5).filter(Boolean)
+    const frames = rowsIn.reduce((sum, row) => sum + row.frames, 0)
+    const hist = new Array(201).fill(0)
+    for (const row of rowsIn) row.hist.forEach((n, ms) => (hist[ms] += n))
+    let seen = 0
+    let p99 = null
+    for (let ms = 0; ms <= 200 && frames > 0; ms++) {
+      seen += hist[ms]
+      if (seen >= frames * 0.99) {
+        p99 = ms
+        break
+      }
+    }
+    const racingMinutes = frames / 60 / 60
+    const gpuIn = gpu.filter(([at]) => at >= from && at < from + 5).map(([, ms]) => ms).sort((a, b) => a - b)
+    const trailIn = trail.filter(([at, , , phase]) => at >= from && at < from + 5 && phase === 'racing')
+    const ratios = trailIn.map(([, ratio]) => ratio).filter((ratio) => ratio != null)
+    const sheds = trailIn.map(([, , shed]) => shed).filter((shed) => shed != null)
+    const quantile = (list, q) => (list.length ? Math.round(list[Math.min(list.length - 1, Math.floor(list.length * q))] * 10) / 10 : null)
+    const row = {
+      scene: 'long', screen: screen.label, quality, from, to: from + 5, racingMinutes: Number(racingMinutes.toFixed(1)),
+      over33PerMinute: racingMinutes > 0 ? Number((rowsIn.reduce((sum, row) => sum + row.over33, 0) / racingMinutes).toFixed(1)) : null,
+      over50: rowsIn.reduce((sum, row) => sum + row.over50, 0), p99,
+      ratio: ratios.length ? [Math.min(...ratios), Math.max(...ratios)] : null, shed: sheds.length ? [Math.min(...sheds), Math.max(...sheds)] : null,
+      gpuP50: quantile(gpuIn, 0.5), gpuP95: quantile(gpuIn, 0.95),
+    }
+    windows.push(row)
+    rows.push(row)
+    console.log(`long ${String(from).padStart(2)}-${String(from + 5).padEnd(2)} min: racing ${row.racingMinutes} min, over 33 ms ${row.over33PerMinute} a minute (over 50: ${row.over50}), p99 ${row.p99} ms, ratio ${JSON.stringify(row.ratio)}, shed ${JSON.stringify(row.shed)}, GPU ms p50 ${row.gpuP50} p95 ${row.gpuP95}`)
+  }
+  rows.push({ scene: 'long', holds, trail, races })
+  console.log(`  ${races} races in ${elapsed().toFixed(1)} min; started ${new Date(started).toISOString()}`)
+  console.log(`  pixel ratio / shed changes: ${trail.filter((one, i) => i === 0 || one[1] !== trail[i - 1][1] || one[2] !== trail[i - 1][2]).map(([at, ratio, shed]) => `${ratio}/${shed}@${at}`).join(' ')}`)
+  await context.close()
+}
+
 /** §43: races in a row on one page, and the ways from one to the next */
 async function measureChain(screenName, quality) {
   const { context, page, cdp, screen } = await newPage(screenName, quality)
@@ -2121,6 +2280,7 @@ for (const screenName of screens) {
     else if (sceneName === 'small') await measureSmall(screenName, quality)
     else if (sceneName === 'soak') await soak(screenName, quality)
     else if (sceneName === 'chain') await measureChain(screenName, quality)
+    else if (sceneName === 'long') await measureLong(screenName, quality)
     else if (sceneName === 'modes') await measureModes(screenName, quality)
     else {
       for (const track of tracks) {
