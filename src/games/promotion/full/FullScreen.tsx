@@ -108,7 +108,10 @@ export default function FullScreen({ room, game }: GameScreenProps) {
   useSoundUnlock()
 
   const { last, players } = state
-  const playback = useTurnPlayback(players, last, game.over, reducedMotion, state.acts)
+  // 2026-12-22: a decision of yours counts down from the moment it is asked: its card does not wait
+  // for the turn's animation (the others watch it as ever)
+  const yoursToDecide = (state.pending ?? null)?.seat === state.you && state.you !== null && game.legal.length > 0
+  const playback = useTurnPlayback(players, last, game.over, reducedMotion, state.acts, yoursToDecide)
   const beat = playback.beat
   const playing = beat !== null
 

@@ -190,6 +190,17 @@ describe('your turn', () => {
     expect(room.act).toHaveBeenLastCalledWith({ type: 'draw' })
   })
 
+  // 2026-12-22: like Undo, Draw and Done, Reset waits for the room's answer to a draw or a Done
+  it('holds Reset back once Done or Draw is sent, until the room answers', () => {
+    const room = show(setUp({ racks }), 0)
+    fireEvent.click(tileButton('10 of spades'))
+    fireEvent.click(screen.getByTestId('new-set'))
+    expect(screen.getByRole('button', { name: 'Reset turn' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Draw' }))
+    expect(room.act).toHaveBeenLastCalledWith({ type: 'draw' })
+    expect(screen.getByRole('button', { name: 'Reset turn' })).toBeDisabled()
+  })
+
   it('says Pass when the pool is empty', () => {
     show(setUp({ racks, pool: [] }), 0)
     expect(screen.getByRole('button', { name: 'Pass' })).toBeInTheDocument()

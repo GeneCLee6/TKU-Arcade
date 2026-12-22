@@ -232,4 +232,17 @@ describe('sitting out and stopping', () => {
     fireEvent.click(buttonNamed('Stop after this hand'))
     expect(room.act).toHaveBeenCalledWith({ type: 'endVote', on: true })
   })
+
+  // 2026-12-22: the vote and sitting out change no bet, so the bet bar must not wait on them
+  it('leaves your bet bar alone when you vote or sit out on your turn', () => {
+    const room = show(dealt(), 0)
+    fireEvent.click(buttonNamed('Stop after this hand'))
+    expect(room.act).toHaveBeenCalledWith({ type: 'endVote', on: true })
+    fireEvent.click(buttonNamed('Sit out'))
+    expect(buttonNamed('Fold')).toBeEnabled()
+    fireEvent.click(buttonNamed('Call 20'))
+    expect(room.act).toHaveBeenLastCalledWith({ type: 'call' })
+    // A bet still holds the bar until the room answers
+    expect(buttonNamed('Fold')).toBeDisabled()
+  })
 })

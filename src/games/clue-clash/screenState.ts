@@ -44,6 +44,17 @@ export function verdictOf(view: CcView): 'right' | 'wrong' | 'pass' | null {
   return guess.correct || view.accepted ? 'right' : 'wrong'
 }
 
-/** What a button press waits on: the room's answer changes one of these */
+/**
+ * What a button press waits on: the room's answer changes one of these. 2026-12-22: and your own
+ * clues, which a clue sent changes while you may still change them (the moves on offer stay the same)
+ */
 export const answerKey = (view: CcView, legal: unknown): string =>
-  JSON.stringify([view.phase, view.cardsUsed, view.redrawn, view.accepted, view.ready, legal])
+  JSON.stringify([
+    view.phase,
+    view.cardsUsed,
+    view.redrawn,
+    view.accepted,
+    view.ready,
+    legal,
+    view.clues.filter((clue) => clue.seat === view.you).map((clue) => [clue.status, clue.text]),
+  ])

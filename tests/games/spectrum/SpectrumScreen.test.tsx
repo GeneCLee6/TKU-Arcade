@@ -189,6 +189,25 @@ describe('answering', () => {
     expect(room.act).toHaveBeenCalledWith({ type: 'submitAnswer', text: 'a bowl of rice' })
   })
 
+  // 2026-12-22: the last answer in ends the phase; a second press before the room answers would be
+  // refused with a red toast
+  it('sends an answer once until the room has it, and again once it is typed anew', () => {
+    const state = start()
+    const room = show(state, state.answerers[0].seat)
+    const input = screen.getByRole('textbox', { name: 'Your answer' })
+    fireEvent.change(input, { target: { value: 'rice' } })
+    const form = input.closest('form')!
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+    expect(room.act).toHaveBeenCalledOnce()
+    expect(screen.getByRole('button', { name: 'Send answer' })).toBeDisabled()
+    // Typed again (say the room refused it): it may go again
+    fireEvent.change(input, { target: { value: 'soup' } })
+    fireEvent.submit(form)
+    expect(room.act).toHaveBeenCalledTimes(2)
+    expect(room.act).toHaveBeenLastCalledWith({ type: 'submitAnswer', text: 'soup' })
+  })
+
   it('lets an answerer change a sent answer, and says it is in', () => {
     const start0 = start()
     const seat = start0.answerers[0].seat

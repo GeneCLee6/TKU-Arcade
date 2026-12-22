@@ -173,7 +173,7 @@ export default function TilesScreen({ room, game }: GameScreenProps) {
                 <Button $variant="ghost" $size="sm" disabled={!undoable || asked} onClick={undo}>
                   {t('games.tiles.ui.undo')}
                 </Button>
-                <Button $variant="secondary" $size="sm" disabled={fresh.size === 0 && view.draft === null && !undoable} onClick={reset}>
+                <Button $variant="secondary" $size="sm" disabled={asked || (fresh.size === 0 && view.draft === null && !undoable)} onClick={reset}>
                   {t('games.tiles.ui.reset')}
                 </Button>
                 <Button $variant="secondary" disabled={asked || !can('draw')} onClick={() => finish({ type: 'draw' })}>

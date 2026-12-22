@@ -101,6 +101,33 @@ describe('the clues', () => {
     expect(room.act).toHaveBeenCalledWith({ type: 'clue', texts: ['kiwi'] })
   })
 
+  // 2026-12-22: the clue sent is the room's answer (the moves on offer stay the same while it may
+  // still be changed): the form and the new word come back at once, not after ANSWER_WAIT_MS
+  it('lets a giver change the clue and ask for a new word as soon as the clue is in', () => {
+    const state = start()
+    const giver = giversOf(state)[0]
+    const room = parts(NAMES[giver])
+    const screenFor = (now: CcState) => {
+      const game = projection(now, giver)
+      return (
+        <MemoryRouter>
+          <ToastProvider>
+            <ClueClashScreen room={{ ...room, view: { ...room.view, game } }} game={game} />
+          </ToastProvider>
+        </MemoryRouter>
+      )
+    }
+    const { rerender } = render(screenFor(state))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your clue' }), { target: { value: 'kiwi' } })
+    fireEvent.click(within(screen.getByTestId('clue-form')).getByRole('button', { name: 'Send' }))
+    expect(room.act).toHaveBeenCalledWith({ type: 'clue', texts: ['kiwi'] })
+    expect(screen.getByRole('button', { name: 'New word' })).toBeDisabled()
+    rerender(screenFor(act(state, { type: 'clue', texts: ['kiwi'] }, giver)))
+    expect(screen.getByRole('button', { name: 'New word' })).toBeEnabled()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your clue' }), { target: { value: 'mango' } })
+    expect(within(screen.getByTestId('clue-form')).getByRole('button', { name: 'Change' })).toBeEnabled()
+  })
+
   it('warns a giver whose clue is the word', () => {
     const state = start()
     show(state, giversOf(state)[0])
