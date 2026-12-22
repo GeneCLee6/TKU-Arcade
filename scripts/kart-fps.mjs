@@ -115,11 +115,13 @@ const SCREENS = {
   qhd: { viewport: { width: 2560, height: 1440 }, deviceScaleFactor: 1, label: '2560x1440@1' },
   qhd15: { viewport: { width: 2560, height: 1440 }, deviceScaleFactor: 1.5, label: '2560x1440@1.5' },
   fhd2: { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 2, label: '1920x1080@2' },
+  // 2026-12-22 (§49): a window on that 4K screen at 150 %, not full screen (then `--grow 2560x1440`)
+  win15: { viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1.5, label: '1600x900@1.5' },
   phone: { viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, label: '844x390@3' },
   upright: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, label: '390x844@3' },
   small: { viewport: { width: 667, height: 375 }, deviceScaleFactor: 2, label: '667x375@2' },
 }
-const DESKTOPS = new Set(['desktop', 'fhd', 'qhd', 'qhd15', 'fhd2'])
+const DESKTOPS = new Set(['desktop', 'fhd', 'qhd', 'qhd15', 'fhd2', 'win15'])
 const trackOption = option('track', 'riverside')
 const tracks = trackOption === 'all' ? TRACKS : trackOption.split(',')
 const screens = option('screens', args.includes('--mobile') ? 'phone' : 'desktop').split(',')
@@ -1129,6 +1131,14 @@ async function measureJank(screenName, track, quality) {
       return { hud: one.hud, renders: one.renders ?? 0, work, count: one.count, gl: window.__webgl(), sockets: { ...sockets }, pageNow: performance.now() }
     })
     return { ...log, script: await script(), wall: Date.now() }
+  }
+  // §49: a window gone full screen at the race's first key, in the countdown (`--grow 2560x1440`)
+  const grow = option('grow', '')
+  if (grow) {
+    await waitPhase(page, 'countdown', 300_000, 50)
+    await page.waitForTimeout(500)
+    const [width, height] = grow.split('x').map(Number)
+    await page.setViewportSize({ width, height })
   }
   await waitPhase(page, 'racing', 300_000, 100)
   const go = await atGo()

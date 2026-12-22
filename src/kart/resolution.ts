@@ -202,6 +202,28 @@ export function reachOf(top: number, times: readonly number[]): number {
   return top * Math.sqrt(GPU_LIMIT_MS / quickest)
 }
 
+/** A canvas this much bigger or smaller (by area) than when the GPU was timed is timed again (§49) */
+export const RESIZED = 0.2
+
+/**
+ * 2026-12-22 (docs/KART-PERF.md §49): the canvas changed size after the GPU was timed (a small window
+ * gone full screen at the race's first key): the times as if taken at the new size, `scale` times the
+ * pixels. The reach follows them; a bigger canvas also opens lower if that ratio no longer fits, with
+ * `grace` seconds not counted. Never higher than now: a step up stays a step up, on trial
+ */
+export function rescaled(
+  state: Resolution,
+  times: readonly number[],
+  scale: number,
+  { share = MIN_SHARE, grace = 0 }: { share?: number; grace?: number } = {},
+): Resolution {
+  const scaled = times.map((time) => time * scale)
+  const reach = reachOf(state.top, scaled)
+  const from = openingRatio(state.top, scaled, share)
+  if (from < state.ratio) return startResolution(state.top, { from, grace, reach })
+  return { ...state, reach }
+}
+
 /** After a frame that took `frameSeconds`; `share` is the floor (`floorShare`) */
 export function nextResolution(state: Resolution, frameSeconds: number, share: number = MIN_SHARE): Resolution {
   if (!(frameSeconds > 0) || frameSeconds > HITCH_SECONDS) return state
@@ -246,8 +268,14 @@ export function nextResolution(state: Resolution, frameSeconds: number, share: n
     return { ...down, blocked: block, blockFor: block, cap: Math.min(cap, state.ratio), capped: block }
   }
   // Fast enough by the second, but at the limit: back to the step before, and not here again for long
+  // (2026-12-22, §49: a failed trial's longer cap still in force stays: the lower ratio, the longer time)
   if (lost >= LOST_LIMIT) {
-    const block = { ceiling: state.ratio, blocked: LOST_BLOCK_SECONDS, cap: state.ratio, capped: LOST_BLOCK_SECONDS }
+    const block = {
+      ceiling: state.ratio,
+      blocked: LOST_BLOCK_SECONDS,
+      cap: Math.min(cap, state.ratio),
+      capped: Math.max(capped, LOST_BLOCK_SECONDS),
+    }
     const ratio = Math.max(state.base, below(state.ratio, floor))
     return { ...fresh, ...block, ratio, lost: 0, settled: false, steady: 0, trial: 0 }
   }
