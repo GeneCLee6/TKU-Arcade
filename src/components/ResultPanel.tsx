@@ -11,7 +11,7 @@ import { clippedFill, cornerClip, displayType, glass, slantClip } from '../style
 import { color, fontSize, seatColor, space } from '../styles/tokens.ts'
 import { Avatar } from './Avatar.tsx'
 import { HostEndedActions } from './HostControls.tsx'
-import { List, Muted, seatedMembers } from './roomParts.ts'
+import { List, Muted, offlineSeated, seatedMembers } from './roomParts.ts'
 
 export interface ResultPanelProps {
   view: RoomView
@@ -122,6 +122,7 @@ export function ResultPanel({
           <HostEndedActions
             seated={seated.length}
             minPlayers={view.room.minPlayers}
+            offline={offlineSeated(seated)}
             onRematch={onRematch}
             onReopen={onReopen}
             onDissolve={onDissolve}

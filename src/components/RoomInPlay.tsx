@@ -23,6 +23,7 @@ import {
   Row,
   SeatNumber,
   Section,
+  offlineSeated,
   seatedMembers,
 } from './roomParts.ts'
 
@@ -190,6 +191,7 @@ export function RoomInPlay({
         <HostEndedActions
           seated={seated.length}
           minPlayers={minPlayers}
+          offline={offlineSeated(seated)}
           onRematch={onRematch}
           onReopen={onReopen}
           onDissolve={onDissolve}

@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { useT } from '../i18n/useT.ts'
+import { useLanguage, useT } from '../i18n/useT.ts'
 import { Button } from './Button.tsx'
 import { ConfirmButton } from './ConfirmButton.tsx'
 import { Actions, Muted, Stack } from './roomParts.ts'
@@ -8,20 +8,34 @@ interface SeatedGateButtonProps {
   label: string
   seated: number
   minPlayers: number
+  /** 2026-12-22, a rematch: names of seated people offline, whom it waits for */
+  offline?: readonly string[]
   onClick(): void
 }
 
-/** Start or rematch: says how many it takes while too few are seated */
-export function SeatedGateButton({ label, seated, minPlayers, onClick }: SeatedGateButtonProps) {
+/** Start or rematch: says how many it takes while too few are seated, or whom it waits for */
+export function SeatedGateButton({
+  label,
+  seated,
+  minPlayers,
+  offline = [],
+  onClick,
+}: SeatedGateButtonProps) {
   const t = useT()
+  const language = useLanguage()
   const hintId = useId()
   const enough = seated >= minPlayers
+  const hint = !enough
+    ? t('room.waiting.needPlayers', { count: minPlayers })
+    : offline.length > 0
+      ? t('room.host.waitingOffline', { names: new Intl.ListFormat(language).format(offline) })
+      : null
   return (
     <Stack>
-      <Button disabled={!enough} aria-describedby={enough ? undefined : hintId} onClick={onClick}>
+      <Button disabled={hint !== null} aria-describedby={hint === null ? undefined : hintId} onClick={onClick}>
         {label}
       </Button>
-      {!enough && <Muted id={hintId}>{t('room.waiting.needPlayers', { count: minPlayers })}</Muted>}
+      {hint !== null && <Muted id={hintId}>{hint}</Muted>}
     </Stack>
   )
 }
@@ -42,6 +56,8 @@ export function DissolveButton({ onDissolve }: { onDissolve(): void }) {
 interface HostEndedActionsProps {
   seated: number
   minPlayers: number
+  /** Seated people offline (roomParts.ts `offlineSeated`): no rematch until they are back */
+  offline: readonly string[]
   onRematch(): void
   onReopen(): void
   onDissolve(): void
@@ -51,6 +67,7 @@ interface HostEndedActionsProps {
 export function HostEndedActions({
   seated,
   minPlayers,
+  offline,
   onRematch,
   onReopen,
   onDissolve,
@@ -62,6 +79,7 @@ export function HostEndedActions({
         label={t('room.host.rematch')}
         seated={seated}
         minPlayers={minPlayers}
+        offline={offline}
         onClick={onRematch}
       />
       <Actions>

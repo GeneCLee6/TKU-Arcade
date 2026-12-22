@@ -1416,6 +1416,33 @@ describe('a rematch', () => {
     expect(x.errors.at(-1)).toEqual({ t: 'error', code: 'not_enough_players' })
     expect(x.view?.room.status).toBe('ended')
   })
+
+  // 2026-12-22: someone seated who went offline after the game keeps their seat for a while; a
+  // rematch would deal them in and the table would wait on their turns
+  it('waits for someone seated who is offline, without moving them out of their seat', () => {
+    const { world, x, o } = started()
+    for (const [client, cell] of [
+      [x, 0],
+      [o, 3],
+      [x, 1],
+      [o, 4],
+      [x, 2],
+    ] as const) {
+      client.send(place(cell))
+    }
+    const [token, you] = [o.token, o.you]
+    world.disconnect(o)
+    x.send({ t: 'rematch' })
+    expect(x.errors.at(-1)).toEqual({ t: 'error', code: 'seat_offline' })
+    expect(x.view?.room.status).toBe('ended')
+    expect(x.view?.members[you]).toMatchObject({ seat: 1, online: false })
+
+    const back = world.join('Ou', token)
+    expect(back.you).toBe(you)
+    x.send({ t: 'rematch' })
+    expect(x.view?.room.status).toBe('playing')
+    expect(back.seat).toBe(1)
+  })
 })
 
 describe('changing the game', () => {
@@ -1597,9 +1624,27 @@ describe('timers', () => {
     })
   })
 
-  it('tells nobody about timers in a game without any', () => {
+  it('tells nobody of a countdown in a game without any (only the empty list on joining)', () => {
     const { x: a } = started()
-    expect(lastTimer(a)).toBeUndefined()
+    expect(a.received.filter((m) => m.t === 'timer')).toEqual([{ t: 'timer', timers: [] }])
+  })
+
+  // 2026-12-22: the list is sent on every welcome, an empty one too, so that someone back after a
+  // countdown ended meanwhile drops the one they were shown
+  it('tells someone who reconnects after the countdown ended that none runs', () => {
+    const { world, b } = timedRoom()
+    const token = b.token
+    expect(lastTimer(b)?.timers).toHaveLength(1)
+    world.disconnect(b)
+    world.clock += 1000
+    world.host.sweep()
+    world.clock += 1000
+    world.host.sweep()
+    const back = world.join('B', token)
+    expect(back.view?.room.status).toBe('ended')
+    const after = back.received.slice(back.received.findIndex((m) => m.t === 'welcome'))
+    expect(after.map((m) => m.t).slice(0, 2)).toEqual(['welcome', 'timer'])
+    expect(lastTimer(back)).toEqual({ t: 'timer', timers: [] })
   })
 
   it('survive hibernation and a restart, firing on the original time', () => {

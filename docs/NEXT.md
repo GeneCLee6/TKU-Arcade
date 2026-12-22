@@ -57,6 +57,7 @@
 - 桌遊順暢（Q5，[`BOARD-PERF.md`](BOARD-PERF.md)）：`npm run perf:board`／`perf:idle`／`perf:taps`；陞官圖格子說明非 modal、選格疊加物自己一層、關說明分兩步（#184、#187、#191、#199、§10）。房間不再用 `:has()` 判斷遊戲色與版寬（`<html data-game-hue>`、`Main` 的 `data-has-*`，`src/lib/pageFlags.ts`；`perf:style`，§11）。
 - `?lang=` 只決定第一次載入（2026-12-22）：讀到就存成選擇並從網址拿掉（其他參數與 hash 保留），之後切換的語言重新整理不會被網址蓋回去（`src/i18n/t.ts` 的 `initLanguage`）。
 - 房間回報大廳的順序（2026-12-22，`NETWORK.md` §8）：回報帶房間自己的遞增號碼，大廳丟掉晚到的舊回報，「滿了」與「有人離開」倒過來到也不會停在舊狀態。
+- 桌遊房間三項修正（2026-12-22）：有人坐著但離線時「再來一局」擋下（`seat_offline`，按鈕旁寫出在等誰，不把人移出座位）；重連時一定收到一次 `timer`（空的也送）、客戶端收到 welcome 先清倒數；輪間空檔（社辦牌陣、山葵、祕卷的回合結束倒數，詞橋 setup）不再對房主誤報「無法繼續」（`room-turn.ts` 的 `coverableSeats`）。
 
 ### 1.2 桌遊（16 款）
 
