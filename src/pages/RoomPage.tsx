@@ -4,10 +4,10 @@ import type { RoomStatus } from '../../shared/protocol.ts'
 import { isRoomId } from '../../shared/room-id.ts'
 import { AccountControl } from '../components/AccountControl.tsx'
 import { AppShell } from '../components/AppShell.tsx'
-import { LateChatPanel as ChatPanel, LateConnectionBanner as ConnectionBanner } from '../components/LateParts.tsx'
+import { LateConnectionBanner as ConnectionBanner } from '../components/LateParts.tsx'
 import { Button } from '../components/Button.tsx'
 import { Card } from '../components/Card.tsx'
-import { GameLayout, RoomChatPanel, type GamePanel, type RoomParts } from '../components/GameLayout.tsx'
+import { GameLayout, RoomChatPanel, RoomChatView, type GamePanel, type RoomParts } from '../components/GameLayout.tsx'
 import { RoomChatContext, type RoomChat } from '../components/roomChat.ts'
 import { HowToPlay } from '../components/HowToPlay.tsx'
 import { NicknameForm } from '../components/NicknameForm.tsx'
@@ -232,9 +232,9 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
   const waitingChat = useMemo(
     () =>
       parts && kartLobby
-        ? { panel: <ChatPanel {...roomChat} you={joinedYou} />, messages: roomChat.messages, unreadCount }
+        ? { panel: <RoomChatView you={joinedYou} />, source: RoomChatContext, unreadCount }
         : undefined,
-    [parts, kartLobby, joinedYou, roomChat],
+    [parts, kartLobby, joinedYou],
   )
   // On a phone the chat, the invitation and the setup are a sheet, its bar under the seats
   const waitingDock = useMemo(

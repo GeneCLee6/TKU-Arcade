@@ -27,6 +27,20 @@ vi.mock('../../src/games/promotion/PromotionScreen.tsx', async (importOriginal) 
   }
 })
 
+// 2026-12-23: the race room's waiting room, counted the same way
+const lobbyDraws = vi.hoisted(() => ({ count: 0 }))
+vi.mock('../../src/kart/lobby/KartLobby.tsx', async (importOriginal) => {
+  const { createElement } = await import('react')
+  const actual = await importOriginal<typeof import('../../src/kart/lobby/KartLobby.tsx')>()
+  return {
+    ...actual,
+    default: function CountedLobby(props: Parameters<typeof actual.default>[0]) {
+      lobbyDraws.count++
+      return createElement(actual.default, props)
+    },
+  }
+})
+
 const ROOM = 'abcdefghij'
 const NICKNAME_KEY = 'tku-arcade.nickname'
 const SEAT_KEY = `tku-arcade.seat.${ROOM}`
@@ -852,6 +866,32 @@ describe('chat', () => {
     // A change to the game still draws it
     serverSays(statusPatch(2, 'ended'))
     expect(screenDraws.count).toBeGreaterThan(draws)
+  })
+
+  // 2026-12-23 (components/roomChat.ts): in the race room's waiting room a message draws the Chat
+  // button's count and the panel, not the waiting room
+  it('does not draw the race waiting room again for a message', async () => {
+    localStorage.setItem(NICKNAME_KEY, 'Al')
+    stubSummary({ gameId: 'kart' })
+    renderRoom()
+    await summaryLoaded()
+    socketOpens()
+    const hello = JSON.parse(welcome({}))
+    hello.state.room.gameId = 'kart'
+    serverSays(JSON.stringify(hello))
+    const chatButton = await screen.findByTestId('kart-lobby-chat')
+    await act(async () => {})
+    const draws = lobbyDraws.count
+    expect(draws).toBeGreaterThan(0)
+    for (let id = 1; id <= 3; id++) {
+      serverSays(
+        JSON.stringify({ t: 'chat', messages: [{ id, from: 'm2', name: 'Bo', text: `line ${id}`, at: id }] }),
+      )
+      expect(chatButton).toHaveTextContent(en['room.panel.chatUnread'].replace('{count}', String(id)))
+    }
+    expect(lobbyDraws.count).toBe(draws)
+    fireEvent.click(chatButton)
+    expect(await within(chatLog()).findByText('line 3')).toBeInTheDocument()
   })
 
   it('a spectator can read and write too', async () => {

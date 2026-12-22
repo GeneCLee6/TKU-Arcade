@@ -397,4 +397,34 @@ INP 沒有變差，點格子的中位數持平或少一幀。> 200 ms 的互動�
 - CPU 4× 時，script 時間少了一半到四分之三，滬尾商行的 long task 從 5 個變 0 個。
 - 每種情境只量 1 次，數字是參考。
 
+### 15.1 卡丁車等待室（2026-12-23，`perf/kart-lobby-chat`）
+
+**問題（確定，#263 之前就有）**：上面那句「卡丁車等待室的聊天改從同一個 context 取值」只做了一半。`RoomPage` 的 `waitingChat` 依賴 `roomChat`，裡面放了 `messages` 和用它做出來的 `panel`。所以每收到一則聊天，`waitingChat` 就換一個新的，`WaitingRoom` 與整個 `KartLobby`（頂列、八張卡、按鈕）都會重繪。
+
+**修法**
+- `waitingChat`（`LobbyChat`）只放不會隨訊息改變的東西：
+  - `panel`：`GameLayout` 的 `RoomChatView`，它自己讀 context。
+  - `source`：`RoomChatContext` 本身。
+  - `unreadCount`：模組層函式。
+  - 依賴只剩 `parts`、`kartLobby`、`joinedYou`。
+- 聊天按鈕和它的未讀數拆成 `KartLobby` 裡的 `ChatTool`，由它用 `useContext(chat.source)` 讀訊息。一則訊息只會重繪這顆按鈕；面板開著時，面板也會重繪。
+- context 由 props 傳進來，不在 `KartLobby` 裡 import `roomChat.ts`。試過直接 import：`roomChat.ts` 連同 `chatState.ts` 被切成獨立的 chunk，每個房間頁會多一個請求。改成傳入後，build 出來的 chunk 和 main 一樣。
+
+**測試**：`tests/pages/RoomPage.test.tsx`「does not draw the race waiting room again for a message」。
+- `KartLobby` 用 render 計數包起來，連收 3 則聊天：render 次數不變，按鈕上的未讀數照樣是 1、2、3；打開面板看得到第 3 則。
+- 修正前這個測試會失敗（render 了 4 次，應為 1 次）。
+
+**前後**（`npm run perf:chat -- --games kart-lobby`，`e2e/chat-burst.ts` 加了這個情境）
+- 情境：電腦 1280×720，build 後的站。Ann 是房主，聊天收在按鈕後面；Bob 是車手，開著聊天每秒送一則、共 20 則。量 Ann 的頁面。
+- Ann 設成 reduced motion，讓 3D 卡片只畫一次、不動。3D 卡片會動的話，無頭瀏覽器的軟體 WebGL 會吃掉 22 秒裡大約 18 秒的 script 時間（修正後實測 18077 與 17584 ms），訊息的成本完全被淹沒。
+- 順序：CPU 1× 是前 → 後、後 → 前各一輪；CPU 4× 是前 → 後 → 前 → 後。每輪量 2 次。單位 ms。
+
+| CPU | script 修正前 | script 修正後 | layout 前 → 後 | long task 前 → 後 |
+| --- | --- | --- | --- | --- |
+| 1× | 68、67、75、72 | 49、47、47、49 | 9 → 9–10 | 0 → 0 |
+| 4× | 716、730、820、756 | 392、383、360、398 | 72–83 → 67–90 | 1（50）→ 0 |
+
+- 1× 時 20 則合計少了約 20 ms，4× 時約少一半（中位數 743 → 388）。style 都在 1–7 ms，沒有差別。
+- 電腦上平常感覺不出來；省下的是在慢機器上每則訊息的整頁重繪。
+
 **待辦（手機，這次不做）**：審查另外提到陞官圖雙指縮放時整個盤面會重繪。這屬於手機端，擁有者目前先玩電腦端，所以先記在這裡。
