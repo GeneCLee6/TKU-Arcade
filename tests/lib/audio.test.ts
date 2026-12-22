@@ -44,3 +44,24 @@ describe('the shared audio context', () => {
     expect(context.resume).not.toHaveBeenCalled()
   })
 })
+
+// 2026-12-23 (docs/KART-PERF.md §58): the kart's gestures wake the shared context but never make it
+describe('resumeAudio', () => {
+  it('makes no context', async () => {
+    vi.resetModules()
+    vi.useFakeTimers()
+    vi.stubGlobal('AudioContext', FakeContext)
+    const audio = await import('../../src/lib/audio.ts')
+    audio.resumeAudio()
+    vi.runAllTimers()
+    expect(FakeContext.made).toHaveLength(0)
+  })
+
+  it('wakes the one there is', async () => {
+    const { audio, context } = await madeContext()
+    context.state = 'suspended'
+    audio.resumeAudio()
+    expect(context.resume).toHaveBeenCalledTimes(1)
+    expect(FakeContext.made).toHaveLength(1)
+  })
+})

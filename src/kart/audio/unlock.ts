@@ -13,11 +13,15 @@
 // already touched: `startKartAudio`); and where it still cannot (a race opened straight from a link,
 // nothing touched yet), the race screen asks for a tap (`useKartSoundLocked`, RaceView.tsx).
 import { useEffect, useState } from 'react'
+import { resumeAudio, wakeAudio } from '../../lib/audio.ts'
 import { isSoundOn, useSoundOn } from '../../lib/sound.ts'
 import { madeKartBus, onKartBusChange, unlockKartAudio } from './bus.ts'
 
 const unlock = () => {
   unlockKartAudio()
+  // 2026-12-23 (§58): the site's own context too (a badge's chime), woken where iOS suspended it; never
+  // made in a gesture here, which may be in the race (`startKartAudio` makes it)
+  resumeAudio()
 }
 
 /** Every gesture on the page wakes the kart's sound (iOS suspends it in the background) while mounted */
@@ -50,6 +54,12 @@ export function pageActivated(): boolean {
  */
 export function startKartAudio(): boolean {
   if (madeKartBus() || pageActivated()) unlockKartAudio()
+  // 2026-12-23 (docs/KART-PERF.md §58): and the site's shared context (lib/audio.ts), the one a badge's
+  // chime plays on, just after this frame, while the race is still being built: it used to be made
+  // only by the first badge, at the finish, a 50-67 ms frame there, and that first chime was not
+  // heard (no context running yet). A page not touched yet gets one at its first tap after the race
+  // (as before); one made here suspended (iOS) is woken by the next tap (`unlock`)
+  if (pageActivated()) wakeAudio()
   return madeKartBus() !== null
 }
 
