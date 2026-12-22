@@ -499,3 +499,165 @@ export function printTrace(trace, counts) {
   console.log('  outside the frame by source and entry (ms/s, sampled):')
   for (const [name, ms] of trace.bySampleSource) console.log(`    ${String(ms).padStart(6)}  ${name}`)
 }
+
+// 2026-12-22 (docs/KART-PERF.md §50): a long frame taken apart. The page marks each gap over 50 ms
+// (`kart-gap`, kart-fps.mjs warpClock); for each, what the main thread did in it (by task: JS by
+// function, style, layout, paint, GC) and how busy the GPU process's main thread was
+
+/** Tracing from now; the returned function ends it and gives the raw events */
+export async function startTrace(cdp) {
+  const events = []
+  const onData = ({ value }) => {
+    for (const one of value) events.push(one)
+  }
+  cdp.on('Tracing.dataCollected', onData)
+  await cdp.send('Tracing.start', {
+    transferMode: 'ReportEvents',
+    traceConfig: {
+      recordMode: 'recordContinuously',
+      includedCategories: [
+        'devtools.timeline', 'disabled-by-default-devtools.timeline', 'toplevel', 'v8', 'v8.execute',
+        'disabled-by-default-v8.cpu_profiler', 'blink.user_timing', 'disabled-by-default-v8.gc', 'gpu', 'viz',
+        'disabled-by-default-devtools.timeline.frame', 'benchmark', 'cc',
+      ],
+    },
+  })
+  return async () => {
+    const done = new Promise((resolve) => cdp.once('Tracing.tracingComplete', resolve))
+    await cdp.send('Tracing.end')
+    await done
+    cdp.off('Tracing.dataCollected', onData)
+    return events
+  }
+}
+
+/** A thread's events as a tree of spans */
+function treeOf(events, pid, tid) {
+  const spans = []
+  const open = []
+  for (const one of events) {
+    if (one.pid !== pid || one.tid !== tid) continue
+    if (one.ph === 'X') spans.push({ name: one.name, start: one.ts, end: one.ts + (one.dur ?? 0), args: one.args ?? {}, kids: [] })
+    else if (one.ph === 'B') open.push(one)
+    else if (one.ph === 'E') {
+      const begin = open.pop()
+      if (begin) spans.push({ name: begin.name, start: begin.ts, end: one.ts, args: { ...(begin.args ?? {}), ...(one.args ?? {}) }, kids: [] })
+    }
+  }
+  spans.sort((a, b) => a.start - b.start || b.end - a.end)
+  const roots = []
+  const stack = []
+  for (const span of spans) {
+    while (stack.length > 0 && stack.at(-1).end <= span.start) stack.pop()
+    if (stack.length > 0 && span.end <= stack.at(-1).end + 1) stack.at(-1).kids.push(span)
+    else if (stack.length === 0) roots.push(span)
+    else continue
+    stack.push(span)
+  }
+  return roots
+}
+
+/** Each long frame the page marked, taken apart; `least` ms the shortest gap looked at */
+export function takeApart(events, least = 50) {
+  const names = new Map()
+  for (const one of events) if (one.ph === 'M' && one.name === 'thread_name') names.set(`${one.pid}:${one.tid}`, one.args.name)
+  const marks = events.filter((one) => one.name === 'kart-gap' && (one.ph === 'R' || one.ph === 'I' || one.ph === 'n' || one.ph === 'b'))
+  if (marks.length === 0) return []
+  const pid = marks[0].pid
+  const tid = marks[0].tid
+  const gpu = [...names].find(([, name]) => name === 'CrGpuMain')?.[0]?.split(':').map(Number)
+  const viz = [...names].find(([, name]) => name === 'VizCompositorThread')?.[0]?.split(':').map(Number)
+  const compositor = [...names].find(([key, name]) => name === 'Compositor' && key.startsWith(`${pid}:`))?.[0]?.split(':').map(Number)
+  const roots = treeOf(events, pid, tid)
+  const gpuRoots = gpu ? treeOf(events, gpu[0], gpu[1]) : []
+  const vizRoots = viz ? treeOf(events, viz[0], viz[1]) : []
+  const compositorRoots = compositor ? treeOf(events, compositor[0], compositor[1]) : []
+  const samples = profileSamples(events, pid, tid)
+  const fileOf = (url) => (url ?? '').split('/').pop()?.replace(/-[\w-]{8}\.js$/, '.js') ?? ''
+  const detail = (span) => {
+    const data = span.args?.data ?? span.args?.beginData ?? {}
+    if (span.name === 'FunctionCall') return `${data.functionName || '(anonymous)'} ${fileOf(data.url)}:${data.lineNumber ?? ''}`
+    if (span.name === 'EventDispatch') return data.type ?? ''
+    if (span.name === 'TimerFire') return `timer ${data.timerId ?? ''}`
+    if (span.name === 'UpdateLayoutTree') return `${span.args?.elementCount ?? data.elementCount ?? ''} elements`
+    if (span.name === 'Layout') return `${span.args?.beginData?.dirtyObjects ?? ''}/${span.args?.beginData?.totalObjects ?? ''} objects`
+    if (span.name === 'ParseHTML' || span.name === 'EvaluateScript' || span.name === 'v8.compile') return fileOf(data.url)
+    return ''
+  }
+  const self = (span) => Math.max(0, span.end - span.start - span.kids.reduce((sum, one) => sum + (one.end - one.start), 0))
+  const kindOf = (name) => (isGc(name) ? 'gc' : RENDERING[name] ?? (JS.has(name) || name.startsWith('v8') || name.startsWith('V8') ? 'js' : 'other'))
+  const walk = (span, from, to, out) => {
+    if (span.end <= from || span.start >= to) return
+    if (isGc(span.name)) {
+      out.kinds.gc = (out.kinds.gc ?? 0) + (Math.min(to, span.end) - Math.max(from, span.start))
+      out.items.push([span.name, span.end - span.start, ''])
+      return
+    }
+    const own = self(span)
+    const kind = kindOf(span.name)
+    out.kinds[kind] = (out.kinds[kind] ?? 0) + own
+    if (own > 1000 || (span.end - span.start > 3000 && span.kids.length > 0 && kind !== 'other')) out.items.push([span.name, span.end - span.start, detail(span), own])
+    for (const kid of span.kids) walk(kid, from, to, out)
+  }
+  const busy = (list, from, to) => {
+    let us = 0
+    const top = new Map()
+    const add = (span) => {
+      if (span.end <= from || span.start >= to) return
+      const own = self(span)
+      top.set(span.name, (top.get(span.name) ?? 0) + own)
+      for (const kid of span.kids) add(kid)
+    }
+    for (const root of list) {
+      if (root.end <= from || root.start >= to) continue
+      us += Math.min(to, root.end) - Math.max(from, root.start)
+      add(root)
+    }
+    return { ms: Math.round(us / 100) / 10, top: [...top].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, value]) => `${name} ${Math.round(value / 100) / 10}`) }
+  }
+  const out = []
+  for (const mark of marks) {
+    const gap = mark.args?.data?.detail ? JSON.parse(mark.args.data.detail) : mark.args?.detail
+    const ms = Number(gap?.gap ?? gap ?? 0)
+    if (!(ms >= least)) continue
+    const to = mark.ts
+    const from = to - ms * 1000
+    const found = { kinds: {}, items: [] }
+    for (const root of roots) walk(root, from, to, found)
+    // JS by function: the samples in the gap, by their top frame and by the first frame of the app's own code
+    const byTop = new Map()
+    const byApp = new Map()
+    for (const [time, stack, next] of samples) {
+      if (time < from || time >= to) continue
+      const top = stack[0]
+      const keyTop = top ? `${top.functionName || '(anonymous)'} ${fileOf(top.url)}:${top.lineNumber ?? ''}` : '(idle)'
+      byTop.set(keyTop, (byTop.get(keyTop) ?? 0) + next)
+      const app = stack.find((frame) => /\/assets\//.test(frame.url ?? '') && !/vendor|react|three/i.test(frame.url ?? ''))
+      const keyApp = app ? `${app.functionName || '(anonymous)'} ${fileOf(app.url)}:${app.lineNumber ?? ''}` : '(no app frame)'
+      byApp.set(keyApp, (byApp.get(keyApp) ?? 0) + next)
+    }
+    const ranked = (map) => [...map].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([key, us]) => `${key} ${Math.round(us / 100) / 10}`)
+    out.push({
+      ms,
+      kinds: Object.fromEntries(Object.entries(found.kinds).map(([kind, us]) => [kind, Math.round(us / 100) / 10])),
+      items: found.items.sort((a, b) => b[1] - a[1]).slice(0, 14).map(([name, us, what, own]) => `${name}${what ? ` (${what})` : ''} ${Math.round(us / 100) / 10}${own !== undefined ? `/${Math.round(own / 100) / 10}` : ''}`),
+      top: ranked(byTop),
+      app: ranked(byApp),
+      gpu: busy(gpuRoots, from, to + 20_000),
+      viz: busy(vizRoots, from, to),
+      compositor: busy(compositorRoots, from, to),
+    })
+  }
+  return out
+}
+
+/** takeApart's result, printed */
+export function printApart(frames, label) {
+  for (const frame of frames) {
+    console.log(`  ${label}: a gap of ${frame.ms} ms. Main thread, ms by kind: ${JSON.stringify(frame.kinds)}`)
+    console.log(`    spans (whole/self ms): ${frame.items.join('; ')}`)
+    console.log(`    JS by top frame: ${frame.top.join('; ')}`)
+    console.log(`    JS by the app's frame: ${frame.app.join('; ')}`)
+    console.log(`    GPU main (to 20 ms after): ${frame.gpu.ms} ms: ${frame.gpu.top.join('; ')}; viz ${frame.viz.ms} ms: ${frame.viz.top.join('; ')}; compositor ${frame.compositor.ms} ms`)
+  }
+}
