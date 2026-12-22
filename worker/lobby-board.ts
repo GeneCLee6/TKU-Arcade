@@ -25,8 +25,20 @@ export function lobbyReportDue(
   )
 }
 
-/** One listed room, with when the room was last heard from */
-export type LobbyEntry = { listing: RoomListing; heardAt: number }
+/**
+ * One listed room, with when the room was last heard from. `seq` (2026-12-22): the room's report
+ * number, rising for each report the room sends (`nextLobbySeq`); absent for reports from before it
+ */
+export type LobbyEntry = { listing: RoomListing; heardAt: number; seq?: number }
+
+/**
+ * The next report number of a room whose last one was `last` (0: none yet). Rises by at least one
+ * and never falls behind the clock, so a room that lost its stored number still counts up from
+ * where it was (it reported at most a few per millisecond)
+ */
+export function nextLobbySeq(last: number, now: number): number {
+  return Math.max(last + 1, now)
+}
 
 export type LobbyBoardDeps = {
   storage: {
@@ -49,6 +61,12 @@ export type LobbyBoardDeps = {
  */
 export class LobbyBoard {
   private readonly entries = new Map<string, LobbyEntry>()
+  /**
+   * 2026-12-22: rooms taken off the list, with the report number that did it, for LOBBY_TTL_MS. A
+   * room's reports go out without waiting and may arrive out of order (docs/NETWORK.md §8): a report
+   * older than the removal must not put the room back. In memory: reports travel for milliseconds
+   */
+  private readonly removed = new Map<string, { seq: number; at: number }>()
   private readonly deps: LobbyBoardDeps
 
   constructor(deps: LobbyBoardDeps) {
@@ -60,17 +78,31 @@ export class LobbyBoard {
     for (const entry of entries) this.entries.set(entry.listing.id, entry)
   }
 
-  report(id: string, listing: RoomListing | null): void {
-    const before = this.entries.get(id)?.listing ?? null
+  /**
+   * What room `id` looks like now (null: not listed). `seq` is the report's number: a report older
+   * than the last one taken from that room arrived late and is dropped. Without one (a room running
+   * the code from before) the report is taken as it comes
+   */
+  report(id: string, listing: RoomListing | null, seq?: number): void {
+    const now = this.deps.now()
+    this.forgetRemoved(now)
+    const current = this.entries.get(id)
+    if (seq !== undefined) {
+      const known = current?.seq ?? this.removed.get(id)?.seq
+      if (known !== undefined && seq < known) return
+    }
+    const before = current?.listing ?? null
     if (listing === null) {
+      if (seq !== undefined) this.removed.set(id, { seq, at: now })
       if (this.entries.delete(id)) {
         this.deps.storage.drop(id)
         this.deps.changed?.(before, null)
       }
       return
     }
-    if (!this.entries.has(id) && this.entries.size >= LOBBY_MAX_ROOMS) return
-    const entry = { listing, heardAt: this.deps.now() }
+    this.removed.delete(id)
+    if (!current && this.entries.size >= LOBBY_MAX_ROOMS) return
+    const entry: LobbyEntry = seq === undefined ? { listing, heardAt: now } : { listing, heardAt: now, seq }
     this.entries.set(id, entry)
     this.deps.storage.save(entry)
     this.deps.changed?.(before, listing)
@@ -88,7 +120,13 @@ export class LobbyBoard {
       .sort((a, b) => b.createdAt - a.createdAt)
   }
 
+  private forgetRemoved(now: number): void {
+    const oldest = now - LOBBY_TTL_MS
+    for (const [id, gone] of this.removed) if (gone.at <= oldest) this.removed.delete(id)
+  }
+
   sweep(): void {
+    this.forgetRemoved(this.deps.now())
     const oldest = this.deps.now() - LOBBY_TTL_MS
     for (const [id, entry] of [...this.entries]) {
       if (entry.heardAt <= oldest) {

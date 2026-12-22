@@ -11,6 +11,7 @@ import {
 import {
   LobbyBoard,
   lobbyReportDue,
+  nextLobbySeq,
   type LobbyEntry,
   type LobbyReport,
 } from '../../worker/lobby-board.ts'
@@ -104,6 +105,86 @@ describe('LobbyBoard', () => {
     board.report('room-0', listing('room-0', { seated: 2 }))
     expect(stored.get('room-0')?.listing.seated).toBe(2)
   })
+})
+
+// 2026-12-22: RoomDO.syncLobby sends each report through a new stub without waiting, and calls on
+// separate stubs are not ordered: "full" and "someone left" can arrive the other way round
+describe('LobbyBoard with reports out of order', () => {
+  it('keeps the newer report when an older one arrives after it', () => {
+    const { board, stored } = setup()
+    board.report('a', listing('a', { seated: 5 }), 10)
+    // Sent: full (11), then someone left (12). Arrived: 12, then 11
+    board.report('a', listing('a', { seated: 5 }), 12)
+    board.report('a', listing('a', { seated: 6 }), 11)
+    expect(board.list()[0].seated).toBe(5)
+    expect(stored.get('a')?.seq).toBe(12)
+  })
+
+  it('does not put back a room whose removal arrived first, nor tell the feed', () => {
+    const changes: (RoomListing | null)[] = []
+    const board = new LobbyBoard({
+      storage: { save: () => {}, drop: () => {} },
+      now: () => 1_000_000,
+      changed: (_before, after) => changes.push(after),
+    })
+    board.report('a', listing('a'), 1)
+    // Sent: started (2, still listed as playing), then closed (3). Arrived: 3, then 2
+    board.report('a', null, 3)
+    board.report('a', listing('a', { status: 'playing' }), 2)
+    expect(board.list()).toEqual([])
+    expect(changes).toEqual([listing('a'), null])
+    // The room's next report is newer, and lists it again
+    board.report('a', listing('a', { seated: 2 }), 4)
+    expect(board.list()[0].seated).toBe(2)
+  })
+
+  it('still knows the last number after hibernation', () => {
+    const world = setup()
+    world.board.report('a', listing('a', { seated: 3 }), 7)
+    world.wake()
+    world.board.report('a', listing('a', { seated: 4 }), 6)
+    expect(world.board.list()[0].seated).toBe(3)
+  })
+
+  it('takes a heartbeat with the same listing and a newer number', () => {
+    const world = setup()
+    world.board.report('a', listing('a'), 1)
+    world.clock += LOBBY_HEARTBEAT_MS
+    world.board.report('a', listing('a'), 2)
+    expect(world.board.nextAlarm()).toBe(world.clock + LOBBY_TTL_MS)
+  })
+
+  it('takes a report without a number as it comes (a room on the code from before)', () => {
+    const { board } = setup()
+    board.report('a', listing('a', { seated: 2 }), 5)
+    board.report('a', listing('a', { seated: 3 }))
+    expect(board.list()[0].seated).toBe(3)
+    board.report('a', null)
+    board.report('b', listing('b'))
+    expect(board.list().map((room) => room.id)).toEqual(['b'])
+  })
+
+  it('forgets a removal after LOBBY_TTL_MS', () => {
+    const world = setup()
+    world.board.report('a', null, 9)
+    world.board.report('a', listing('a'), 8)
+    expect(world.board.list()).toEqual([])
+    world.clock += LOBBY_TTL_MS
+    world.board.sweep()
+    world.board.report('a', listing('a'), 8)
+    expect(world.board.list().map((room) => room.id)).toEqual(['a'])
+  })
+})
+
+describe('nextLobbySeq', () => {
+  it('rises by at least one, and follows the clock', () => {
+    expect(nextLobbySeq(0, 1_000)).toBe(1_000)
+    expect(nextLobbySeq(1_000, 1_000)).toBe(1_001)
+    // A clock that went back (another machine after a restart) does not make it fall
+    expect(nextLobbySeq(5_000, 1_000)).toBe(5_001)
+    expect(nextLobbySeq(1_001, 2_000)).toBe(2_000)
+  })
+
 })
 
 describe('lobbyReportDue', () => {

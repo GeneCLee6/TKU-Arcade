@@ -21,7 +21,7 @@ import { parseAccount } from '../shared/account.ts'
 import type { Env } from './app.ts'
 import { ADDRESS_HEADER } from './address.ts'
 import { ACCOUNT_HEADER, decodeAccountHeader } from './auth.ts'
-import { LOBBY_NAME, lobbyReportDue, type LobbyReport } from './lobby-board.ts'
+import { LOBBY_NAME, lobbyReportDue, nextLobbySeq, type LobbyReport } from './lobby-board.ts'
 import {
   RoomHost,
   type MemberRecord,
@@ -70,6 +70,8 @@ function startsAGame(data: string, onJoin: boolean): boolean {
 
 /** What the lobby was last told (`LobbyReport`); only a public room ever has this key */
 const LOBBY_KEY = 'lobby'
+/** 2026-12-22: the number of the last report sent to the lobby (`nextLobbySeq`), kept across restarts */
+const LOBBY_SEQ_KEY = 'lobbySeq'
 
 /**
  * One room in its own Durable Object (`idFromName(<room id>)`, ARCHITECTURE.md §3). Only the glue
@@ -85,6 +87,8 @@ export class RoomDO extends DurableObject<Env> {
   private alarmAt: number | null = null
   /** What the lobby was last told; stored, since a sweep every 15 s may find a new instance */
   private reported: LobbyReport | null = null
+  /** The last report's number: reports go out without waiting, and the lobby drops a late, older one */
+  private lobbySeq = 0
   /** The paused games (e12-t11) as last read from D1, and when; re-read before a game may start */
   private paused: { games: Set<string>; at: number } | null = null
   /** 2026-12-04: the sockets that take merged relays (`OpenSocket.batch`), and what is held for them */
@@ -163,13 +167,22 @@ export class RoomDO extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(HEARTBEAT_PING, HEARTBEAT_PONG))
     void ctx.blockConcurrencyWhile(async () => {
       const [stored, chat, acks, alarm] = await Promise.all([
-        storage.get<unknown>([ROOM_KEY, MEMBERS_KEY, REV_KEY, GAME_KEY, LOBBY_KEY, PASSWORD_FAILS_KEY]),
+        storage.get<unknown>([
+          ROOM_KEY,
+          MEMBERS_KEY,
+          REV_KEY,
+          GAME_KEY,
+          LOBBY_KEY,
+          LOBBY_SEQ_KEY,
+          PASSWORD_FAILS_KEY,
+        ]),
         storage.list<ChatMessage>({ prefix: CHAT_PREFIX }),
         storage.list<SeqAck>({ prefix: ACK_PREFIX }),
         storage.getAlarm(),
       ])
       this.alarmAt = alarm
       this.reported = (stored.get(LOBBY_KEY) as LobbyReport | undefined) ?? null
+      this.lobbySeq = (stored.get(LOBBY_SEQ_KEY) as number | undefined) ?? 0
       this.host.restore(
         {
           room: (stored.get(ROOM_KEY) as RoomRecord | undefined) ?? null,
@@ -354,7 +367,9 @@ export class RoomDO extends DurableObject<Env> {
   /**
    * Tells the lobby, without waiting: a room never holds anything up for the home page's sake. If
    * the call fails the next event or sweep tries again; if the room is gone by then, the lobby's
-   * LOBBY_TTL_MS deals with it.
+   * LOBBY_TTL_MS deals with it. Each report carries a rising number (stored, so it keeps rising
+   * after a restart): calls through separate stubs are not ordered, and the lobby drops one that
+   * arrives after a newer one (docs/NETWORK.md §8).
    */
   private syncLobby(): void {
     const listing = this.host.listing()
@@ -368,9 +383,14 @@ export class RoomDO extends DurableObject<Env> {
     const storage = this.ctx.storage
     if (report) void storage.put(LOBBY_KEY, report)
     else void storage.delete(LOBBY_KEY)
+    const seq = nextLobbySeq(this.lobbySeq, now)
+    this.lobbySeq = seq
+    // Not after a removal: a closed room has just emptied its storage. A room that restarts unlisted
+    // counts on from the clock instead, which is past the removal's number
+    if (report) void storage.put(LOBBY_SEQ_KEY, seq)
     const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName(LOBBY_NAME))
     this.ctx.waitUntil(
-      lobby.report(id, listing).catch((error: unknown) => {
+      lobby.report(id, listing, seq).catch((error: unknown) => {
         console.error('lobby report failed', error)
         if (report === null || this.reported !== report) return
         this.reported = null
