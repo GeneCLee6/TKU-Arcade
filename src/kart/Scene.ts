@@ -45,11 +45,8 @@ import {
   openingGrace,
   openingRatio,
   reachOf,
-  rescaled,
-  RESIZED,
-  RETIME_FRAMES,
-  asAtTop,
-  floorRatio,
+  resizedSince,
+  retimed,
   SHED_SECONDS,
   startResolution,
 } from './resolution.ts'
@@ -740,7 +737,7 @@ export function* kartSceneSteps(
     viewWidth = width
     viewHeight = height
     stale = true
-    if (gaugedArea > 0 && Math.abs((width * height) / gaugedArea - 1) > RESIZED) regauge = true
+    if (resizedSince(gaugedArea, width, height)) regauge = true
     renderer.setSize(width, height)
     post?.resize()
     camera.aspect = width / height
@@ -784,23 +781,18 @@ export function* kartSceneSteps(
    */
   const retime = () => {
     if (!resolution) return
-    const area = viewWidth * viewHeight
-    const scale = area / gaugedArea
-    gaugedArea = area
-    const share = floorShare(window.devicePixelRatio, topRatio, viewWidth, viewHeight)
-    if (gaugeTimes.length === 0) {
-      if (!gauged(topRatio, viewWidth, viewHeight)) return
-      // §51: at the floor and for RETIME_FRAMES only, then as if at the top: four frames at the top of
-      // a 4K canvas, in the race, held it 317 ms
-      const floor = floorRatio(topRatio, share)
-      gaugeTimes = asAtTop(timeGpu(floor, RETIME_FRAMES, true), floor, topRatio)
-    } else {
-      gaugeTimes = gaugeTimes.map((time) => time * scale)
-    }
-    resolution = rescaled(resolution, gaugeTimes, 1, {
-      share,
-      grace: openingGrace(topRatio, viewWidth, viewHeight),
-    })
+    // §51: a canvas timed now is timed at the floor and for RETIME_FRAMES only (`retimed`): four frames
+    // at the top of a 4K canvas, in the race, held it 317 ms. Left at that ratio, for the one decided
+    const next = retimed(
+      resolution,
+      { area: gaugedArea, times: gaugeTimes },
+      { width: viewWidth, height: viewHeight, devicePixelRatio: window.devicePixelRatio },
+      (at, frames) => timeGpu(at, frames, true),
+    )
+    gaugedArea = next.gauge.area
+    gaugeTimes = [...next.gauge.times]
+    if (!next.timed) return
+    resolution = next.state
     if (resolution.ratio === renderer.getPixelRatio()) return
     renderer.setPixelRatio(resolution.ratio)
     resize()
