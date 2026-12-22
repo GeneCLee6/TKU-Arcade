@@ -68,7 +68,7 @@ import { raceTrack } from '../../shared/kart/tracks/registry.ts'
 import { applyKart, loadoutByte, lookOf, type DriverId, type KartId } from '../../shared/kart/karts.ts'
 import type { KartView } from '../../shared/games/kart/types.ts'
 import { createAutopilot } from '../../src/kart/race/autopilot.ts'
-import { count, emptyTraffic, since, type BotTally, type DownTraffic, type UpTraffic } from './loadtest-report.ts'
+import { count, emptyTraffic, since, splitByWrites, type BotTally, type DownTraffic, type UpTraffic } from './loadtest-report.ts'
 
 /** Clock pings as netRace.ts sends them: a quick few, then one every 2 s; the best of 10 wins */
 const FIRST_PINGS = 5
@@ -146,6 +146,9 @@ export class Bot {
   private offset: number | null = null
   private readonly rttMs: number[] = []
   private readonly relayMs: number[] = []
+  /** 2026-12-23 (KART-NETCODE §31): when each of those arrived, and each state change (a room write) */
+  private readonly relayAt: number[] = []
+  private readonly patchAt: number[] = []
   private readonly tickMs: number[] = []
   private readonly sentKeys: number[] = []
   private timers: ReturnType<typeof setTimeout>[] = []
@@ -279,6 +282,7 @@ export class Bot {
           return
         }
         this.rev = message.rev
+        this.patchAt.push(performance.now())
         this.view = applyPatch(this.view as unknown as JsonValue, message.ops as PatchOp[]) as unknown as RoomView
         this.afterPatch()
         return
@@ -322,6 +326,7 @@ export class Bot {
     if (entry) {
       entry.seen++
       this.relayMs.push(now - entry.at)
+      this.relayAt.push(now)
     }
     const game = this.game()
     // A finished kart's tick stands still (timeTrial.ts), so only frames of karts still racing
@@ -682,6 +687,7 @@ export class Bot {
       raceUp: since(this.atEnd?.up ?? this.up, this.atGo?.up ?? this.up),
       raceDown: since(this.atEnd?.down ?? this.down, this.atGo?.down ?? this.down),
       relayMs: this.relayMs,
+      ...splitByWrites(this.relayMs, this.relayAt, this.patchAt),
       tickMs: this.tickMs,
       rttMs: this.rttMs,
       offsetMs: this.offset,
@@ -722,3 +728,4 @@ export class Bot {
     )
   }
 }
+
