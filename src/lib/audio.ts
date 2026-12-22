@@ -29,7 +29,10 @@ function make(): void {
 export function wakeAudio(): void {
   if (!supported()) return
   if (context !== null) {
-    if (context.state === 'suspended') void context.resume().catch(() => {})
+    // 2026-12-22 (docs/KART-PERF.md §53): any state but playing or closed, not only 'suspended':
+    // WebKit's own 'interrupted' (a call, another app's sound) is woken by a tap too
+    const state: string = context.state
+    if (state !== 'running' && state !== 'closed') void context.resume().catch(() => {})
     return
   }
   if (asked) return

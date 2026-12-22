@@ -22,6 +22,7 @@ import {
 } from 'three'
 import { color, fontSize, radius, space } from '../../styles/tokens.ts'
 import type { ScreenPoint } from '../Scene.ts'
+import { canvasColor as resolve, lookVersion } from '../ui/canvasColor.ts'
 
 /** The race's look (an accent bar on the left, a team's bar under it) or the watching screens' */
 export type TagLook = 'race' | 'watch'
@@ -98,17 +99,6 @@ interface Cut {
   readonly v0: number
   readonly u1: number
   readonly v1: number
-}
-
-/** A CSS colour (a token's variable, a color-mix) as the page works it out */
-function resolve(value: string): string {
-  const probe = document.createElement('span')
-  probe.style.color = value
-  probe.style.display = 'none'
-  document.body.append(probe)
-  const resolved = getComputedStyle(probe).color
-  probe.remove()
-  return resolved
 }
 
 /** `text` cut to `room` pixels with an ellipsis, like the page's `text-overflow: ellipsis` */
@@ -247,7 +237,9 @@ export function createNameTags(): NameTags {
     scene,
     mesh,
     label(labels) {
-      const next = JSON.stringify(labels.map((one) => [one.id, one.text, one.look, one.edge ?? null]))
+      // 2026-12-22 (§52): drawn again also when the colours change (a theme, the system's, the room's
+      // accent) or the screen's pixels do (the window taken to another screen)
+      const next = `${lookVersion()} ${window.devicePixelRatio} ${JSON.stringify(labels.map((one) => [one.id, one.text, one.look, one.edge ?? null]))}`
       if (next === key) return
       key = next
       paint(labels)
