@@ -12,6 +12,10 @@ import {
   openingRatio,
   reachOf,
   rescaled,
+  resizedSince,
+  retimed,
+  RESIZED,
+  RETIME_FRAMES,
   asAtTop,
   floorRatio,
   SHED_SECONDS,
@@ -381,6 +385,93 @@ describe('dynamic resolution (docs/KART-PERF.md)', () => {
       // The frames after it count again, and a long one among them as lost only once it has settled
       const next = nextResolution(after, 1 / 60)
       expect(next.frames).toBe(settled.frames + 1)
+    })
+  })
+
+  // 2026-12-23: Scene's `retime`, taken out as it was (§49, §51, §54)
+  describe('timing again after the canvas changes size', () => {
+    const top = 1.5
+    const times = [9, 9.4, 9.2, 9.1]
+    const area = 1600 * 900
+    const view = (width: number, height: number, devicePixelRatio = top) => ({ width, height, devicePixelRatio })
+    const never = (): number[] => {
+      throw new Error('timed the GPU')
+    }
+
+    it('times again only past RESIZED (20 %) by area, either way, and never before the first gauge', () => {
+      expect(RESIZED).toBe(0.2)
+      expect(resizedSince(0, 3840, 2160)).toBe(false)
+      expect(resizedSince(area, 1600, 900)).toBe(false)
+      // 19.9 % and 20 %: not yet
+      expect(resizedSince(area, 1600, 900 * 1.199)).toBe(false)
+      expect(resizedSince(area, 1600, 900 * 1.2)).toBe(false)
+      expect(resizedSince(area, 1600, 900 * 0.801)).toBe(false)
+      // 20.1 % bigger or smaller
+      expect(resizedSince(area, 1600, 900 * 1.201)).toBe(true)
+      expect(resizedSince(area, 1600, 900 * 0.799)).toBe(true)
+      expect(resizedSince(area, 2560, 1440)).toBe(true)
+    })
+
+    it('scales the times by the area, one change on top of the last, without timing the GPU', () => {
+      const start = startResolution(top, { from: openingRatio(top, times), reach: reachOf(top, times) })
+      const big = retimed(start, { area, times }, view(2560, 1440), never)
+      expect(big.timed).toBe(true)
+      expect(big.gauge.area).toBe(2560 * 1440)
+      big.gauge.times.forEach((time, i) => expect(time).toBeCloseTo(times[i]! * 2.56, 9))
+      // Then down to 1920x1080: from the last, so as if 1600x900 had gone straight to it
+      const mid = retimed(big.state, big.gauge, view(1920, 1080), never)
+      const straight = (1920 * 1080) / area
+      mid.gauge.times.forEach((time, i) => expect(time).toBeCloseTo(times[i]! * straight, 9))
+      expect(mid.gauge.area).toBe(1920 * 1080)
+      // The bigger canvas opened lower; the smaller one after does not raise it, only the reach
+      expect(big.state.ratio).toBeLessThan(top)
+      expect(mid.state.ratio).toBe(big.state.ratio)
+      expect(mid.state.reach).toBeGreaterThan(big.state.reach)
+    })
+
+    // §51: too small to time before the race (gauged), big enough once grown: timed then, in the race
+    it('times a canvas not timed before once it has grown big enough, at the floor and for RETIME_FRAMES', () => {
+      const start = startResolution(top)
+      const asked: [number, number][] = []
+      const timeAt = (ratio: number, frames: number) => {
+        asked.push([ratio, frames])
+        return [14, 15]
+      }
+      // Grown, still too small: nothing timed, nothing changed, the size noted
+      expect(gauged(top, 1200, 800)).toBe(false)
+      const still = retimed(start, { area: 800 * 600, times: [] }, view(1200, 800, 2), timeAt)
+      expect(still).toEqual({ state: start, gauge: { area: 1200 * 800, times: [] }, timed: false })
+      expect(asked).toEqual([])
+      // Full screen on 4K: timed now
+      const floor = floorRatio(top, floorShare(2, top, 3840, 2160))
+      const grown = retimed(start, still.gauge, view(3840, 2160, 2), timeAt)
+      expect(asked).toEqual([[floor, RETIME_FRAMES]])
+      expect(grown.timed).toBe(true)
+      expect(grown.gauge).toEqual({ area: 3840 * 2160, times: asAtTop([14, 15], floor, top) })
+      // An integrated GPU's 14 ms at the floor: the race goes down to it, with the big canvas's grace
+      expect(grown.state.ratio).toBe(floor)
+      expect(grown.state.grace).toBe(openingGrace(top, 3840, 2160))
+      // And from then on, scaled like any other
+      const back = retimed(grown.state, grown.gauge, view(1920, 1080, 2), never)
+      expect(back.gauge.times[0]).toBeCloseTo(grown.gauge.times[0]! / 4, 9)
+    })
+
+    // §54: the frame the timing held up is not counted, nor as a frame lost
+    it('does not count the frame that timed it again', () => {
+      const settled = run(startResolution(top, { reach: reachOf(top, times) }), 60, 1.05)
+      expect(settled.settled).toBe(true)
+      // Down by a little over 20 %: the ratio is kept
+      const kept = retimed(settled, { area, times }, view(1600, 700), never)
+      expect(kept.state.ratio).toBe(settled.ratio)
+      const after = nextResolution(kept.state, 0.22)
+      expect([after.frames, after.seconds, after.lost]).toEqual([settled.frames, settled.seconds, settled.lost])
+      expect(nextResolution(after, 1 / 60).frames).toBe(settled.frames + 1)
+      // A small canvas grown and timed: that frame neither
+      const timedNow = retimed(settled, { area: 800 * 600, times: [] }, view(3840, 2160, 2), () => [3, 3])
+      expect(timedNow.timed).toBe(true)
+      const later = nextResolution(timedNow.state, 0.2)
+      expect(later.frames).toBe(timedNow.state.frames)
+      expect(later.lost).toBe(timedNow.state.lost)
     })
   })
 })

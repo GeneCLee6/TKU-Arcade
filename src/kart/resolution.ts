@@ -223,6 +223,49 @@ export const asAtTop = (times: readonly number[], ratio: number, top: number): n
 /** A canvas this much bigger or smaller (by area) than when the GPU was timed is timed again (§49) */
 export const RESIZED = 0.2
 
+/** §49: whether a canvas `width` by `height` (CSS pixels) is more than RESIZED off `area`, where the GPU was timed (0: not yet) */
+export const resizedSince = (area: number, width: number, height: number): boolean =>
+  area > 0 && Math.abs((width * height) / area - 1) > RESIZED
+
+/** The canvas's area (CSS pixels) when the GPU was timed, and the times (none: too small to time) */
+export interface Gauge {
+  readonly area: number
+  readonly times: readonly number[]
+}
+
+/**
+ * 2026-12-23 (§49, §51, taken out of Scene's `retime` as it was): the canvas changed by more than
+ * RESIZED since `gauge`. The times as if at the new size, scaled by the area (so each change multiplies
+ * on the last); a canvas too small to time then and big enough now is timed now, at the floor and for
+ * RETIME_FRAMES only, by `timeAt(ratio, frames)`. `timed` is false when there is still nothing to go
+ * by (too small then and now): the resolution is left alone
+ */
+export function retimed(
+  state: Resolution,
+  gauge: Gauge,
+  view: { readonly width: number; readonly height: number; readonly devicePixelRatio: number },
+  timeAt: (ratio: number, frames: number) => readonly number[],
+): { state: Resolution; gauge: Gauge; timed: boolean } {
+  const { width, height } = view
+  const area = width * height
+  const top = state.top
+  const share = floorShare(view.devicePixelRatio, top, width, height)
+  let times: readonly number[]
+  if (gauge.times.length === 0) {
+    if (!gauged(top, width, height)) return { state, gauge: { area, times: [] }, timed: false }
+    const floor = floorRatio(top, share)
+    times = asAtTop(timeAt(floor, RETIME_FRAMES), floor, top)
+  } else {
+    const scale = area / gauge.area
+    times = gauge.times.map((time) => time * scale)
+  }
+  return {
+    state: rescaled(state, times, 1, { share, grace: openingGrace(top, width, height) }),
+    gauge: { area, times },
+    timed: true,
+  }
+}
+
 /**
  * 2026-12-22 (docs/KART-PERF.md §49): the canvas changed size after the GPU was timed (a small window
  * gone full screen at the race's first key): the times as if taken at the new size, `scale` times the

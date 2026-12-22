@@ -1759,7 +1759,60 @@ async function measureModes(screenName, quality) {
       window.__podiumOn = shown
     }).observe(document, { childList: true, subtree: true })
   })
+  // 2026-12-23 (§58): every AudioContext made (when, in which phase of the race) and the sounds started
+  // on each (oscillators and buffers, by when), and the moment the race first read 'finished'
+  await context.addInitScript(() => {
+    // (By the wall's clock, as `__wallGaps` is: warpClock runs the page's faster)
+    const W = () => (window.__wall ?? performance.now.bind(performance))()
+    const Original = window.AudioContext
+    if (typeof Original !== 'function') return
+    window.__audioMade = []
+    window.AudioContext = class extends Original {
+      constructor(...rest) {
+        const at = W()
+        super(...rest)
+        const made = { at, took: W() - at, phase: window.__kartSpike?.jank?.phase ?? null, started: [] }
+        window.__audioMade.push(made)
+        for (const name of ['createOscillator', 'createBufferSource']) {
+          const create = this[name].bind(this)
+          this[name] = () => {
+            const source = create()
+            const start = source.start.bind(source)
+            source.start = (...when) => {
+              made.started.push(W())
+              return start(...when)
+            }
+            return source
+          }
+        }
+      }
+    }
+    window.__phases = []
+    const look = () => {
+      const phase = window.__kartSpike?.jank?.phase ?? null
+      if (phase !== window.__phases.at(-1)?.[1]) window.__phases.push([Math.round(W()), phase])
+      if (window.__finishAt === undefined && phase === 'finished') window.__finishAt = W()
+      requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
   const mode = option('mode', 'trial')
+  /** §58: the contexts made, the sounds started on each around the finish, and the long frames after it */
+  const audioAround = async (label) => {
+    const got = await page.evaluate(() => {
+      const finish = window.__finishAt ?? null
+      const podium = window.__podiumAt.at(-1) ?? null
+      const made = (window.__audioMade ?? []).map((one) => ({
+        madeAt: finish === null ? Math.round(one.at) : Math.round(one.at - finish), took: Math.round(one.took), phase: one.phase,
+        sounds: one.started.length,
+        afterFinish: finish === null ? null : one.started.filter((at) => at >= finish && at < (podium ?? finish) + 3000).length,
+      }))
+      const frames = finish === null ? [] : window.__wallGaps.filter(([from, gap]) => from + gap > finish && from < finish + 1000 && gap > 34).map(([from, gap]) => [Math.round(from + gap - finish), Math.round(gap)])
+      return { made, frames, phases: window.__phases, podiums: window.__podiumAt.map(Math.round) }
+    })
+    rows.push({ scene: 'modes', mode, part: `${label}: audio`, ...got })
+    console.log(`${mode.padEnd(9)} ${label}: contexts (made ms from the finish, took, phase, sounds, of them from the finish to 3 s after the podium): ${JSON.stringify(got.made)}; frames over 34 ms in the second after the finish: ${JSON.stringify(got.frames)}; phases ${JSON.stringify(got.phases)}`)
+  }
   /** §56: the frames over 33 ms from 1 s before the last podium came to 1.5 s after it, ms from it */
   const aroundPodium = async (label) => {
     const around = await page.evaluate(() => {
@@ -1951,6 +2004,7 @@ async function measureModes(screenName, quality) {
     await traced
     await part('podium', () => page.getByTestId('kart-bots-results').waitFor({ timeout: 20_000 }), 15)
     await aroundPodium('race')
+    await audioAround('race')
   } else if (mode === 'cup') {
     await page.goto(`${base}/kart?autopilot`)
     await page.getByTestId('kart-hud').waitFor({ timeout: 60_000 })
