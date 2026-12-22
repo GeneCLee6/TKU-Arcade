@@ -64,9 +64,12 @@ export class LobbyDO extends DurableObject<Env> {
     })
   }
 
-  /** RPC from a RoomDO: this is what the room looks like now; null when it should not be listed */
-  async report(id: string, listing: RoomListing | null): Promise<void> {
-    this.board.report(id, listing)
+  /**
+   * RPC from a RoomDO: this is what the room looks like now; null when it should not be listed.
+   * `seq` is the report's number (a late, older report is dropped); a room on the old code sends none
+   */
+  async report(id: string, listing: RoomListing | null, seq?: number): Promise<void> {
+    this.board.report(id, listing, seq)
     await this.syncAlarm()
   }
 

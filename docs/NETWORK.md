@@ -191,3 +191,19 @@ LobbyDO 喚醒次數只跟「房間變化」有關（本來就有的回報 RPC�
 - `tests/lib/lobbyFeed.test.ts`：不帶 game 的路徑與排序；`onState` 依序 `live`→`retrying`→`live`→`resting`→`live`；閒置放掉、期間不重連、碰一下就重開、停掉後不再理事件。
 - `tests/pages/HomePage.test.tsx`：首屏是 GET 的結果；推送的完整列表、變化與 `gone` 即時出現，沒變的那列是同一個 DOM 節點；live 時不輪詢；socket 掉了退回 15 秒輪詢；隱藏時放掉、不問；回來立刻問一次並重開 socket。其他測試沒有 `WebSocket`，照舊走輪詢。
 - `e2e/lobby-push.spec.ts`：訪客先開首頁等到 `data-live`，有人開公開房、進房後 2 秒內出現在訪客的列表，第二個人入座後 2 秒內人數更新，都不重新整理。
+
+## 8. 房間回報大廳的順序（2026-12-22，`fix/lobby-report-order`）
+
+**問題**：`RoomDO.syncLobby` 每次回報都重新 `LOBBY.get(...)` 拿一個 stub、用 `waitUntil` 送出不等結果。同一個 stub 上的呼叫照順序到，不同 stub 之間沒有保證，所以「滿了」與「有人離開」、「開賽」與「關房」可能倒過來到。LobbyBoard 原本照到達的順序收，大廳就停在舊的那份，要等下一次變化、4 分鐘心跳或 10 分鐘 TTL 才更正（推送的列表也一樣停住）。
+
+**做法**：每份回報帶一個房間自己的遞增號碼 `seq`，`LobbyBoard.report` 丟掉比該房上次收過的還舊的回報。
+
+- **號碼**（`worker/lobby-board.ts` 的 `nextLobbySeq`）：`max(上一個 + 1, Date.now())`。RoomDO 存在自己的 storage（`lobbySeq`），重啟後從存的值往上數；跟時鐘取大，所以就算沒存到（例如房間不在列表時重啟），也從時鐘接著數，仍比之前送出的大。關房時 storage 已清空，那份移除不再寫號碼。
+- **LobbyBoard**：列著的房把 `seq` 存在 entry（跟 entry 一起進 storage，LobbyDO 休眠醒來後還記得）；移除的房在記憶體記下移除那份的號碼 `LOBBY_TTL_MS`，之後才到的舊回報不會把房間加回去。號碼相同的照收（正常不會發生）；比較舊的回報直接丟掉，不寫 storage、不叫 `changed`，推送也不會送。
+- **相容**：沒帶 `seq` 的回報（部署瞬間還在跑舊程式的房間）照到達順序收，跟以前一樣。
+
+**既有保證不變**：回報仍不等結果、房間不為了大廳卡住；失敗時照舊由下一個事件或掃描重送（重送用新號碼）；心跳、TTL、`LOBBY_MAX_ROOMS`、`changed` 與推送（§6、§7）的行為不變，只是多丟掉過時的那一份。
+
+**限制**：移除記錄只在記憶體，LobbyDO 剛好在「移除」與「比它舊的回報」之間重啟（兩者通常相隔毫秒）時，舊回報仍可能把房間加回去，最晚 TTL 清掉，跟以前一樣。
+
+**測試**：`tests/worker/lobby-board.test.ts`「LobbyBoard with reports out of order」：滿了／有人離開倒過來到留下新的、移除先到不會被舊回報加回去也不推送、休眠醒來仍記得號碼、心跳照收、沒號碼的照收、移除記錄 TTL 後忘掉；`nextLobbySeq` 每次至少加一、時鐘倒退不會變小。
