@@ -117,6 +117,10 @@ export function createPodiumStage(
   } catch {
     return null
   }
+  // §56: asked now, while the context has nothing queued: three.js asks it the first time a texture
+  // is filtered, and getParameter waits for everything queued before it (the stage's first pictures
+  // and uploads): 40-50 ms in the frame half a second into the podium
+  renderer.capabilities.getMaxAnisotropy()
   canvas.setAttribute('role', 'img')
   canvas.setAttribute('aria-label', label)
   // §22: hidden until its first picture (the page's sky colour shows meanwhile)

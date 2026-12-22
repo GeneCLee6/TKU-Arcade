@@ -1734,7 +1734,7 @@ function warpClock() {
   const tick = (at) => {
     if (before !== null && at - before > 25) gaps.push([before, at - before])
     // §50: a long one marked, for the trace (`--trace-finish`) to find
-    if (before !== null && at - before > 50) performance.mark('kart-gap', { detail: { gap: Math.round(at - before) } })
+    if (before !== null && at - before > 40) performance.mark('kart-gap', { detail: { gap: Math.round(at - before) } })
     before = at
     raf(tick)
   }
@@ -1749,7 +1749,27 @@ async function measureModes(screenName, quality) {
   const { context, page, cdp, screen } = await newPage(screenName, quality)
   await context.addInitScript(warpClock)
   await context.addInitScript(() => (window.__kartJank = true))
+  // §56: when each podium was put on the page (by the page's clock), for the frames around it
+  await context.addInitScript(() => {
+    window.__podiumAt = []
+    new MutationObserver(() => {
+      const shown = document.querySelector('[data-testid="kart-podium"]') !== null
+      if (shown && !window.__podiumOn) window.__podiumAt.push(performance.now())
+      window.__podiumOn = shown
+    }).observe(document, { childList: true, subtree: true })
+  })
   const mode = option('mode', 'trial')
+  /** §56: the frames over 33 ms from 1 s before the last podium came to 1.5 s after it, ms from it */
+  const aroundPodium = async (label) => {
+    const around = await page.evaluate(() => {
+      const at = window.__podiumAt.at(-1)
+      if (at === undefined) return null
+      return window.__wallGaps.filter(([from, gap]) => from + gap > at - 1000 && from < at + 1500 && gap > 34).map(([from, gap]) => [Math.round(from + gap - at), Math.round(gap)])
+    })
+    if (!around) return
+    rows.push({ scene: 'modes', mode, part: `${label}: around the podium`, frames: around })
+    console.log(`${mode.padEnd(9)} ${label}: around the podium (ms from it, gap): ${JSON.stringify(around)}`)
+  }
   // §50: each race's finish traced, from `--trace-finish` race seconds (38) to the podium and 2 s on
   const traceFrom = args.includes('--trace-finish') ? Number(option('trace-finish', '38')) || 38 : null
   let stopTrace = null
@@ -1763,7 +1783,7 @@ async function measureModes(screenName, quality) {
     await page.waitForTimeout(2000)
     const events = await stopTrace()
     stopTrace = null
-    const frames = takeApart(events)
+    const frames = takeApart(events, 40)
     rows.push({ scene: 'modes', mode, part: `${label}: traced`, frames })
     printApart(frames, label)
   }
@@ -1925,10 +1945,11 @@ async function measureModes(screenName, quality) {
     await page.waitForFunction(() => window.__kartSpike && window.__kartSpike !== window.__kartSpikeBefore && window.__kartSpike.jank?.phase === 'racing', undefined, { timeout: 120_000, polling: 100 })
     const tracing = traceFinish()
     await part('race', () => Promise.race([finished(), page.getByTestId('kart-bots-show-results').waitFor({ timeout: 170_000 }), page.getByTestId('kart-podium').waitFor({ timeout: 170_000 })]), 150)
-    const traced = tracing.then(() => page.waitForTimeout(4000)).then(() => endTrace('race'))
+    const traced = tracing.then(() => page.getByTestId('kart-podium').waitFor({ timeout: 15_000 }).catch(() => {})).then(() => endTrace('race'))
     await part('finish to podium or results', toPodium, 60)
     await traced
     await part('podium', () => page.getByTestId('kart-bots-results').waitFor({ timeout: 20_000 }), 15)
+    await aroundPodium('race')
   } else if (mode === 'cup') {
     await page.goto(`${base}/kart?autopilot`)
     await page.getByTestId('kart-hud').waitFor({ timeout: 60_000 })
@@ -1949,10 +1970,11 @@ async function measureModes(screenName, quality) {
       const tracing = traceFinish()
       await part(`race ${race}`, () => Promise.race([finished(), page.getByTestId('kart-bots-show-results').waitFor({ timeout: 170_000 }), page.getByTestId('kart-podium').waitFor({ timeout: 170_000 })]), 150)
       // (The trace ends 6 s after the finish, the podium or not)
-      const traced = tracing.then(() => page.waitForTimeout(4000)).then(() => endTrace(`race ${race}`))
+      const traced = tracing.then(() => page.getByTestId('kart-podium').waitFor({ timeout: 15_000 }).catch(() => {})).then(() => endTrace(`race ${race}`))
       await part(`race ${race}: finish to podium`, toPodium, 60)
       await traced
       await part(`race ${race}: podium`, () => page.getByTestId('kart-podium').waitFor({ state: 'detached', timeout: 20_000 }), 15)
+      await aroundPodium(`race ${race}`)
       await page.getByTestId('kart-bots-results').waitFor({ timeout: 30_000 })
       await page.getByTestId('kart-cup-next').click()
       const last = await page.getByTestId('kart-podium').waitFor({ timeout: 3000 }).then(() => true, () => false)
