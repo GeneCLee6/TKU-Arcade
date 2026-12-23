@@ -8,6 +8,7 @@ import {
   safeHref,
   splitLinks,
 } from '../../src/lib/chatText.ts'
+import { countIntl } from './intlCount.ts'
 
 const link = (url: string) => ({ type: 'link', text: url, href: new URL(url).href })
 const text = (value: string) => ({ type: 'text', text: value })
@@ -193,5 +194,30 @@ describe('chatTime', () => {
     expect(chatTime(AT, 'en')).toMatch(/^9:04\sPM$/)
     expect(chatTime(AT, 'zh-TW')).toContain('9:04')
     expect(chatTime(AT, 'zh-TW')).toContain('下午')
+  })
+})
+
+describe('chatTime formatters (docs/BOARD-PERF.md §24)', () => {
+  const AT = new Date(2026, 0, 2, 21, 4).getTime()
+
+  it('makes one per language, and another for the other language', async () => {
+    vi.resetModules()
+    const counter = countIntl('DateTimeFormat')
+    try {
+      const fresh = await import('../../src/lib/chatText.ts')
+      const english = [1, 2, 3].map((minute) => fresh.chatTime(AT + minute * 60_000, 'en'))
+      expect(counter.made()).toBe(1)
+      expect(english).toEqual([
+        expect.stringMatching(/^9:05\sPM$/),
+        expect.stringMatching(/^9:06\sPM$/),
+        expect.stringMatching(/^9:07\sPM$/),
+      ])
+      expect(fresh.chatTime(AT, 'zh-TW')).toContain('下午')
+      expect(counter.made()).toBe(2)
+      expect(fresh.chatTime(AT, 'en')).toMatch(/^9:04\sPM$/)
+      expect(counter.made()).toBe(2)
+    } finally {
+      counter.restore()
+    }
   })
 })

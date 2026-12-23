@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MessageKey } from '../../src/i18n/en.ts'
 import { registerMessages, translate } from '../../src/i18n/t.ts'
+import { countIntl } from '../lib/intlCount.ts'
 
 // A catalog pair with a key zh-TW lacks and keys with placeholders. The compile-time check makes
 // this impossible in the real catalogs, so the fallback can only be reached with made-up keys.
@@ -49,5 +50,31 @@ describe('translate', () => {
 
   it('leaves a placeholder visible when its param is missing', () => {
     expect(translate('en', key('with.price'), {})).toBe('Costs {amount}')
+  })
+})
+
+describe('number formatters (docs/BOARD-PERF.md §24)', () => {
+  it('makes one per language, and another for the other language', async () => {
+    vi.resetModules()
+    const counter = countIntl('NumberFormat')
+    try {
+      const fresh = await import('../../src/i18n/t.ts')
+      fresh.registerMessages({
+        en: { 'with.count': '{count} players' },
+        'zh-TW': { 'with.count': '{count} 位玩家' },
+      })
+      expect([1, 2, 12345].map((count) => fresh.translate('en', key('with.count'), { count }))).toEqual([
+        '1 players',
+        '2 players',
+        '12,345 players',
+      ])
+      expect(counter.made()).toBe(1)
+      expect(fresh.translate('zh-TW', key('with.count'), { count: 12345 })).toBe('12,345 位玩家')
+      expect(counter.made()).toBe(2)
+      expect(fresh.translate('en', key('with.count'), { count: 3 })).toBe('3 players')
+      expect(counter.made()).toBe(2)
+    } finally {
+      counter.restore()
+    }
   })
 })

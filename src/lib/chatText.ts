@@ -134,6 +134,15 @@ export function isAtBottom(list: {
 }
 
 /** A message's time as the list shows it, in the browser's time zone and the app's language */
+// 2026-12-23 (docs/BOARD-PERF.md §24): one formatter per language, not one per message: the list
+// draws up to CHAT_HISTORY times, and making a formatter is the costly part
+const timeFormats = new Map<Language, Intl.DateTimeFormat>()
+
 export function chatTime(at: number, language: Language): string {
-  return new Intl.DateTimeFormat(language, { hour: 'numeric', minute: '2-digit' }).format(at)
+  let format = timeFormats.get(language)
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat(language, { hour: 'numeric', minute: '2-digit' })
+    timeFormats.set(language, format)
+  }
+  return format.format(at)
 }
