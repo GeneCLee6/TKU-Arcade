@@ -20,6 +20,7 @@ import { ChatDraft, unreadCount } from '../lib/chatState.ts'
 import { gameTitle } from '../lib/gameTitle.ts'
 import { useAccount } from '../lib/account.ts'
 import { readNickname } from '../lib/nickname.ts'
+import { lazyFrom, preload } from '../lib/preload.ts'
 import { keepRoomPassword } from '../lib/roomPassword.ts'
 import { fetchRoomSummary, type RoomLookup } from '../lib/rooms.ts'
 import { Link } from '../lib/router.tsx'
@@ -38,11 +39,24 @@ const SocialLayer = lazy(() => import('../components/social/SocialLayer.tsx'))
 
 // Only a room that has not started shows it: a game's first screen does not wait for the seats and
 // the options form (every new game's lobby strings come out of the same 150 kB)
-const WaitingRoom = lazy(() =>
-  // Memoised (2026-11-30, docs/BOARD-PERF.md §6): an emote floating up re-renders the room's page,
-  // not the seats and the setup
-  import('../components/WaitingRoom.tsx').then(({ WaitingRoom }) => ({ default: memo(WaitingRoom) })),
-)
+const waitingChunk = preload(() => import('../components/WaitingRoom.tsx'))
+// Memoised (2026-11-30, docs/BOARD-PERF.md §6): an emote floating up re-renders the room's page,
+// not the seats and the setup
+const WaitingRoom = lazyFrom(waitingChunk, (module) => memo(module.WaitingRoom))
+
+/**
+ * 2026-12-23 (docs/BOARD-PERF.md §20): a room still waiting will show the waiting room (the kart's,
+ * its own lobby too), so their code is fetched alongside the joining, not one after the other once
+ * the room is in, and then shown without a loading moment (lazyFrom). A failure is left for the
+ * components, which try again
+ */
+function prefetchWaiting(gameId: string): void {
+  void waitingChunk.load().catch(() => {})
+  // (Through its own small module: the kart lobby's list of chunks stays out of the room's first load)
+  if (gameId === 'kart') {
+    void import('../kart/lobby/kartLobbyChunk.ts').then(({ kartLobbyChunk }) => kartLobbyChunk.load()).catch(() => {})
+  }
+}
 
 // 2026-11-22: full screen (src/lib/fullscreen.ts), its button and words a small chunk of their own
 const FullscreenButton = lazy(() => import('../components/FullscreenButton.tsx'))
@@ -96,7 +110,10 @@ function RoomEntry({ id }: { id: string }) {
     const controller = new AbortController()
     void fetchRoomSummary(id, controller.signal).then((result) => {
       // The game's options and room strings start loading now, while the room is joined
-      if (result.status === 'found') void loadGameDetails(result.summary.gameId)
+      if (result.status === 'found') {
+        void loadGameDetails(result.summary.gameId)
+        if (result.summary.status === 'waiting') prefetchWaiting(result.summary.gameId)
+      }
       if (!controller.signal.aborted) setLookup(result)
     })
     return () => controller.abort()

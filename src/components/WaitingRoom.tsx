@@ -1,10 +1,14 @@
-import { lazy, Suspense, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, type ReactNode } from 'react'
 import styled, { keyframes } from 'styled-components'
 import { getGameCard } from '../../shared/games/lobby.ts'
 import type { OptionValues } from '../../shared/games/types.ts'
 import type { RoomMember, RoomView } from '../../shared/protocol.ts'
 import { useT } from '../i18n/useT.ts'
 import type { LobbyChat } from '../kart/lobby/KartLobby.tsx'
+import { prefetchScreen } from '../games/screens.ts'
+import { kartLobbyChunk } from '../kart/lobby/kartLobbyChunk.ts'
+import { lazyFrom } from '../lib/preload.ts'
+import { whenIdle } from '../lib/idle.ts'
 import { memberName } from '../lib/memberName.ts'
 import { MainFlagged, useMainFlag } from '../lib/pageFlags.ts'
 import { forgetRoomPassword, keepRoomPassword, readRoomPassword } from '../lib/roomPassword.ts'
@@ -59,7 +63,7 @@ export interface WaitingRoomProps {
 const RoomPasswordSetting = lazy(() => import('./RoomPasswordSetting.tsx'))
 // 2026-11-21: the race room's own waiting room (place cards, Ready, the track; its garage, computer
 // karts and teams inside it), its own chunk, only in a kart room (src/kart/lobby/KartLobby.tsx)
-const KartLobby = lazy(() => import('../kart/lobby/KartLobby.tsx'))
+const KartLobby = lazyFrom(kartLobbyChunk, (module) => module.default)
 // 2026-11-20: computer players for a game the room plays them in (GameMeta.computer), its own chunk
 const TableBots = lazy(() => import('./TableBots.tsx'))
 
@@ -96,6 +100,12 @@ export function WaitingRoom({
   // The room's width and scrolling (RoomPage's Main, pageFlags.ts); the kart's lobby raises its own
   useMainFlag('columns', !kart)
   useMainFlag('body', !kart)
+  // 2026-12-23 (docs/BOARD-PERF.md §20): the game's screen, fetched while the room waits, so that
+  // starting does not wait for it; again when the host picks another game or edition
+  const gameId = view.room.gameId
+  const edition = view.room.options.edition
+  const editionName = typeof edition === 'string' ? edition : undefined
+  useEffect(() => whenIdle(() => prefetchScreen(gameId, editionName)), [gameId, editionName])
 
   const entry = (member: RoomMember) => (
     <MemberEntry
