@@ -93,6 +93,7 @@
 - 大廳首屏瘦身（2026-12-23，`BOARD-PERF.md` §24）：名字的正規化移到 `shared/names.ts`，大廳不再帶 `protocol.ts`／聊天／名片；暱稱對話框閒置才載；找不到頁面 lazy；卡丁車頁的 chunk 清單移出 entry。大廳 102.990 → 99.802 kB（空出 3.19 kB），首頁 FCP／LCP 與 CLS 不變。
 - 房間寬度與預取的收尾（2026-12-23，`BOARD-PERF.md` §26，#279–#281 審查）：卡丁車房進入時不再寬→窄→寬（1440→480→1440 改成一直 1440）；直接開進行中的房間先用遊戲寬度（不再先退回 480 px）；進行中的卡丁車房只抓 KartScreen，頒獎台等畫面上來後閒置才抓、觀眾不抓 RaceView；等待室的預取鏈在已開賽時跳過。
 - 冷快取卡丁車開賽的版面位移（2026-12-23，`BOARD-PERF.md` §28）：比賽、觀戰、頒獎台是蓋滿螢幕的 fixed 層，底下的 `<main>` 在它們進來時從 1280 縮回 480 px，看不見但算進 CLS（0.2623）。`KartScreen` 一直舉起 `wide`／`body`。j-kart 冷 6 場 CLS 全 0（修正前 3/6 是 0.2623），外觀一致。`perf:loads --frames` 也截 j-kart。
+- service worker 被擋時不丟錯（2026-12-23）：Playwright 的 `serviceWorkers: 'block'` 讓 `register()` resolve 成 undefined，`installApp.ts` 讀 `registration.waiting` 丟 pageerror（動畫線量測時看到，真瀏覽器不會）。沒有 registration 就直接 return，加單元測試。
 - 卡丁車賽後的預取（2026-12-23，`BOARD-PERF.md` §29，#287 審查）：結算時有座位的人（觀眾坐下後也算）閒置時抓 RaceView，「再來一場」不再等這個人抓 three.js；頒獎台在比賽結束時直接抓，結束後才打開連結的人也先抓；結算時閒置抓等待室（卡丁車連 KartLobby）。
 - 畫布縮放後補量的單元測試（2026-12-23）：`Scene.ts` 的 `retime` 原樣抽成 `resolution.ts` 的 `resizedSince`／`retimed`，測 20 % 門檻、連續縮放累乘、沒量過的小畫布放大後在比賽中補量、補量那一幀不計入；行為不變。
 - 桌遊房間三項修正（2026-12-22）：有人坐著但離線時「再來一局」擋下（`seat_offline`，按鈕旁寫出在等誰，不把人移出座位）；重連時一定收到一次 `timer`（空的也送）、客戶端收到 welcome 先清倒數；輪間空檔（社辦牌陣、山葵、祕卷的回合結束倒數，詞橋 setup）不再對房主誤報「無法繼續」（`room-turn.ts` 的 `coverableSeats`）。
