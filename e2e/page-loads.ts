@@ -31,6 +31,7 @@ const only = option('scenes', 'home,home-en,create,enter').split(',')
 const cache = option('cache', 'cold')
 const framesDir = option('frames', '')
 const showNet = args.includes('--net')
+const traceStart = args.includes('--trace-start')
 
 type Perf = {
   fcp: number | null
@@ -422,9 +423,16 @@ async function jKart(browser: Browser, run: number): Promise<Journey> {
     await page.getByTestId('kart-lobby-add-bot').click()
     await page.getByTestId('bot-member').first().waitFor()
     await page.waitForTimeout(1000)
+    // §67: `--trace-start` traces the measured step to 400 ms after the loading screen
+    const stopTracing = !toTheEnd && traceStart ? await startTracing(page) : null
+    if (stopTracing) await page.evaluate(() => performance.mark('j-step'))
     await arm(page)
     await page.getByRole('button', { name: 'Start game' }).click()
     const shown = await when(page, '[data-testid="kart-loading"]')
+    if (stopTracing) {
+      await page.waitForTimeout(400)
+      for (const line of tasksApart(await stopTracing())) console.log(`           ${line}`)
+    }
     const moving = await page
       .waitForFunction(() => Number(document.querySelector('[data-testid="kart-loading"]')?.getAttribute('data-percent') ?? 0) > 0 ? performance.now() : false, undefined, { timeout: 30_000, polling: 'raf' })
       .then((handle) => handle.jsonValue() as Promise<number>, () => null)
@@ -440,6 +448,100 @@ async function jKart(browser: Browser, run: number): Promise<Journey> {
   ;(row as Journey & { barMoving?: number | null }).barMoving = moving === null ? null : Math.round(moving - step)
   await context.close()
   return row
+}
+
+// ---- KART-PERF §67: the long tasks of a step, taken apart from a trace ----
+
+type TraceEvent = { name: string; ph: string; ts: number; dur?: number; pid: number; tid: number; id?: string; cat?: string; args?: Record<string, unknown> & { data?: Record<string, unknown>; name?: string } }
+
+/** Tracing the page (main thread tasks, JS samples, user marks); the returned function ends it */
+async function startTracing(page: Page) {
+  const cdp = await page.context().newCDPSession(page)
+  const events: TraceEvent[] = []
+  cdp.on('Tracing.dataCollected', ({ value }) => events.push(...(value as unknown as TraceEvent[])))
+  await cdp.send('Tracing.start', {
+    transferMode: 'ReportEvents',
+    traceConfig: {
+      recordMode: 'recordContinuously',
+      includedCategories: ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'toplevel', 'v8', 'v8.execute', 'disabled-by-default-v8.cpu_profiler', 'blink.user_timing', 'disabled-by-default-v8.gc', 'blink', 'loading'],
+    },
+  })
+  return async () => {
+    const done = new Promise((resolve) => cdp.once('Tracing.tracingComplete', resolve))
+    await cdp.send('Tracing.end')
+    await done
+    await cdp.detach()
+    return events
+  }
+}
+
+/** Each main-thread task over `least` ms after the `j-step` mark: its spans and its JS by function */
+function tasksApart(events: TraceEvent[], least = 40): string[] {
+  const mark = events.find((one) => one.name === 'j-step' && one.cat?.includes('user_timing'))
+  if (!mark) return ['(no j-step mark in the trace)']
+  const { pid, tid } = mark
+  // From the click itself (the mark is set a little before Playwright clicks)
+  const click = events.find((one) => one.pid === pid && one.tid === tid && one.name === 'EventDispatch' && one.ts >= mark.ts && (one.args?.data as { type?: string } | undefined)?.type === 'click')
+  const origin = click?.ts ?? mark.ts
+  const fileOf = (url: unknown) => String(url ?? '').split('/').pop()?.replace(/-[\w-]{8}\.js$/, '.js') ?? ''
+  const mine = events.filter((one) => one.pid === pid && one.tid === tid && one.ph === 'X' && one.ts >= origin)
+  const tasks = mine.filter((one) => one.name === 'ThreadControllerImpl::RunTask' && (one.dur ?? 0) > least * 1000)
+  // The JS samples of this thread
+  const nodes = new Map<number, { callFrame: { functionName: string; url: string; lineNumber: number }; parent?: number }>()
+  const samples: [number, number][] = []
+  // (The main thread's own profile: the page's workers have theirs in the same process)
+  const profile = events.find((x) => x.pid === pid && x.tid === tid && x.name === 'Profile')
+  const profileStart = Number((profile?.args?.data as { startTime?: number } | undefined)?.startTime ?? profile?.ts ?? 0)
+  for (const one of events.filter((x) => x.pid === pid && x.id === profile?.id)) {
+    if (one.name !== 'ProfileChunk') continue
+    const data = one.args?.data as { cpuProfile?: { nodes?: { id: number; callFrame: { functionName: string; url: string; lineNumber: number }; parent?: number }[]; samples?: number[] }; timeDeltas?: number[] }
+    for (const node of data.cpuProfile?.nodes ?? []) nodes.set(node.id, node)
+    let time = samples.length ? samples.at(-1)![0] : profileStart
+    const deltas = data.timeDeltas ?? []
+    ;(data.cpuProfile?.samples ?? []).forEach((id, index) => {
+      time += deltas[index] ?? 0
+      samples.push([time, id])
+    })
+  }
+  const out: string[] = []
+  for (const task of tasks) {
+    const from = task.ts
+    const to = task.ts + (task.dur ?? 0)
+    out.push(`a task of ${Math.round((task.dur ?? 0) / 1000)} ms, ${Math.round((from - origin) / 1000)} ms after the ${click ? 'click' : 'mark'}`)
+    const spans = mine
+      .filter((one) => one !== task && one.ts >= from && one.ts + (one.dur ?? 0) <= to + 1 && (one.dur ?? 0) >= 2000)
+      .map((one) => {
+        const data = (one.args?.data ?? {}) as { functionName?: string; url?: string; type?: string; lineNumber?: number }
+        const what =
+          one.name === 'FunctionCall' ? `${data.functionName || '(anonymous)'} ${fileOf(data.url)}:${data.lineNumber ?? ''}`
+          : one.name === 'EventDispatch' ? String(data.type ?? '')
+          : /compile|EvaluateScript|evaluateModule/i.test(one.name) ? fileOf(data.url ?? (one.args as { fileName?: string })?.fileName)
+          : ''
+        return `${one.name}${what ? ` (${what})` : ''} ${(Math.round((one.dur ?? 0) / 100) / 10)}`
+      })
+    out.push(`  spans (ms, 2 ms or more): ${spans.slice(0, 30).join('; ')}`)
+    const byTop = new Map<string, number>()
+    const byApp = new Map<string, number>()
+    for (let index = 0; index < samples.length; index++) {
+      const [time, id] = samples[index]!
+      if (time < from || time >= to) continue
+      const next = (samples[index + 1]?.[0] ?? time) - time
+      const stack: { functionName: string; url: string; lineNumber: number }[] = []
+      for (let at = nodes.get(id); at; at = at.parent === undefined ? undefined : nodes.get(at.parent)) if (at.callFrame.functionName !== '(root)') stack.push(at.callFrame)
+      const top = stack[0]
+      const keyTop = top ? `${top.functionName || '(anonymous)'} ${fileOf(top.url)}:${top.lineNumber}` : '(idle)'
+      byTop.set(keyTop, (byTop.get(keyTop) ?? 0) + next)
+      // The outermost frame of the app's own code: what the work was for
+      const app = [...stack].reverse().find((frame) => /\/assets\//.test(frame.url) && !/vendor|react|three/i.test(frame.url))
+      const appInner = stack.find((frame) => /\/assets\//.test(frame.url) && !/vendor|react-dom|three/i.test(frame.url))
+      const keyApp = app ? `${app.functionName || '(anonymous)'} ${fileOf(app.url)} > ${appInner ? `${appInner.functionName || '(anonymous)'} ${fileOf(appInner.url)}:${appInner.lineNumber}` : '-'}` : '(no app frame)'
+      byApp.set(keyApp, (byApp.get(keyApp) ?? 0) + next)
+    }
+    const ranked = (map: Map<string, number>) => [...map].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([key, us]) => `${key} ${Math.round(us / 100) / 10}`)
+    out.push(`  JS by top frame (ms): ${ranked(byTop).join('; ')}`)
+    out.push(`  JS by the app's outer > inner frame (ms): ${ranked(byApp).join('; ')}`)
+  }
+  return out
 }
 
 /** A room's link opened: to the room (its nickname box), the top bar, the shifts, a screencast */

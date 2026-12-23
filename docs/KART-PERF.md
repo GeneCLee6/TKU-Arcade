@@ -2808,3 +2808,72 @@ GPU 時間不跟像素數成正比（固定成本大），兩種螢幕換算後�
 | 駕訓（改量法後 1 場） | 0／0，17 ms | 0／0，17 ms |
 
 重播 > 50 ms 從每場約 1 幀變成 0。原因是量的那段改成從載入畫面消失後才開始，不是重播變快。觀戰、精華、駕訓都沒有變差。
+
+## 67. 卡丁車按「開始遊戲」後、載入畫面出現前那個 75–87 ms 的 long task（2026-12-23，`feat/kart-start-task`，只量不改）
+
+BOARD-PERF §18、§19 看到：卡丁車房按「開始遊戲」後約 423–499 ms 有一個 75–87 ms 的 long task，而且在有進度條的載入畫面出現**之前**。玩家看到的是按鈕按下後，畫面停在「Loading…」上頓一下。
+
+**量法**：`npm run perf:loads -- --scenes j-kart --cache warm --trace-start`（`e2e/page-loads.ts`）。
+- 從按鈕的 click 錄 trace，到載入畫面出現後 400 ms。
+- 列出主執行緒每個超過 40 ms 的 task：裡面的 span，以及只取主執行緒自己 profile 的 JS 取樣。JS 取樣分兩種看：最內層的函式，以及「app 最外層 > 最內層」的函式。
+- 要看得懂函式名，用沒壓縮的 build（`vite build --minify false`）。時間另外用正式 build、不錄 trace 量。
+
+### 那個 task 是什麼（錄 trace 2 場：64、95 ms；不錄 trace：60–81 ms）
+
+整個 task 是 React 的一次 commit（`completeRootWhenReady`），也就是換上 `RaceView` 的那一次。`RaceView` 的 effect 在同一個 task 裡呼叫 `engine.startSpikeLoop()`，裡面依序做了：
+
+| 做的事 | ms（2 場） | 在哪裡 |
+| --- | --- | --- |
+| 建場景的第一段：賽道的貼圖雜點（`grain`）、路面距離與地面高度（`segmentDistance`、`groundAt`、`roadClearance`）等 | 約 35–40（`grain` 16–17、`segmentDistance` 8–13、`groundAt` 4、其他） | `runSteps()` 是 async，第一次 `await` 之前會同步跑完第一段（`BUILD_SLICE_MS` = 40 ms）。`spikeLoop.ts` 直接呼叫它，所以這一段就跑在 commit 裡 |
+| 建 renderer（`kartSceneSteps` 第一個 `yield` 之前：`WebGLRenderer`、post、陰影圖） | 約 6 | 照設計要同步做（沒有 WebGL 的瀏覽器在這一刻就要知道，§19） |
+| `softwareRenderer()` 試開一個 WebGL context 判斷是不是軟體繪圖，再丟掉 | 3–17 | `webgl.ts`，每次建場景都重問一次 |
+| 拆掉等待室的 3D 舞台與車模型（`lobbyStage` 的 `dispose`） | 5–13 | `KartLobby` 卸載 |
+| React 自己 | 2–4 | |
+
+不是模組頂層執行，也不是編 shader。模組在 §19 那一段（130–191 ms）就已經載好；shader 預熱排在載入畫面後面。
+
+### 能不能挪：本機實驗 build（沒有提交）
+
+實驗改了兩處：
+1. `spikeLoop.ts`：`runSteps()` 改成先等一幀（`nextFrame()`）再開始，第一段不再跑在 commit 裡。
+2. `webgl.ts`：`softwareRenderer()` 的結果記住，同一頁只問一次。等待室的舞台建好後，用 `requestIdleCallback` 先問一次。
+
+正式 build、熱快取、不錄 trace，前後交錯各 3 場：
+
+| | 改前 | 實驗 |
+| --- | --- | --- |
+| 載入畫面出現前的 long task | 81、60、74 ms（在 422–427 ms） | 沒有任何 > 50 ms 的 task |
+| 有進度條的載入畫面出現 | 529、505、515 ms | 444、457、445 ms |
+| 載入畫面剛出現後的第一個 long task | — | 56、57、58 ms（在 448–461 ms，被載入畫面蓋住；就是原本那第一段） |
+| 之後的 long task（建場景、預熱） | 210–227 ms、631–658 ms | 218–223 ms、631–655 ms（不變） |
+
+- 載入畫面提早約 70 ms 出現，按鈕按下後那一頓沒有了。
+- 外觀不變：載入畫面、進度條、場景都一樣。
+- 建場景整體只晚一幀（約 17 ms），由載入畫面蓋住。
+
+### 交給修正線的修法（產品程式這次沒有改）
+
+1. **`startSpikeLoop`（`spikeLoop.ts`）先等一幀再跑第一段**：例如 `void nextFrame().then(() => runSteps(...))`，或讓 `runSteps` 先 `await nextFrame()` 再切第一段。
+   - 第一個 `yield` 之前建 renderer 的部分照舊同步，失敗處理（§19、§53）不變。
+   - `startWatchLoop`（`watchLoop.ts`）的 `runSteps` 也一樣直接呼叫，§66 看到的重播載入也適用。
+2. **`softwareRenderer()` 記住結果**：GPU 在同一頁裡不會換。另外可以在等待室閒置時先問一次（`webgl.ts` 很小，不用載 three.js）。這樣 commit 裡少 3–17 ms。`supportsWebGL2()` 可以一起記住。
+3. **（選擇性）等待室舞台的 `dispose` 延到載入畫面畫出之後**：再少 5–13 ms。代價是等待室的 GPU 資源晚一點才放掉。
+4. 和 §19 那批「遊戲畫面預載、不經 lazy」不衝突，可以一起做：那批省的是 Suspense 節流的 300 ms，這裡省的是那一頓。
+
+**順帶看到的**：錄 trace 時，等待室每一幀約 45–50 ms，都花在 `lobbyStage` 的 `drawPlace` 裡的 `drawImage`（把 3D 畫面讀回 2D canvas）。不錄 trace 時只有按鈕後偶爾一個 50–54 ms（約 68–80 ms 處），所以大部分是 trace 本身讓 GPU 讀回變慢。這次沒有再查；如果之後要查等待室的順暢度，可以從這裡開始。
+
+實驗的 diff 在本機 `C:/Users/User/AppData/Local/Temp/desksmooth/kart-start-experiment.diff`，只用來證明可行，不是要合併的寫法。
+
+### 67.1 BOARD-PERF §20（預載）合併後重量
+
+§20 合併以後，開局不再經過「Loading…」與 300 ms 節流，有進度條的載入畫面在 73–230 ms 就出現。上面的表是 §20 之前量的；同一個實驗套到新的 main 上，前後交錯各 3 場，另加 main 單獨 3 場：
+
+| | main（6 場） | 實驗（3 場） |
+| --- | --- | --- |
+| 載入畫面出現 | 230、124、85、169、73、164 ms | 91、133、88 ms |
+| 載入畫面前、結束在它之後的 50 ms 以上 task | 6 場中 3 場有：134 ms 起 80 ms、76 ms 起 77 ms、83 ms 起 60 ms | 3 場都沒有（第 3 場 80 ms 起 55 ms 那個 task，在載入畫面加進 DOM 的同一個 task 裡） |
+| 之後的 long task | 215–239 ms、648–688 ms | 214–238 ms、656–694 ms（不變） |
+
+- 那一個 commit task 還在（57–80 ms），只是時間點往前移，6 場裡有一半落在載入畫面畫出之前。
+- 實驗 3 場的載入畫面在 88–133 ms，main 是 73–230 ms。場次起伏和差別差不多大，所以「提早多少」這次不下結論。能確定的只有一點：commit 裡那段工作挪掉以後，載入畫面前就沒有那一頓。
+- 修法照上面不變。
