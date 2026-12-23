@@ -13,7 +13,7 @@
 // already touched: `startKartAudio`); and where it still cannot (a race opened straight from a link,
 // nothing touched yet), the race screen asks for a tap (`useKartSoundLocked`, RaceView.tsx).
 import { useEffect, useState } from 'react'
-import { resumeAudio, wakeAudio } from '../../lib/audio.ts'
+import { resumeAudio, wakeAudio, warmAudio } from '../../lib/audio.ts'
 import { isSoundOn, useSoundOn } from '../../lib/sound.ts'
 import { madeKartBus, onKartBusChange, unlockKartAudio } from './bus.ts'
 
@@ -27,6 +27,10 @@ const unlock = () => {
 /** Every gesture on the page wakes the kart's sound (iOS suspends it in the background) while mounted */
 export function useKartAudioUnlock(): void {
   useEffect(() => {
+    // 2026-12-23 (docs/KART-PERF.md §65): the browser's audio service warmed once, at once (lib/audio.ts
+    // `warmAudio`; no context made, and the ask waits on the service, not the page): the contexts made
+    // as the first scene is built, the kart's own and the shared one, find it warm
+    warmAudio(true)
     const options = { capture: true, passive: true } as const
     window.addEventListener('pointerdown', unlock, options)
     window.addEventListener('keydown', unlock, options)

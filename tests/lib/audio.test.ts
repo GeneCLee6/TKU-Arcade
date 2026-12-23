@@ -101,3 +101,18 @@ describe('listening for gestures', () => {
     expect(FakeContext.made).toHaveLength(1)
   })
 })
+
+describe('warming soon', () => {
+  it('asks for the devices at once', async () => {
+    vi.resetModules()
+    vi.stubGlobal('AudioContext', FakeContext)
+    const enumerateDevices = vi.fn(() => Promise.resolve([]))
+    vi.stubGlobal('navigator', { ...navigator, mediaDevices: { enumerateDevices } })
+    const audio = await import('../../src/lib/audio.ts')
+    audio.warmAudio(true)
+    expect(enumerateDevices).toHaveBeenCalledTimes(1)
+    audio.warmAudio(true)
+    expect(enumerateDevices).toHaveBeenCalledTimes(1)
+    expect(FakeContext.made).toHaveLength(0)
+  })
+})
