@@ -245,28 +245,32 @@ const MessageList = memo(function MessageList({
   you: string
 }) {
   const t = useT()
-  const language = useLanguage()
   if (messages.length === 0) return <Muted>{t('chat.empty')}</Muted>
   return (
     <Messages>
-      {messages.map((message) => {
-        const own = message.from === you
-        return (
-          <Item key={message.id} $own={own}>
-            <Meta>
-              <Name>{message.name}</Name>
-              {own && <span>{t('chat.you')}</span>}
-              <time dateTime={new Date(message.at).toISOString()}>
-                {chatTime(message.at, language)}
-              </time>
-            </Meta>
-            <Bubble $own={own}>
-              <MessageText text={message.text} />
-            </Bubble>
-          </Item>
-        )
-      })}
+      {messages.map((message) => (
+        <MessageItem key={message.id} message={message} own={message.from === you} />
+      ))}
     </Messages>
+  )
+})
+
+// 2026-12-23 (docs/BOARD-PERF.md §31): one message, drawn again only when it or the language changes
+// (its own useLanguage), not for every message after it: the history keeps each message's object
+const MessageItem = memo(function MessageItem({ message, own }: { message: ChatMessage; own: boolean }) {
+  const t = useT()
+  const language = useLanguage()
+  return (
+    <Item $own={own}>
+      <Meta>
+        <Name>{message.name}</Name>
+        {own && <span>{t('chat.you')}</span>}
+        <time dateTime={new Date(message.at).toISOString()}>{chatTime(message.at, language)}</time>
+      </Meta>
+      <Bubble $own={own}>
+        <MessageText text={message.text} />
+      </Bubble>
+    </Item>
   )
 })
 

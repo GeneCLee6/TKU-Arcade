@@ -1116,3 +1116,46 @@ B＝`svg[viewBox="0 0 340 340"] *{animation:none!important}`。停在首頁，A�
 - CLS 沒有回升，long task 沒有變多。
 
 所以不需要 bisect。
+
+
+## 31. 聊天累積到 200 則後，每則新訊息不再重畫全部；時間與數字的 formatter 改成快取（2026-12-23，`perf/chat-intl-cache`）
+
+**問題（確定，洩漏審查線找到）**
+- 同一個房間「再來一局」不會清聊天（伺服器只在解散房間時清），所以玩得越久，聊天越接近上限 `CHAT_HISTORY = 200`。
+- `ChatPanel` 的 `MessageList` 雖然是 memo，但每來一則訊息陣列就換新，所以 200 項全部重繪。
+- 每項都呼叫 `chatTime()`，而它每次都 `new Intl.DateTimeFormat(...)`。也就是說，每則新訊息要建 200 個 formatter。
+- 同類問題：`src/i18n/t.ts` 的 `format()` 只要參數是數字，就 `new Intl.NumberFormat(language)`。倒數計時每 250 ms 呼叫一次，結算的分數動畫每幀每列呼叫一次。這部分不會隨時間累積，但成本相同，就一起修。
+
+**修法（外觀與行為不變）**
+- `chatTime()`：每種語言一個 `Intl.DateTimeFormat`，存在模組層的 `Map`。選項是固定的，所以只用語言當 key。
+- 時區（#289 審查補上）：formatter 建立時就固定了當下的時區，所以頁面開著時系統時區改了（出國、改設定），快取的 formatter 會沿用舊的時區。現在 `chatTime()` 最多每分鐘用 `resolvedOptions().timeZone` 讀一次瀏覽器的時區（多建一個 formatter），時區變了就清空快取。`Map` 最多仍是兩項。
+- `t.ts`：每種語言一個 `Intl.NumberFormat`。這裡沒有選項，同樣只用語言當 key。
+- `MessageList` 的單則訊息拆成 memo 元件 `MessageItem`。歷史裡每則訊息的物件會保留（`mergeChat` 只把新訊息接在後面），所以舊訊息的 props 不變、不會重繪。
+- 切換語言時，`MessageItem` 透過自己的 `useLanguage()` 重繪，並改用另一種語言的 formatter。
+- 大廳 budget：在 #286 之前的 main 上量，102,990 → 102,980 B（gzip 剛好少 10 B），沒有變多。
+
+**測試**
+- `tests/lib/chatText.test.ts`：
+  - 同一語言只建 1 個 formatter（另外 1 個是讀時區用的）；換另一種語言再建 1 個；切回原語言不會再建。
+  - 頁面開著時把時區從 UTC 改成 Asia/Taipei：一分鐘內照舊顯示 9:04 PM，過了一分鐘改成 5:04 AM。
+- `tests/i18n/format.test.ts`：`NumberFormat` 也一樣，並確認輸出（`12,345`）不變。
+- `tests/components/ChatPanel.test.tsx`：
+  - 已有 200 則時再來一則，只有新的那則重繪（用 `toISOString` 的呼叫次數計算，每則訊息重繪時寫一次 `dateTime`）。
+  - 切到中文後，時間改成「下午」。
+- 計數用 `tests/lib/intlCount.ts`（以 Proxy 計算建構了幾次）。
+
+**前後**（`npm run perf:chat -- --prefill 200`，`e2e/chat-burst.ts` 新增 `--prefill`／`--fillers`）
+- 情境：電腦 1280×720，build 後的站，CPU 1×。
+- 先由 4 位旁觀者在各自的頻率限制內，把聊天灌到 200 則。之後 Bob 每秒送一則、共 20 則。量 Ann 頁面在這 20 則期間的 script 時間，再除以 20。
+- 順序：修正後 → 修正前 → 修正前 → 修正後，各一輪。單位是每則訊息的 ms。
+
+| 遊戲 | 修正前 | 修正後 |
+| --- | --- | --- |
+| 陞官圖 | 9.3、9.4 | 1.4、1.5 |
+| 滬尾商行 | 10.9、9.9 | 1.3、1.3 |
+| 朝堂暗鬥 | 10.3、10.3 | 1.3、1.2 |
+
+- 每則訊息的 script 時間從約 10 ms 降到約 1.3 ms。style、layout 沒有變（各 8–42 ms／20 則，前後相同）。修正前後都沒有 long task。
+- 電腦上 10 ms 還感覺不太出來，但聊天熱絡時會疊上遊戲本身的那一幀。修正後，長時間玩同一間房，每則訊息的成本跟剛開房時一樣。
+- 風箏（kite）遊戲中聊天是鎖的，沒辦法灌，所以 `perf:chat` 的預設遊戲改成 `promotion,traders`。
+- e2e：rooms-i3、bluff、traders。

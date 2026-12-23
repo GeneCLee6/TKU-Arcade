@@ -431,3 +431,32 @@ describe('words', () => {
     expect(screen.getByRole('textbox', { name: zhTW['chat.inputLabel'] })).toBeInTheDocument()
   })
 })
+
+describe('a long history (docs/BOARD-PERF.md §31)', () => {
+  it('draws only the new message when one comes after 200', () => {
+    const history = Array.from({ length: 200 }, (_, index) => message(index + 1))
+    const { update } = setup({ messages: history })
+    expect(within(log()).getAllByRole('listitem')).toHaveLength(200)
+    // Each message drawn writes its time's dateTime once
+    const format = vi.spyOn(Date.prototype, 'toISOString')
+    try {
+      update({ messages: [...history.slice(1), message(201, { text: 'the new one' })] })
+      expect(format).toHaveBeenCalledTimes(1)
+      const items = within(log()).getAllByRole('listitem')
+      expect(items).toHaveLength(200)
+      expect(items.at(-1)).toHaveTextContent('the new one')
+      expect(items[0]).toHaveTextContent('message 2')
+    } finally {
+      format.mockRestore()
+    }
+  })
+
+  it('reads every time again in a language switched to', () => {
+    setup({ messages: [message(1), message(2)] })
+    expect(log()).toHaveTextContent('PM')
+    act(() => setLanguage('zh-TW'))
+    const chinese = screen.getByRole('log', { name: zhTW['chat.messages'] })
+    expect(chinese).toHaveTextContent('下午')
+    expect(chinese).not.toHaveTextContent('PM')
+  })
+})

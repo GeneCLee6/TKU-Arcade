@@ -8,6 +8,7 @@ import {
   safeHref,
   splitLinks,
 } from '../../src/lib/chatText.ts'
+import { countIntl } from './intlCount.ts'
 
 const link = (url: string) => ({ type: 'link', text: url, href: new URL(url).href })
 const text = (value: string) => ({ type: 'text', text: value })
@@ -193,5 +194,55 @@ describe('chatTime', () => {
     expect(chatTime(AT, 'en')).toMatch(/^9:04\sPM$/)
     expect(chatTime(AT, 'zh-TW')).toContain('9:04')
     expect(chatTime(AT, 'zh-TW')).toContain('下午')
+  })
+})
+
+describe('chatTime formatters (docs/BOARD-PERF.md §31)', () => {
+  const AT = new Date(2026, 0, 2, 21, 4).getTime()
+
+  it('makes one per language, and another for the other language', async () => {
+    vi.resetModules()
+    const counter = countIntl('DateTimeFormat')
+    try {
+      const fresh = await import('../../src/lib/chatText.ts')
+      const english = [1, 2, 3].map((minute) => fresh.chatTime(AT + minute * 60_000, 'en'))
+      // One for the language, and one that read the browser's time zone
+      expect(counter.made()).toBe(2)
+      expect(english).toEqual([
+        expect.stringMatching(/^9:05\sPM$/),
+        expect.stringMatching(/^9:06\sPM$/),
+        expect.stringMatching(/^9:07\sPM$/),
+      ])
+      expect(fresh.chatTime(AT, 'zh-TW')).toContain('下午')
+      expect(counter.made()).toBe(3)
+      expect(fresh.chatTime(AT, 'en')).toMatch(/^9:04\sPM$/)
+      expect(counter.made()).toBe(3)
+    } finally {
+      counter.restore()
+    }
+  })
+
+  // A formatter keeps the zone it was made in: one changed with the page open is read within a minute
+  it('follows a time zone changed with the page open', async () => {
+    const before = process.env.TZ
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      process.env.TZ = 'UTC'
+      vi.resetModules()
+      const fresh = await import('../../src/lib/chatText.ts')
+      const at = Date.UTC(2026, 0, 2, 21, 4)
+      vi.setSystemTime(at)
+      expect(fresh.chatTime(at, 'en')).toMatch(/^9:04\sPM$/)
+      process.env.TZ = 'Asia/Taipei'
+      // Within the minute: the zone is not read again
+      vi.setSystemTime(at + 30_000)
+      expect(fresh.chatTime(at, 'en')).toMatch(/^9:04\sPM$/)
+      vi.setSystemTime(at + 61_000)
+      expect(fresh.chatTime(at, 'en')).toMatch(/^5:04\sAM$/)
+    } finally {
+      vi.useRealTimers()
+      if (before === undefined) delete process.env.TZ
+      else process.env.TZ = before
+    }
   })
 })
