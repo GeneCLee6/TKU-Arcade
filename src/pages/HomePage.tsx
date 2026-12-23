@@ -4,18 +4,17 @@ import { APP_NAME } from '../../shared/app.ts'
 import { LOBBY_GAMES } from '../../shared/games/lobby.ts'
 import { AccountControl } from '../components/AccountControl.tsx'
 import { Button } from '../components/Button.tsx'
-import { Dialog } from '../components/Dialog.tsx'
 import { GameCard } from '../components/GameCard.tsx'
 import { InstallApp } from '../components/InstallApp.tsx'
 import { JoinRoomForm } from '../components/JoinRoomForm.tsx'
 import { isStandalone } from '../lib/installApp.ts'
-import { NicknameForm } from '../components/NicknameForm.tsx'
 import { TopBar } from '../components/TopBar.tsx'
 import { useToast } from '../components/useToast.ts'
 import { useT } from '../i18n/useT.ts'
 import { useAccount } from '../lib/account.ts'
 import { whenIdle } from '../lib/idle.ts'
 import { readNickname } from '../lib/nickname.ts'
+import { lazyFrom, preload } from '../lib/preload.ts'
 import { prefetchRoom } from '../lib/roomChunk.ts'
 import { createRoom, fetchPausedGames } from '../lib/rooms.ts'
 import { useNavigate } from '../lib/useRouter.ts'
@@ -36,6 +35,10 @@ const PublicRooms = lazy(() =>
 // 2026-11-21: "Play the computer", after the first paint too: every game's first screen shares the
 // lobby's entry chunk, so the lobby's own extras stay out of it
 const QuickPlay = lazy(() => import('../components/QuickPlay.tsx'))
+
+// 2026-12-23 (docs/BOARD-PERF.md §24): the nickname dialog, out of the first load, fetched when idle
+const nicknameDialog = preload(() => import('../components/NicknameDialog.tsx'))
+const NicknameDialog = lazyFrom(nicknameDialog, (module) => module.default)
 
 // 2026-11-23: the hero's arena, in the cards' pictures' chunk (only a wide screen shows it)
 const HeroArena = lazy(() =>
@@ -67,7 +70,14 @@ export function HomePage() {
   useEffect(() => () => inFlight.current?.abort(), [])
 
   // 2026-12-23 (docs/BOARD-PERF.md §20): the room's code, once the lobby is up and idle
-  useEffect(() => whenIdle(prefetchRoom), [])
+  useEffect(
+    () =>
+      whenIdle(() => {
+        prefetchRoom()
+        void nicknameDialog.load().catch(() => {})
+      }),
+    [],
+  )
 
   // 2026-12-23 (docs/BOARD-PERF.md §23): Back while a room's code loads (the lobby still up, its
   // buttons held) leaves the lobby as it was: nothing held, no room in flight, the join box afresh
@@ -234,13 +244,13 @@ export function HomePage() {
           </SignInRow>
         )}
       </Main>
-      <Dialog
-        open={asking !== null}
-        onClose={() => setAsking(null)}
-        title={t('nickname.dialogTitle')}
-      >
-        <NicknameForm onSubmit={handleNickname} />
-      </Dialog>
+      {/* Once asked for, or once its chunk is here (fetched when idle): kept, so that it closes as a
+          dialog does and gives the focus back */}
+      {(asking !== null || nicknameDialog.peek() !== null) && (
+        <Suspense>
+          <NicknameDialog open={asking !== null} onClose={() => setAsking(null)} onSubmit={handleNickname} />
+        </Suspense>
+      )}
     </>
   )
 }

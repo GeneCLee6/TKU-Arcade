@@ -9,7 +9,6 @@ import { roomChunk } from './lib/roomChunk.ts'
 import { BrowserRouter, Route, Routes } from './lib/router.tsx'
 import { useLocation } from './lib/useRouter.ts'
 import { HomePage } from './pages/HomePage.tsx'
-import { NotFoundPage } from './pages/NotFoundPage.tsx'
 
 // The lobby is what most people see first, so the room's code stays out of its bundle. 2026-12-23
 // (docs/BOARD-PERF.md §20): fetched ahead from the lobby, and then shown without a loading moment
@@ -18,6 +17,11 @@ const RoomPage = lazyFrom(roomChunk, (module) => module.RoomPage)
 // e2-t09: a finished game played back. Through the room's chunk, whose code it shares (the game
 // screens, the layout): imported straight from here, it would split that chunk in two
 const ReplayPage = lazyFrom(roomChunk, (module) => module.ReplayEntry)
+
+// 2026-12-23 (docs/BOARD-PERF.md §24): an address that is nothing, rare, out of the lobby's first load
+const NotFoundPage = lazy(() =>
+  import('./pages/NotFoundPage.tsx').then(({ NotFoundPage }) => ({ default: NotFoundPage })),
+)
 
 // e12-t07: the owner's daily counts. Nothing links here
 const StatsPage = lazy(() =>
@@ -37,19 +41,15 @@ const RulesPage = lazy(() =>
 // e8-t14: the kart's time trial, the same chunk as the spike without its tools. Not in the lobby
 // until the handling is signed off (K3)
 // 2026-11-17: with a race against the computer from its menu (src/kart/bots/KartPlay.tsx)
-const KartPlayPage = lazy(() =>
-  import('./kart/bots/KartPlay.tsx').then(({ KartPlay }) => ({ default: KartPlay })),
-)
-
 // e10-t07: the track editor. Its own chunk; three.js comes only with its 3D view
-const KartEditorPage = lazy(() => import('./kart/editor/EditorPage.tsx'))
-
 // 2026-11-20: a replay from a file or a link (docs/KART-NETCODE.md §11.4)
-const KartReplayFilePage = lazy(() => import('./kart/watch/ReplayFilePage.tsx'))
-
-const KartSpikePage = lazy(() =>
-  import('./kart/SpikePage.tsx').then(({ SpikePage }) => ({ default: SpikePage })),
-)
+// 2026-12-23 (docs/BOARD-PERF.md §24): all through src/kart/kartRoutes.ts, so that their lists of
+// chunks stay out of the lobby's first load
+const kartRoutes = () => import('./kart/kartRoutes.ts')
+const KartPlayPage = lazy(() => kartRoutes().then((routes) => routes.kartPlayPage()))
+const KartEditorPage = lazy(() => kartRoutes().then((routes) => routes.kartEditorPage()))
+const KartReplayFilePage = lazy(() => kartRoutes().then((routes) => routes.kartReplayFilePage()))
+const KartSpikePage = lazy(() => kartRoutes().then((routes) => routes.kartSpikePage()))
 
 // 2026-11-21: a new version is out (the service worker has it): only then is its prompt loaded
 const UpdatePrompt = lazy(() => import('./components/UpdatePrompt.tsx'))
