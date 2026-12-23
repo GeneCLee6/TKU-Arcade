@@ -28,10 +28,14 @@ const RaceView = lazyFrom(raceView, (module) => module.default)
 // watching live fetched ahead too, for whoever watches the race or a racer once over the line
 const spectateView = preload(() => import('../../kart/watch/SpectateView.tsx'))
 const SpectateView = lazyFrom(spectateView, (module) => module.default)
+// 2026-12-23 (docs/BOARD-PERF.md §23): the podium too, which the first race's end waited for
+const podiumCeremony = preload(() => import('../../kart/ceremony/PodiumCeremony.tsx'))
 fetchAlsoAhead('kart', () => {
   void raceView.load().catch(() => {})
   void spectateView.load().catch(() => {})
+  void podiumCeremony.load().catch(() => {})
 })
+// The replay (e9-t10), loaded only when asked for
 const ReplayView = lazy(() => import('../../kart/watch/ReplayView.tsx'))
 // 2026-11-17: the waiting room's garage, opened from the results to race the rematch in another kart
 const RoomGarage = lazy(() => import('../../kart/roster/RoomGarage.tsx'))
@@ -42,7 +46,7 @@ const ReplayShare = lazy(() => import('../../kart/watch/ReplayShare.tsx'))
 const Standings = lazy(() => import('./Standings.tsx').then((module) => ({ default: module.Standings })))
 // 2026-11-22 (docs/ARCHITECTURE.md §4.73): the top three on the podium once the race is over, before
 // the room's results; its own chunk
-const PodiumCeremony = lazy(() => import('../../kart/ceremony/PodiumCeremony.tsx'))
+const PodiumCeremony = lazyFrom(podiumCeremony, (module) => module.default)
 
 /**
  * The race room's screen (e9-t07, e9-t08, e9-t10). A racer gets the race full screen, from the grid

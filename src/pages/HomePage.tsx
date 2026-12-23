@@ -69,6 +69,19 @@ export function HomePage() {
   // 2026-12-23 (docs/BOARD-PERF.md §20): the room's code, once the lobby is up and idle
   useEffect(() => whenIdle(prefetchRoom), [])
 
+  // 2026-12-23 (docs/BOARD-PERF.md §23): Back while a room's code loads (the lobby still up, its
+  // buttons held) leaves the lobby as it was: nothing held, no room in flight, the join box afresh
+  const [visit, setVisit] = useState(0)
+  useEffect(() => {
+    const back = () => {
+      inFlight.current?.abort()
+      setCreating(false)
+      setVisit((count) => count + 1)
+    }
+    addEventListener('popstate', back)
+    return () => removeEventListener('popstate', back)
+  }, [])
+
 
   useEffect(() => {
     const controller = new AbortController()
@@ -89,16 +102,13 @@ export function HomePage() {
     if (controller.signal.aborted) return
     // Still creating until the room is on screen: the lobby stays up while the room's code loads
     // (the router's transition), and a second tap meanwhile made a second room
-    if (typeof id === 'string' && id !== 'paused' && id !== 'rate_limited') {
-      navigate(`/r/${id}`)
-      return
-    }
-    setCreating(false)
     if (id === 'paused') {
       setPaused((games) => [...games, gameId])
       toast(t('lobby.paused'), { tone: 'danger' })
     } else if (id === 'rate_limited') toast(t('lobby.tooManyRooms'), { tone: 'danger' })
-    else toast(t('lobby.newRoomFailed'), { tone: 'danger' })
+    else if (id === null) toast(t('lobby.newRoomFailed'), { tone: 'danger' })
+    else return navigate(`/r/${id}`)
+    setCreating(false)
   }
 
   const handleNewRoom = (gameId: string, bots?: QuickBots) => {
@@ -125,7 +135,7 @@ export function HomePage() {
         {app && (
           <AppJoin aria-labelledby="app-join-title">
             <SectionTitle id="app-join-title">{t('lobby.join.appTitle')}</SectionTitle>
-            <JoinRoomForm prominent />
+            <JoinRoomForm key={visit} prominent />
           </AppJoin>
         )}
         <Hero>
@@ -156,7 +166,7 @@ export function HomePage() {
                 {profile}
               </PlayingAs>
             )}
-            {!app && <JoinRoomForm />}
+            {!app && <JoinRoomForm key={visit} />}
             <InstallApp />
           </Intro>
           <HeroArt />
@@ -396,55 +406,55 @@ const QuickPlaySpace = styled.div`
     min-height: 491.2px;
   }
 
-  html[lang^='zh'] & > div {
+  &:lang(zh) > div {
     min-height: 412.4px;
   }
 
-  @container (max-width: 1039px) {
-    html[lang^='zh'] & > div {
+  @container (width < 1040px) {
+    &:lang(zh) > div {
       min-height: 454.4px;
     }
   }
 
-  @container (max-width: 1003.98px) {
+  @container (width < 1004px) {
     & > div {
       min-height: 685px;
     }
 
-    html[lang^='zh'] & > div {
+    &:lang(zh) > div {
       min-height: 604px;
     }
   }
 
-  @container (max-width: 723.98px) {
+  @container (width < 724px) {
     & > div {
       min-height: 857px;
     }
 
-    html[lang^='zh'] & > div {
+    &:lang(zh) > div {
       min-height: 736px;
     }
   }
 
-  @container (max-width: 583.98px) {
+  @container (width < 584px) {
     & > div {
       min-height: 1008px;
     }
 
-    html[lang^='zh'] & > div {
+    &:lang(zh) > div {
       min-height: 887px;
     }
   }
 
   @media (max-width: 480px) {
     & > div,
-    html[lang^='zh'] & > div {
+    &:lang(zh) > div {
       min-height: 60px;
     }
   }
 
-  @container (max-width: 335.98px) {
-    html:not([lang^='zh']) & > div {
+  @container (width < 336px) {
+    &:not(:lang(zh)) > div {
       min-height: 71.2px;
     }
   }

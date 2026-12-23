@@ -8,6 +8,7 @@ import type { LobbyChat } from '../kart/lobby/KartLobby.tsx'
 import { prefetchScreen } from '../games/screens.ts'
 import { kartLobbyChunk } from '../kart/lobby/kartLobbyChunk.ts'
 import { lazyFrom } from '../lib/preload.ts'
+import { tableBotsChunk } from './tableBotsChunk.ts'
 import { whenIdle } from '../lib/idle.ts'
 import { memberName } from '../lib/memberName.ts'
 import { MainFlagged, useMainFlag } from '../lib/pageFlags.ts'
@@ -65,7 +66,7 @@ const RoomPasswordSetting = lazy(() => import('./RoomPasswordSetting.tsx'))
 // karts and teams inside it), its own chunk, only in a kart room (src/kart/lobby/KartLobby.tsx)
 const KartLobby = lazyFrom(kartLobbyChunk, (module) => module.default)
 // 2026-11-20: computer players for a game the room plays them in (GameMeta.computer), its own chunk
-const TableBots = lazy(() => import('./TableBots.tsx'))
+const TableBots = lazyFrom(tableBotsChunk, (module) => module.default)
 
 export function WaitingRoom({
   roomId,

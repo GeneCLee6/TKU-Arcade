@@ -372,6 +372,37 @@ describe('new room', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  it('Back while the room\'s code loads leaves nothing held, and a new room can be made (2026-12-23)', async () => {
+    localStorage.setItem(NICKNAME_KEY, 'Al')
+    const fetchMock = stubFetch(created)
+    renderLobbyRoomLoading()
+
+    fireEvent.click(newRoom())
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(newRoom()).toBeDisabled()
+    act(() => {
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(newRoom()).toBeEnabled()
+    fireEvent.click(newRoom())
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+  })
+
+  it('Back also frees the join box (2026-12-23)', async () => {
+    stubFetch(() => Promise.resolve(Response.json({ id: ROOM })))
+    renderLobbyRoomLoading()
+    const box = screen.getByLabelText('Got a room number or a link?')
+    fireEvent.change(box, { target: { value: '4827' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(screen.getByRole('button', { name: 'Join' })).toHaveAttribute('aria-disabled', 'true')
+    act(() => {
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(screen.getByRole('button', { name: 'Join' })).not.toHaveAttribute('aria-disabled', 'true')
+  })
+
   it('asks for the room\'s code once the lobby is idle (2026-12-23)', async () => {
     stubFetch(created)
     vi.mocked(prefetchRoom).mockClear()

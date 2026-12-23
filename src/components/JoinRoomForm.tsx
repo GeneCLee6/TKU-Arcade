@@ -44,12 +44,10 @@ export function JoinRoomForm({ prominent = false }: { prominent?: boolean }) {
       prefetchRoom()
       const found = await findRoomByCode(code, controller.signal)
       if (controller.signal.aborted) return
-      if (found !== 'missing' && found !== null) {
-        navigate(`/r/${found}`)
-        return
-      }
+      if (found === 'missing') setProblem('lobby.join.notFound')
+      else if (found === null) setProblem('lobby.join.failed')
+      else return navigate(`/r/${found}`)
       setLooking(false)
-      setProblem(found === 'missing' ? 'lobby.join.notFound' : 'lobby.join.failed')
       return
     }
     const id = parseRoomInput(value)
