@@ -2733,7 +2733,35 @@ GPU 時間不跟像素數成正比（固定成本大），兩種螢幕換算後�
 
 沒有一項變差：> 50 ms 沒有從 0 變多，GO 後新編 program 全部是 0，所以不需要 bisect。
 
-## 65. 重播剛開始那一幀 50–67 ms：在載入畫面後面，是量法的問題（2026-12-23，`feat/replay-first-frame`，只改量測腳本與文件）
+## 65. 單人卡丁車也先暖機音訊服務（2026-12-23，`perf/kart-warm-audio`）
+
+**問題（#271 審查）**
+- BOARD-PERF §16 的暖機（`lib/audio.ts` 的 `warmAudio`：先呼叫一次 `enumerateDevices()`，讓音訊服務熱起來，但不建 context）只掛在 `listenForGestures` 上。
+- `/kart` 的計時賽、跟電腦比、駕訓、挑戰都沒有房間的社交層，所以從來不會呼叫它。
+- 結果第一個場景建立時建的兩個 context 都是冷的：卡丁車自己的（`bus.ts`），和全站共用的（§58，`startKartAudio`）。
+
+**修法**
+- `warmAudio` 改成匯出。卡丁車頁面掛上 `useKartAudioUnlock` 時呼叫一次 `warmAudio(true)`。`/kart` 選單、等待室、比賽畫面都有這個 hook，而暖機整頁只做一次。
+- 不建 context，聽感與時機都不變。
+- `soon`（`true`）表示立刻問，不等閒置：`/kart` 載入後約 1.3 秒就建場景，這段時間頁面一直很忙。第一版用 `requestIdleCallback`（最多等 2 秒），trace 裡第一個 context 仍是冷的（68 ms）。這個呼叫是非同步的，等的是音訊服務，不會卡住頁面。
+
+**前後**（§58 的量法：`kart-fps.mjs --scene modes --mode single`，1080p@1、高畫質，河濱單場對電腦車，前後交錯）
+- 兩個 context 都是第一個場景（背景自由駕駛）建立時建的，不是在第一次按鍵時：卡丁車自己的約在載入後 1.3 秒，共用的晚約 40 ms，在那一幀畫完之後。
+
+| | 修正前（5 場） | 修正後（最終版本，3 場） |
+| --- | --- | --- |
+| 卡丁車自己的 context 建立花的時間 | 73、68、80、74、73 ms | **27、26、26 ms** |
+| 共用 context 建立花的時間 | 73、71、76、74、68 ms | 70、87、75 ms（沒有變） |
+
+另外：第一版（等閒置）量了 3 場，卡丁車的 context 是 26、26、27 ms，共用的是 71、70、72 ms。
+
+- 卡丁車自己的 context 從約 70–80 ms 降到約 26 ms。
+- 共用的那個在 `kart-fps` 裡沒有變。
+  - 用只記錄 trace、不包 AudioContext 的腳本從載入開始錄，最終版本兩個 context 分別是 28／33 ms 與 29／37 ms（2 場）。
+  - 推測：`kart-fps` 包了 AudioContext，而且卡丁車的 context 一建好就開始放音樂和環境音。40 ms 後建共用 context 時，同步的 `GetOutputDeviceInfo` 要排在剛開始輸出的音訊裝置後面。**沒有驗證**，這次沒有再改。
+- 共用 context 是在場景建立那一幀之後的 `setTimeout` 裡建的（§58），不在比賽中。
+
+## 66. 重播剛開始那一幀 50–67 ms：在載入畫面後面，是量法的問題（2026-12-23，`feat/replay-first-frame`，只改量測腳本與文件）
 
 §50、§64 的重播在「量的那段開始後 0.03–0.37 秒」都有 1 幀 > 50 ms（50–67 ms，有一場 100 ms）。
 

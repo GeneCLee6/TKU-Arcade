@@ -1887,7 +1887,7 @@ async function measureModes(screenName, quality) {
   const failed = (what) => (error) => {
     trouble.push(`${what}: ${String(error?.message ?? error).split('\n')[0]}`)
   }
-  // 2026-12-23 (docs/KART-PERF.md §65): the loading screen waited for to come first (up to 3 s): right after
+  // 2026-12-23 (docs/KART-PERF.md §66): the loading screen waited for to come first (up to 3 s): right after
   // the button it is not there yet (the replay's comes some 330 ms later), and waiting only for it to be
   // gone let the part start behind it, its scene being built counted as the replay's first frames
   const loading = () =>
@@ -1973,7 +1973,7 @@ async function measureModes(screenName, quality) {
     await setup.getByTestId('kart-bots-start').click()
     await page.waitForFunction(() => window.__kartSpike && window.__kartSpike !== window.__kartSpikeBefore && window.__kartSpike.jank?.phase === 'racing', undefined, { timeout: 120_000, polling: 100 })
     await page.evaluate(() => window.__warp(8))
-    // §65: a quick race whose player never finished (the autopilot stuck) says where it was
+    // §66: a quick race whose player never finished (the autopilot stuck) says where it was
     await finished().catch(async (error) => {
       const where = await page.evaluate(() => JSON.stringify({ phase: window.__kartSpike?.jank?.phase, race: window.__kartSpike?.jank?.race, debug: window.__kartSpike?.debug ?? null })).catch(() => '?')
       console.log(`replay    the quick race did not finish: ${where.slice(0, 600)}`)
@@ -2056,7 +2056,7 @@ async function measureModes(screenName, quality) {
     if (emotes) console.log(`watch     emotes on the page: ${await page.evaluate(() => window.__bubbles)}`)
   } else if (mode === 'replay') {
     await quickRace()
-    // 2026-12-23 (docs/KART-PERF.md §65): `--trace-replay` traces from the replay's button to 2 s into it
+    // 2026-12-23 (docs/KART-PERF.md §66): `--trace-replay` traces from the replay's button to 2 s into it
     if (args.includes('--trace-replay')) stopTrace = await startTrace(cdp)
     await page.evaluate(() => {
       window.__replayOpenAt = window.__wall()

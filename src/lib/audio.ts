@@ -63,10 +63,14 @@ export function runningAudio(): AudioContext | null {
  * holding the page, leaves it warm: the context then costs about 20 ms. Done once, when the page is
  * idle after the gestures are listened for; no context is made then (it still waits for a tap, so
  * that nothing sounds or is woken any differently, iOS included). It asks for no permission and
- * reads no names (the list is not even looked at)
+ * reads no names (the list is not even looked at).
+ * 2026-12-23 (docs/KART-PERF.md §65): also from the kart's pages (src/kart/audio/unlock.ts), which do
+ * not listen here: /kart's single-player modes have no room's social layer. `soon`: asked at once, not
+ * when idle: /kart builds its scene some 1.3 s after it loads, busy all the while, and an idle callback
+ * came too late for it
  */
 let warmed = false
-function warmAudio(): void {
+export function warmAudio(soon = false): void {
   if (warmed || context !== null || !supported()) return
   warmed = true
   const devices = typeof navigator === 'object' ? navigator.mediaDevices : undefined
@@ -74,7 +78,8 @@ function warmAudio(): void {
   const ask = () => {
     if (context === null) void devices.enumerateDevices().catch(() => {})
   }
-  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(ask, { timeout: 2000 })
+  if (soon) ask()
+  else if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(ask, { timeout: 2000 })
   else setTimeout(ask, 500)
 }
 
