@@ -88,9 +88,10 @@ function offerUpdate(worker: ServiceWorker | null): void {
   changed()
 }
 
-async function registerWorker(): Promise<void> {
+/** Exported for its test only; startInstallSupport calls it once the page has loaded */
+export async function registerWorker(): Promise<void> {
   const container = navigator.serviceWorker
-  let registration: ServiceWorkerRegistration
+  let registration: ServiceWorkerRegistration | undefined
   try {
     // Never from the HTTP cache: a new deploy's worker is seen at once
     registration = await container.register('/sw.js', { updateViaCache: 'none' })
@@ -98,6 +99,9 @@ async function registerWorker(): Promise<void> {
     console.warn('service worker', error)
     return
   }
+  // 2026-12-23: a browser with service workers blocked (Playwright's `serviceWorkers: 'block'`)
+  // resolves with nothing rather than refusing: no worker, so nothing to offer or look after
+  if (!registration) return
   offerUpdate(registration.waiting)
   registration.addEventListener('updatefound', () => {
     const worker = registration.installing
