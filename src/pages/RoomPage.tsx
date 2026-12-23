@@ -74,6 +74,14 @@ function prefetchWaiting(gameId: string): void {
   }
 }
 
+/**
+ * 2026-12-23 (docs/BOARD-PERF.md §29): a kart room joined once its race is over: the podium, through
+ * its own small module (as the kart lobby's), so that its list of chunks stays out of this one
+ */
+function prefetchPodium(): void {
+  void import('../kart/ceremony/podiumChunk.ts').then(({ podiumCeremony }) => podiumCeremony.load()).catch(() => {})
+}
+
 // 2026-11-22: full screen (src/lib/fullscreen.ts), its button and words a small chunk of their own
 const FullscreenButton = lazy(() => import('../components/FullscreenButton.tsx'))
 
@@ -144,6 +152,9 @@ function RoomEntry({ id }: { id: string }) {
         else {
           prefetchScreen(result.summary.gameId, undefined, () => false)
           if (result.summary.gameId === 'promotion') prefetchScreen('promotion', 'full', () => false)
+          // 2026-12-23 (§29): a kart race already over shows its podium first, which nothing else
+          // fetches here (KartScreen's fetches the podium during a race)
+          if (result.summary.gameId === 'kart' && result.summary.status === 'ended') prefetchPodium()
         }
       }
       if (!controller.signal.aborted) setLookup(result)
@@ -324,6 +335,11 @@ function RoomSession({ id, name, title, members, keepWaiting, keepGame, kart }: 
   )
   const Screen = joinedView ? gameScreen(joinedView.room.gameId, joinedView.game?.view) : null
   const joinedGame = joinedView?.game ?? null
+  // 2026-12-23 (docs/BOARD-PERF.md §29): a game over may go back to the waiting room (the host's
+  // reopen, or another game picked): its code, the kart's lobby too, fetched at idle while the results
+  // are read. Someone who came in under way had none of it (the summary said playing)
+  const endedGame = joinedView?.room.status === 'ended' ? joinedView.room.gameId : null
+  useEffect(() => (endedGame === null ? undefined : whenIdle(() => prefetchWaiting(endedGame))), [endedGame])
   const screen = useMemo(
     () => (Screen && parts && joinedGame ? createElement(Screen, { room: parts, game: joinedGame }) : null),
     [Screen, parts, joinedGame],

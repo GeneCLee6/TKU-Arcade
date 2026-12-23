@@ -53,7 +53,7 @@ describe('translate', () => {
   })
 })
 
-describe('number formatters (docs/BOARD-PERF.md §27)', () => {
+describe('number formatters (docs/BOARD-PERF.md §31)', () => {
   it('makes one per language, and another for the other language', async () => {
     vi.resetModules()
     const counter = countIntl('NumberFormat')

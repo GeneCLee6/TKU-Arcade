@@ -69,6 +69,7 @@ export const en = {
   'lobby.newRoom': 'New room',
   'lobby.paused': 'Paused for maintenance. Back soon.',
   'lobby.newRoomFailed': "Couldn't create the room. Try again.",
+  'lobby.nicknameLoadFailed': "Couldn't open the nickname box. Check your connection and try again.",
   'lobby.tooManyRooms': 'Too many new rooms from your network. Wait a minute, then try again.',
   'lobby.players.exact': '{count} players',
   'lobby.players.range': '{min}–{max} players',

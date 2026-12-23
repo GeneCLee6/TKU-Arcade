@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
 import { APP_NAME } from '../../shared/app.ts'
 import { LOBBY_GAMES } from '../../shared/games/lobby.ts'
@@ -12,6 +12,7 @@ import { TopBar } from '../components/TopBar.tsx'
 import { useToast } from '../components/useToast.ts'
 import { useT } from '../i18n/useT.ts'
 import { useAccount } from '../lib/account.ts'
+import { isStaleChunkError } from '../lib/errorReport.ts'
 import { whenIdle } from '../lib/idle.ts'
 import { readNickname } from '../lib/nickname.ts'
 import { lazyFrom, preload } from '../lib/preload.ts'
@@ -36,9 +37,30 @@ const PublicRooms = lazy(() =>
 // lobby's entry chunk, so the lobby's own extras stay out of it
 const QuickPlay = lazy(() => import('../components/QuickPlay.tsx'))
 
-// 2026-12-23 (docs/BOARD-PERF.md §24): the nickname dialog, out of the first load, fetched when idle
+// 2026-12-23 (docs/BOARD-PERF.md §24): the nickname dialog, out of the first load; §27: fetched as
+// soon as the lobby is painted. A new lazy for each try: React keeps a lazy's failure for good
 const nicknameDialog = preload(() => import('../components/NicknameDialog.tsx'))
-const NicknameDialog = lazyFrom(nicknameDialog, (module) => module.default)
+const dialogOf = () => lazyFrom(nicknameDialog, (module) => module.default)
+
+/**
+ * 2026-12-23 (docs/BOARD-PERF.md §27): the nickname dialog's code that cannot load (offline, a tab
+ * older than the deploy) is told in a toast, not by the page's error screen in place of the lobby
+ */
+class DialogBoundary extends Component<{ children: ReactNode; onFail(error: unknown): void }, { failed: boolean }> {
+  override state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  override componentDidCatch(error: unknown) {
+    this.props.onFail(error)
+  }
+
+  override render() {
+    return this.state.failed ? null : this.props.children
+  }
+}
 
 // 2026-11-23: the hero's arena, in the cards' pictures' chunk (only a wide screen shows it)
 const HeroArena = lazy(() =>
@@ -65,19 +87,17 @@ export function HomePage() {
   const inFlight = useRef<AbortController | null>(null)
   // The games the owner has paused (e12-t11): their cards say so, and New room is off
   const [paused, setPaused] = useState<readonly string[]>([])
+  // The nickname dialog's lazy, and its try: one that failed is replaced, the next ask tries again
+  const [dialog, setDialog] = useState(() => ({ tries: 0, Shown: dialogOf() }))
+  const { Shown: NicknameDialog } = dialog
 
   // Whoever left the lobby meanwhile should not be carried off to the new room
   useEffect(() => () => inFlight.current?.abort(), [])
 
   // 2026-12-23 (docs/BOARD-PERF.md §20): the room's code, once the lobby is up and idle
-  useEffect(
-    () =>
-      whenIdle(() => {
-        prefetchRoom()
-        void nicknameDialog.load().catch(() => {})
-      }),
-    [],
-  )
+  useEffect(() => whenIdle(prefetchRoom), [])
+  // §27: the nickname dialog's at once, once the lobby is painted: the first "New room" may ask for it
+  useEffect(() => void nicknameDialog.load().catch(() => {}), [])
 
   // 2026-12-23 (docs/BOARD-PERF.md §23): Back while a room's code loads (the lobby still up, its
   // buttons held) leaves the lobby as it was: nothing held, no room in flight, the join box afresh
@@ -247,9 +267,18 @@ export function HomePage() {
       {/* Once asked for, or once its chunk is here (fetched when idle): kept, so that it closes as a
           dialog does and gives the focus back */}
       {(asking !== null || nicknameDialog.peek() !== null) && (
-        <Suspense>
-          <NicknameDialog open={asking !== null} onClose={() => setAsking(null)} onSubmit={handleNickname} />
-        </Suspense>
+        <DialogBoundary
+          key={dialog.tries}
+          onFail={(error) => {
+            setAsking(null)
+            toast(t(isStaleChunkError(error) ? 'errorPage.staleHint' : 'lobby.nicknameLoadFailed'), { tone: 'danger' })
+            setDialog((was) => ({ tries: was.tries + 1, Shown: dialogOf() }))
+          }}
+        >
+          <Suspense>
+            <NicknameDialog open={asking !== null} onClose={() => setAsking(null)} onSubmit={handleNickname} />
+          </Suspense>
+        </DialogBoundary>
       )}
     </>
   )
