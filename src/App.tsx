@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 import { ToastProvider } from './components/Toast.tsx'
+import { TopBar } from './components/TopBar.tsx'
 import { useT } from './i18n/useT.ts'
 import { useUpdateReady } from './lib/installApp.ts'
 import { lazyFrom } from './lib/preload.ts'
@@ -62,9 +63,18 @@ function NewVersion() {
   ) : null
 }
 
-function RouteLoading() {
+// 2026-12-23 (docs/BOARD-PERF.md §22, owner's choice): while such a page's code loads, its top bar is
+// already there, where the page has it, so that it does not come in a moment later and push the page
+// down. The bar has nothing to wait for (no account in it). Every lazy page has it (a room, its
+// replay, a game's rules, the stats, my profile) but the kart's
+function RouteLoading({ pathname }: { pathname: string }) {
   const t = useT()
-  return <p role="status">{t('common.loading')}</p>
+  return (
+    <>
+      {!pathname.startsWith('/kart') && <TopBar />}
+      <p role="status">{t('common.loading')}</p>
+    </>
+  )
 }
 
 // Routes: the lobby, a room, a game's rules and anything else. The boundary also catches a lazy page that cannot load
@@ -72,7 +82,7 @@ function AppRoutes() {
   const { pathname } = useLocation()
   return (
     <ErrorBoundary resetKey={pathname}>
-      <Suspense fallback={<RouteLoading />}>
+      <Suspense fallback={<RouteLoading pathname={pathname} />}>
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/r/:id" element={<RoomPage />} />

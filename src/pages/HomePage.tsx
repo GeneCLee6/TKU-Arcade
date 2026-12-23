@@ -69,6 +69,19 @@ export function HomePage() {
   // 2026-12-23 (docs/BOARD-PERF.md §20): the room's code, once the lobby is up and idle
   useEffect(() => whenIdle(prefetchRoom), [])
 
+  // 2026-12-23 (docs/BOARD-PERF.md §23): Back while a room's code loads (the lobby still up, its
+  // buttons held) leaves the lobby as it was: nothing held, no room in flight, the join box afresh
+  const [visit, setVisit] = useState(0)
+  useEffect(() => {
+    const back = () => {
+      inFlight.current?.abort()
+      setCreating(false)
+      setVisit((count) => count + 1)
+    }
+    addEventListener('popstate', back)
+    return () => removeEventListener('popstate', back)
+  }, [])
+
 
   useEffect(() => {
     const controller = new AbortController()
@@ -89,16 +102,13 @@ export function HomePage() {
     if (controller.signal.aborted) return
     // Still creating until the room is on screen: the lobby stays up while the room's code loads
     // (the router's transition), and a second tap meanwhile made a second room
-    if (typeof id === 'string' && id !== 'paused' && id !== 'rate_limited') {
-      navigate(`/r/${id}`)
-      return
-    }
-    setCreating(false)
     if (id === 'paused') {
       setPaused((games) => [...games, gameId])
       toast(t('lobby.paused'), { tone: 'danger' })
     } else if (id === 'rate_limited') toast(t('lobby.tooManyRooms'), { tone: 'danger' })
-    else toast(t('lobby.newRoomFailed'), { tone: 'danger' })
+    else if (id === null) toast(t('lobby.newRoomFailed'), { tone: 'danger' })
+    else return navigate(`/r/${id}`)
+    setCreating(false)
   }
 
   const handleNewRoom = (gameId: string, bots?: QuickBots) => {
@@ -125,7 +135,7 @@ export function HomePage() {
         {app && (
           <AppJoin aria-labelledby="app-join-title">
             <SectionTitle id="app-join-title">{t('lobby.join.appTitle')}</SectionTitle>
-            <JoinRoomForm prominent />
+            <JoinRoomForm key={visit} prominent />
           </AppJoin>
         )}
         <Hero>
@@ -156,7 +166,7 @@ export function HomePage() {
                 {profile}
               </PlayingAs>
             )}
-            {!app && <JoinRoomForm />}
+            {!app && <JoinRoomForm key={visit} />}
             <InstallApp />
           </Intro>
           <HeroArt />
@@ -174,7 +184,13 @@ export function HomePage() {
           {t('lobby.skipToGames')}
         </SkipLink>
         {/* 2026-12-23 (docs/BOARD-PERF.md §17): its room kept while its code comes in */}
-        <Suspense fallback={<QuickPlaySpace aria-hidden="true" />}>
+        <Suspense
+          fallback={
+            <QuickPlaySpace aria-hidden="true">
+              <div />
+            </QuickPlaySpace>
+          }
+        >
           <QuickPlay disabled={creating} paused={paused} onPlay={handleNewRoom} />
         </Suspense>
         {/* The games first: on a phone a list of rooms must not push "New room" off the screen */}
@@ -377,57 +393,68 @@ const SkipLink = styled.a`
 /**
  * 2026-12-23 (docs/BOARD-PERF.md §17, owner's choice): "Play the computer" is its own chunk and came in
  * some 370 ms after the first paint, pushing the games down (the home page's layout shift, 0.11). Its
- * room is kept empty meanwhile: as tall as it comes, measured in both languages at each width it
- * changes at (its rows of tiles; on a phone, folded, one row, two lines in English under 368 px). An
- * empty block with nothing drawn in it
+ * room is kept empty meanwhile, as tall as it comes, measured in both languages. 2026-12-23 (§21): by
+ * its own width (a container query), as its rows of tiles go, not the window's, which counts a
+ * scrollbar: its tiles go 3 to a row from 584 px, 5 from 724, 7 from 1004 (132 px each, 8 apart,
+ * 16 px of padding a side). A phone (480 px and under) folds it, by the window as QuickPlay does; an
+ * English title wraps under 336 px. An empty block with nothing drawn in it
  */
 const QuickPlaySpace = styled.div`
-  min-height: 491.2px;
+  container-type: inline-size;
 
-  html[lang^='zh'] & {
+  & > div {
+    min-height: 491.2px;
+  }
+
+  &:lang(zh) > div {
     min-height: 412.4px;
   }
 
-  @media (max-width: 1072px) {
-    html[lang^='zh'] & {
+  @container (width < 1040px) {
+    &:lang(zh) > div {
       min-height: 454.4px;
     }
   }
 
-  @media (max-width: 1036px) {
-    min-height: 685px;
+  @container (width < 1004px) {
+    & > div {
+      min-height: 685px;
+    }
 
-    html[lang^='zh'] & {
+    &:lang(zh) > div {
       min-height: 604px;
     }
   }
 
-  @media (max-width: 756px) {
-    min-height: 857px;
+  @container (width < 724px) {
+    & > div {
+      min-height: 857px;
+    }
 
-    html[lang^='zh'] & {
+    &:lang(zh) > div {
       min-height: 736px;
     }
   }
 
-  @media (max-width: 616px) {
-    min-height: 1008px;
+  @container (width < 584px) {
+    & > div {
+      min-height: 1008px;
+    }
 
-    html[lang^='zh'] & {
+    &:lang(zh) > div {
       min-height: 887px;
     }
   }
 
   @media (max-width: 480px) {
-    min-height: 60px;
-
-    html[lang^='zh'] & {
+    & > div,
+    &:lang(zh) > div {
       min-height: 60px;
     }
   }
 
-  @media (max-width: 367px) {
-    html:not([lang^='zh']) & {
+  @container (width < 336px) {
+    &:not(:lang(zh)) > div {
       min-height: 71.2px;
     }
   }
