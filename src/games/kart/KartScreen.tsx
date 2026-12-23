@@ -8,6 +8,7 @@ import { whenIdle } from '../../lib/idle.ts'
 import { lazyFrom, preload } from '../../lib/preload.ts'
 import { fetchAlsoAhead } from '../screenAhead.ts'
 import { podiumSeats, type PodiumEntry } from '../../kart/ceremony/podium.ts'
+import { podiumCeremony } from '../../kart/ceremony/podiumChunk.ts'
 import { useFinishHold } from '../../kart/race/useFinishHold.ts'
 import { useMenuMusic } from '../../kart/audio/useMenuMusic.ts'
 import { Button } from '../../components/Button.tsx'
@@ -29,8 +30,8 @@ const RaceView = lazyFrom(raceView, (module) => module.default)
 // watching live fetched ahead too, for whoever watches the race or a racer once over the line
 const spectateView = preload(() => import('../../kart/watch/SpectateView.tsx'))
 const SpectateView = lazyFrom(spectateView, (module) => module.default)
-// 2026-12-23 (docs/BOARD-PERF.md §23): the podium too, which the first race's end waited for
-const podiumCeremony = preload(() => import('../../kart/ceremony/PodiumCeremony.tsx'))
+// 2026-12-23 (docs/BOARD-PERF.md §23): the podium too, which the first race's end waited for. §29:
+// its preload in a module of its own, which RoomPage fetches for a race already over
 fetchAlsoAhead('kart', () => {
   void raceView.load().catch(() => {})
   void spectateView.load().catch(() => {})
@@ -109,6 +110,18 @@ export default function KartScreen({ room, game }: GameScreenProps) {
       cancel()
     }
   }, [shown])
+  // 2026-12-23 (docs/BOARD-PERF.md §29): a race over whose podium is still to come (its finish show
+  // playing, or the room joined once over, when nothing above fetched it) fetches it at once
+  const podium = game.over ? podiumOf(view, nameOf, lookOf) : []
+  const podiumDue = game.over && podium.length > 0 && view.goAt !== null && podiumShown !== view.goAt
+  useEffect(() => {
+    if (podiumDue) void podiumCeremony.load().catch(() => {})
+  }, [podiumDue])
+  // §29: and whoever has a seat once it is over (a watcher who sat down too) has the race view
+  // fetched at idle, for a rematch, which starts the next race with no waiting room in between
+  const seated = (room.view.members[room.you]?.seat ?? null) !== null
+  const nextRace = game.over && seated
+  useEffect(() => (nextRace ? whenIdle(() => void raceView.load().catch(() => {})) : undefined), [nextRace])
 
   if (!game.over && room.realtime && watching) {
     return (
@@ -138,8 +151,7 @@ export default function KartScreen({ room, game }: GameScreenProps) {
       </Suspense>
     )
   }
-  const podium = game.over ? podiumOf(view, nameOf, lookOf) : []
-  if (game.over && podium.length > 0 && view.goAt !== null && podiumShown !== view.goAt) {
+  if (podiumDue && view.goAt !== null) {
     const race = view.goAt
     return (
       <Suspense fallback={loading}>

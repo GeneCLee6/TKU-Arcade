@@ -964,3 +964,33 @@ B＝`svg[viewBox="0 0 340 340"] *{animation:none!important}`。停在首頁，A�
    - 換一個新的 lazy，並用 `key` 讓 boundary 重新掛載。React 的 lazy 失敗後會一直記住失敗，`preload` 失敗時會清掉進行中的那次，所以下次再按會重新抓。
    - 大廳和所有按鈕照常可以用。
 3. 測試 `tests/pages/HomePageDialogFail.test.tsx`：模擬對話框模組的 import 失敗。大廳還在、沒有對話框、toast 出現，「開新房間」仍然可以按，再按一次會重新抓。
+
+
+## 29. 卡丁車賽後的預取（2026-12-23，`fix/kart-results-prefetch`，#287 審查）
+
+#287 審查時找到的四項，這裡做其中三項。第四項（`KartScreen` 的「載入中」掉回 480 px）已由 #290（§28）做掉：`KartScreen` 一直保持 `wide`＋`body`。都不會壞東西，但會多一段「載入中」，或讓整個房間等比較久。
+
+1. **觀眾坐下後 rematch，開賽才抓 RaceView**（確定）
+   - 比賽中途進房的觀眾不抓 RaceView（§26）。
+   - 結算時可以坐下，房主的「再來一場」會從 ended 直接開賽，中間沒有等待室，所以等待室的 `fetchAhead` 不會跑。
+   - 開賽時才抓 three.js 和賽道。卡丁車開賽要等每個人的瀏覽器載入完成（最多 `LOAD_WAIT_MS` 25 秒），所以全房間都要等這個人。
+   - 修法：`KartScreen` 在 `game.over` 而且自己有座位時（`room.view.members[room.you].seat`，觀眾坐下後也算），用 `whenIdle` 抓 `raceView`。
+2. **頒獎台**
+   - `game.over` 而且頒獎台還沒播完時直接 `podiumCeremony.load()`。原本的閒置預取在 `game.over` 時會被 cleanup 取消，比賽很短或終點秀還在播時就要等到畫面輪到頒獎台才抓。
+   - 摘要是 `ended` 的卡丁車房（比賽結束後才打開連結）也抓頒獎台。頒獎台的 `preload` 搬到自己的小模組 `src/kart/ceremony/podiumChunk.ts`，`RoomPage` 用動態 import 呼叫，跟 `kartLobbyChunk` 一樣，房間 chunk 不會帶上頒獎台的 chunk 清單。
+3. **回到等待室**：`RoomSession` 在房間是 `ended` 時用 `whenIdle(prefetchWaiting)`，卡丁車會連 `KartLobby` 一起抓。比賽中途進房的人原本沒有這些（§26 起房間網址上不閒置抓 `WaitingRoom`），房主按「回到等待室」或換遊戲時會多一段載入。
+
+**測試**
+- `tests/games/kartScreenPrefetch.test.tsx`（新）：
+  - 觀眾在結算時坐下後，閒置時抓 race view；沒坐下不抓。
+  - 車手在結算時也抓。
+  - 終點秀還在播（畫面仍是 race view）時，頒獎台直接抓。
+  - 沒有人完賽時不抓頒獎台。
+  - 比賽中的觀眾不抓 race view。
+- `RoomPage.test`：
+  - 摘要是 ended 的卡丁車房會抓頒獎台，進行中的不抓。
+  - 房間進入 ended 後，閒置時抓等待室的部分。
+
+**量測**
+MEASURE
+
