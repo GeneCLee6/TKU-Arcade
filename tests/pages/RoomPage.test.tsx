@@ -41,6 +41,30 @@ vi.mock('../../src/kart/lobby/KartLobby.tsx', async (importOriginal) => {
   }
 })
 
+// 2026-12-23 (docs/BOARD-PERF.md §29): which of the room's later chunks are fetched, and when
+const fetched = vi.hoisted(() => ({ podium: 0, tableBots: 0 }))
+vi.mock('../../src/kart/ceremony/podiumChunk.ts', () => ({
+  podiumCeremony: {
+    load: () => {
+      fetched.podium++
+      return Promise.resolve({})
+    },
+    peek: () => undefined,
+  },
+}))
+vi.mock('../../src/components/tableBotsChunk.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/components/tableBotsChunk.ts')>()
+  return {
+    tableBotsChunk: {
+      ...actual.tableBotsChunk,
+      load: () => {
+        fetched.tableBots++
+        return actual.tableBotsChunk.load()
+      },
+    },
+  }
+})
+
 const ROOM = 'abcdefghij'
 const NICKNAME_KEY = 'tku-arcade.nickname'
 const SEAT_KEY = `tku-arcade.seat.${ROOM}`
@@ -211,6 +235,22 @@ describe('joining', () => {
     const over = ended.container.querySelector('main')!
     expect(over).toHaveAttribute('data-has-wide')
     expect(over).not.toHaveAttribute('data-has-fit')
+  })
+
+  // 2026-12-23 (docs/BOARD-PERF.md §29): a kart race already over shows its podium first
+  it('fetches the podium for a kart room whose race is over, and not for one under way', async () => {
+    localStorage.setItem(NICKNAME_KEY, 'Al')
+    fetched.podium = 0
+    stubSummary({ status: 'playing', gameId: 'kart' })
+    const playing = renderRoom()
+    await summaryLoaded()
+    expect(fetched.podium).toBe(0)
+    playing.unmount()
+
+    stubSummary({ status: 'ended', gameId: 'kart' })
+    renderRoom()
+    await summaryLoaded()
+    expect(fetched.podium).toBe(1)
   })
 
   it('sends join on open with the stored name and token', async () => {
@@ -522,6 +562,16 @@ describe('outside the waiting room', () => {
       await inStatus('ended')
       fireEvent.click(button('Back to waiting room')!)
       expect(lastSent()).toEqual({ t: 'reopen' })
+    })
+
+    // 2026-12-23 (docs/BOARD-PERF.md §29): the way back to the waiting room fetched while it is over
+    it('fetches the waiting room’s parts at idle', async () => {
+      await joined()
+      fetched.tableBots = 0
+      serverSays(patch(1, ['room', 'status'], 'ended'))
+      expect(fetched.tableBots).toBe(0)
+      await act(() => new Promise((resolve) => setTimeout(resolve, 300)))
+      expect(fetched.tableBots).toBe(1)
     })
 
     it('gives everyone else neither', async () => {
