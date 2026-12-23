@@ -28,7 +28,7 @@ import { useCompact } from '../lib/useMediaQuery.ts'
 import { useRoom } from '../lib/useRoom.ts'
 import { withBotNames } from '../lib/memberName.ts'
 import { useParams } from '../lib/useRouter.ts'
-import { mainFlags, MainFlagsProvider, useGameHue } from '../lib/pageFlags.ts'
+import { mainFlags, MainFlagsProvider, useGameHue, useMainFlag } from '../lib/pageFlags.ts'
 import { clippedFill, displayType, monoType, SLANT, slantClip } from '../styles/esports.ts'
 import { color, fontSize, space } from '../styles/tokens.ts'
 import { RoomWatch } from '../achievements/RoomWatch.tsx'
@@ -72,7 +72,15 @@ const ReplayPage = lazy(() =>
 export function ReplayEntry() {
   const t = useT()
   return (
-    <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
+    <Suspense
+      fallback={
+        <>
+          {/* 2026-12-23 (docs/BOARD-PERF.md §22): the replay's top bar where it will be */}
+          <TopBar />
+          <p role="status">{t('common.loading')}</p>
+        </>
+      }
+    >
       <ReplayPage />
     </Suspense>
   )
@@ -119,7 +127,22 @@ function RoomEntry({ id }: { id: string }) {
     return () => controller.abort()
   }, [id, attempt])
 
-  if (lookup === null || accountState === null) return <p role="status">{t('common.loading')}</p>
+  // 2026-12-23 (docs/BOARD-PERF.md §22, owner's choice): someone who will go straight in (a name
+  // known) most likely lands in a waiting room, so the page takes its width while it loads: the
+  // waiting room (the kart's lobby has the same) then comes into the place kept for it, rather than
+  // widening the page under it. Not for someone who will be asked for a nickname first (its card is
+  // narrow), nor once the room is known to be past waiting
+  const keepWaiting =
+    name !== null && (lookup === null || (lookup.status === 'found' && lookup.summary.status === 'waiting'))
+
+  if (lookup === null || accountState === null) {
+    return (
+      <>
+        <WaitingSpace on={keepWaiting} />
+        <p role="status">{t('common.loading')}</p>
+      </>
+    )
+  }
   if (lookup.status === 'notFound') return <NotFound />
   if (lookup.status === 'failed') {
     const retry = () => {
@@ -150,7 +173,26 @@ function RoomEntry({ id }: { id: string }) {
       </>
     )
   }
-  return <RoomSession id={id} name={name} title={title} members={lookup.summary.members} />
+  return (
+    <RoomSession
+      id={id}
+      name={name}
+      title={title}
+      members={lookup.summary.members}
+      keepWaiting={keepWaiting}
+      kart={lookup.summary.gameId === 'kart'}
+    />
+  )
+}
+
+/**
+ * The waiting room's width on the room's <main> (pageFlags.ts), with nothing in it yet; its body too
+ * once the room is known not to be a kart room (whose lobby scrolls as the page)
+ */
+function WaitingSpace({ on, body = false }: { on: boolean; body?: boolean }) {
+  useMainFlag('columns', on)
+  useMainFlag('body', on && body)
+  return null
 }
 
 interface RoomSessionProps {
@@ -158,9 +200,12 @@ interface RoomSessionProps {
   name: string
   title: string
   members: number
+  /** Joining a room that waits (RoomEntry): the page keeps the waiting room's width meanwhile */
+  keepWaiting: boolean
+  kart: boolean
 }
 
-function RoomSession({ id, name, title, members }: RoomSessionProps) {
+function RoomSession({ id, name, title, members, keepWaiting, kart }: RoomSessionProps) {
   const t = useT()
   const room = useRoom(id, name)
   const { session, retry } = room
@@ -317,6 +362,7 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
   if (session.phase === 'joining' || (details === undefined && !detailsShown)) {
     return (
       <>
+        <WaitingSpace on={keepWaiting} body={!kart} />
         <RoomHeading title={title} members={members} />
         <p role="status">{t('room.joining')}</p>
       </>
@@ -352,7 +398,14 @@ function RoomSession({ id, name, title, members }: RoomSessionProps) {
         />
       </Suspense>
       {view.room.status === 'waiting' ? (
-        <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
+        <Suspense
+          fallback={
+            <>
+              <WaitingSpace on body={view.room.gameId !== 'kart'} />
+              <p role="status">{t('common.loading')}</p>
+            </>
+          }
+        >
           <WaitingRoom
             roomId={id}
             view={view}
