@@ -109,6 +109,7 @@ import { calloutAtStart, calloutBetween, louder, type Callout } from './callouts
 import { BURST_POWER, burstBetween, skidStrength } from './feelFx.ts'
 import { BOOST_FX, boostFx, boostKindOf, type BoostKind } from './boostFx.ts'
 import { readGamepad } from './devices.ts'
+import { isField, keyDownRole, padTaps, type TapAction } from './keyHold.ts'
 import {
   kartSceneSteps,
   type HitFrame,
@@ -773,6 +774,14 @@ function runSpikeLoop(
   let resetTapped = false
   let itemTapped = false
   let throttleTapped = false
+  // 2026-12-23 (§69): the gamepad's tap actions down at its last reading (null: none read yet)
+  let padBefore: ReadonlySet<TapAction> | null = null
+  const tap = (action: TapAction) => {
+    if (action === 'boost') boostTapped = true
+    else if (action === 'reset') resetTapped = true
+    else if (action === 'item') itemTapped = true
+    else throttleTapped = true
+  }
   let run = startRun(course)
   const debug: SpikeDebug = {
     running: true,
@@ -873,6 +882,17 @@ function runSpikeLoop(
   const frame = (now: number) => {
     handle = requestAnimationFrame(frame)
     if (warming) return
+    // 2026-12-23 (§69): the gamepad read every frame, the ones the pacer leaves too, and a button
+    // that went down since taps (as a key does): a quick press is no longer lost between drawn frames
+    const pad = readGamepad()
+    if (pad) {
+      const { bindings, enabled } = options.controls()
+      const read = padTaps(bindings, pad.snapshot, padBefore)
+      padBefore = read.pressed
+      if (enabled && !isRacePaused()) for (const action of read.tapped) tap(action)
+    } else {
+      padBefore = null
+    }
     if (!pacer.frame(now, !testing && shown && scene.steady())) return
     const workFrom = performance.now()
     if (shown) jank?.begin()
@@ -902,13 +922,13 @@ function runSpikeLoop(
     scene.hold(paused)
 
     const { bindings, rules, tuning, enabled } = options.controls()
-    const pad = readGamepad()
     const touch = options.touch
     // A gamepad in use hides the buttons on the screen, as a key does
     if (touch && pad && activeControls(pad.snapshot).length > 0) touch.otherDevice()
+    // 2026-12-23 (§69): the keys held are kept (a key held through a menu drives when it closes);
+    // only the taps go
     if (!enabled) {
       touch?.clear()
-      held.clear()
       boostTapped = false
       resetTapped = false
       itemTapped = false
@@ -1462,20 +1482,16 @@ function runSpikeLoop(
     // Sound may start only after a gesture: the first key is one
     audio.unlock()
     if (event.key !== 'Escape') skip(event)
-    // 2026-11-22: paused, the keys drive nothing
-    if (isRacePaused()) return
     const { bindings, enabled } = options.controls()
-    // Ctrl itself boosts (ALWAYS_KEYS), and an arrow pressed while Ctrl is held still steers
-    const ctrlChord =
-      event.ctrlKey && !event.code.startsWith('Control') && !event.code.startsWith('Arrow')
-    if (!enabled || event.altKey || ctrlChord || event.metaKey) return
-    // A slider, a list or a text box keeps its keys: the tuning panel is used while the car waits
-    if (isField(event.target)) return
-    if (!ownsKey(event.code, bindings)) return
+    // 2026-11-22: paused, the keys drive nothing. 2026-12-23 (§69): but they are held, so that a key
+    // still down when the race goes on drives at once (keyHold.ts)
+    const role = keyDownRole(event, { bindings, enabled, paused: isRacePaused() })
+    if (role === 'ignore') return
+    held.add(event.code)
+    if (role === 'hold') return
     event.preventDefault()
     // A driving key hides the buttons on the screen: this player has a keyboard
     options.touch?.otherDevice()
-    held.add(event.code)
     if (event.repeat) return
     if (jank && keyAt === null) keyAt = event.timeStamp
     if (actionKeys(bindings, 'boost').includes(event.code)) boostTapped = true
@@ -1609,11 +1625,3 @@ function groupKey(karts: number, aspect: number, grounded: number, reduced: bool
   return `${karts}:${aspect.toFixed(2)}:${grounded.toFixed(1)}:${reduced}`
 }
 
-/** Form fields that use the keys a car drives with */
-function isField(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLInputElement ||
-    target instanceof HTMLSelectElement ||
-    target instanceof HTMLTextAreaElement
-  )
-}
