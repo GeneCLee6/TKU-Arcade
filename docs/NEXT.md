@@ -74,6 +74,7 @@
 - 觀戰、重播、比賽中多做的三件事（2026-12-23，`KART-PERF.md` §62）：轉播 readout 內容相同就不重繪、字幕行改 `writeHeldText`；小地圖 `dots` 參照穩定，不再每次重建 handle；表情泡泡快取 stage 的 rect、位置沒變不寫 DOM。`kart-fps` 觀戰加 `--emotes` 與 script／style／layout 時間；1080p 前後交錯 4 輪看不出差別，也沒有變差。
 - 滑停之後的平滑上限（2026-12-23，`KART-PERF.md` §63）：`BLEND_MAX_M` 加上「速度 × `COAST_SECONDS`」，frame 卡住期間撞停的車在 30–40 m/s 也走平滑拉回，不再直接跳到位。
 - 轉播名牌換到短名字時立即縮回（2026-12-23，`KART-PERF.md` §62 附註）：字幕行的固定框改成 `fit-content`，`holdBox` 量的是字寬，不再是欄寬。
+- 今晚合併後的整體回歸檢查（2026-12-23，`KART-PERF.md` §64，只改文件）：main `9f684bdf` 上 16 張賽道與七個模式各量一場，> 50 ms 沒有變多，GO 後新編 program 全部是 0，沒有變差，不需要 bisect。
 - 畫布縮放後補量的單元測試（2026-12-23）：`Scene.ts` 的 `retime` 原樣抽成 `resolution.ts` 的 `resizedSince`／`retimed`，測 20 % 門檻、連續縮放累乘、沒量過的小畫布放大後在比賽中補量、補量那一幀不計入；行為不變。
 - 桌遊房間三項修正（2026-12-22）：有人坐著但離線時「再來一局」擋下（`seat_offline`，按鈕旁寫出在等誰，不把人移出座位）；重連時一定收到一次 `timer`（空的也送）、客戶端收到 welcome 先清倒數；輪間空檔（社辦牌陣、山葵、祕卷的回合結束倒數，詞橋 setup）不再對房主誤報「無法繼續」（`room-turn.ts` 的 `coverableSeats`）。
 
