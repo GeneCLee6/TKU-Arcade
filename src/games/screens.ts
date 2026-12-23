@@ -75,11 +75,13 @@ const PROMOTION_FULL: GameScreen = screenOf(promotionFull)
  * besides (screenAhead.ts: the kart's race view, three.js and all). A failure is left for the
  * screen's own loading, which tries again
  */
-export function prefetchScreen(gameId: string, edition?: string): void {
+export function prefetchScreen(gameId: string, edition?: string, ahead: () => boolean = () => true): void {
   const chunk = gameId === 'promotion' && edition === 'full' ? promotionFull : CHUNKS[gameId]
   void chunk
     ?.load()
-    .then(() => fetchAhead(gameId))
+    // 2026-12-23 (docs/BOARD-PERF.md §26): only if still wanted once the screen is here (the waiting
+    // room still up; never for a game already under way, whose screen fetches what it shows)
+    .then(() => ahead() && fetchAhead(gameId))
     .catch(() => {})
 }
 

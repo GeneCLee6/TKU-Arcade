@@ -52,6 +52,16 @@ describe('prefetchScreen', () => {
     await vi.waitFor(() => expect(asked).toEqual(new Set(['kart', 'race-view'])))
   })
 
+  // 2026-12-23 (docs/BOARD-PERF.md §26): a room that started meanwhile, or one under way, fetches the
+  // screen alone
+  it('fetches nothing ahead once it is no longer wanted', async () => {
+    prefetchScreen('kart', undefined, () => false)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(asked.has('race-view')).toBe(false)
+    prefetchScreen('kart', undefined, () => true)
+    await vi.waitFor(() => expect(asked.has('race-view')).toBe(true))
+  })
+
   it('does nothing for a game without a screen of its own', async () => {
     prefetchScreen('tic-tac-toe')
     await new Promise((resolve) => setTimeout(resolve, 20))

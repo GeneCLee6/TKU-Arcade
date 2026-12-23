@@ -185,6 +185,34 @@ describe('before joining', () => {
 })
 
 describe('joining', () => {
+  // 2026-12-23 (docs/BOARD-PERF.md §26): the page takes the width it will have while it joins
+  it('keeps the waiting room’s width for a waiting room, and the game’s for one under way', async () => {
+    localStorage.setItem(NICKNAME_KEY, 'Al')
+    stubSummary()
+    const { container, unmount } = renderRoom()
+    await summaryLoaded()
+    const main = () => container.querySelector('main')!
+    expect(main()).toHaveAttribute('data-has-columns')
+    expect(main()).not.toHaveAttribute('data-has-wide')
+    unmount()
+
+    stubSummary({ status: 'playing' })
+    const playing = renderRoom()
+    await summaryLoaded()
+    const board = playing.container.querySelector('main')!
+    expect(board).not.toHaveAttribute('data-has-columns')
+    expect(board).toHaveAttribute('data-has-wide')
+    expect(board).toHaveAttribute('data-has-fit')
+    playing.unmount()
+
+    stubSummary({ status: 'ended', gameId: 'palace' })
+    const ended = renderRoom()
+    await summaryLoaded()
+    const over = ended.container.querySelector('main')!
+    expect(over).toHaveAttribute('data-has-wide')
+    expect(over).not.toHaveAttribute('data-has-fit')
+  })
+
   it('sends join on open with the stored name and token', async () => {
     localStorage.setItem(NICKNAME_KEY, 'Al')
     localStorage.setItem(SEAT_KEY, TOKEN_A)
