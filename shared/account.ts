@@ -1,7 +1,7 @@
 // The optional club account (e1-t11 – e1-t13, ARCHITECTURE.md §6): someone signs in on the bridge
 // table (Overtrick), which sends them back with a short-lived signed token; worker/auth.ts checks it
 // and starts this site's own session. Shared by the Worker and the browser.
-import { MAX_NAME_CHARS, normalizeName } from './protocol.ts'
+import { MAX_NAME_CHARS, normalizeName } from './names.ts'
 
 /** Someone signed in: their account id on the bridge table, and the name the rooms show */
 export type Account = { id: string; name: string }

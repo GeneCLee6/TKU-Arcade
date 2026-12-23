@@ -488,7 +488,7 @@ INP 沒有變差，點格子的中位數持平或少一幀。> 200 ms 的互動�
   - 拿掉 `drop-shadow`：3 場是 37、0、37，沒有一致的改善。
   - 改用 `steps()` 讓倒數環跳格前進：會改變它平滑前進的外觀。
 - 所以沒有找到明確、又不改外觀的修法，依指示只記錄。`perf:idle` 的 0–8 個是「> 33 ms」的嚴格計數，剛好 33.3 ms 的漏幀有時算、有時不算，所以數字起伏很大。
-- **更正（2026-12-23，§24）**：在真的 GPU（UHD 770，ANGLE D3D11）上，倒數環在跑的 12 秒窗口是 0 漏幀。上面的 33 ms 長幀是無頭瀏覽器軟體繪製造成的，不是電腦上會看到的現象。
+- **更正（2026-12-23，§25）**：在真的 GPU（UHD 770，ANGLE D3D11）上，倒數環在跑的 12 秒窗口是 0 漏幀。上面的 33 ms 長幀是無頭瀏覽器軟體繪製造成的，不是電腦上會看到的現象。
 
 ## 17. 首頁 CLS：「和電腦玩」載入前先留位置（2026-12-23，`fix/home-quickplay-cls`）
 
@@ -795,7 +795,54 @@ INP 沒有變差，點格子的中位數持平或少一幀。> 200 ms 的互動�
 - 進度條開始動之後的 long task（最長約 670–715 ms）在載入畫面後面，不在這次範圍內（`KART-PERF.md` §67）。
 - e2e：smoke、quick-play、rooms-i3、lobby-push、kart-lobby、traders、palace、kart-podium。
 
-## 24. 真 GPU 上量四種常駐動畫：玻璃模糊、事件字幕、陞官圖「待決定」框、首頁主視覺（2026-12-23，`docs/board-perf-gpu`，只量不改）
+## 24. 大廳首屏瘦身：空出 3.19 kB，不提高上限（2026-12-23，`perf/lobby-diet`）
+
+§23 之後大廳只剩 10 bytes（102.990／103 kB）。這次不提高上限，而是把首屏用不到的東西移出去。
+
+**怎麼找**：`vite build --sourcemap`，再用 source-map-explorer（`--gzip`）看 entry chunk 每個來源占多少。大廳首屏最大的 10 個模組（gzip bytes，修正前）：
+
+| # | 模組 | bytes | 能不能動 |
+| --- | --- | --- | --- |
+| 1 | react-dom-client | 65,596 | 不能 |
+| 2 | styled-components | 8,421 | 不能（全站樣式） |
+| 3 | `HomePage.tsx` | 3,683 | 首頁本身 |
+| 4 | react | 2,928 | 不能 |
+| 5 | 無來源（rolldown runtime、`__vite__mapDeps` 的 chunk 清單） | 2,149 | **能**：清單裡有卡丁車頁的約 90 個 chunk |
+| 6 | `tokens.ts` | 1,609 | 不能（兩套色盤） |
+| 7 | `App.tsx` | 1,587 | 路由本身 |
+| 8 | scheduler | 1,487 | 不能 |
+| 9 | stylis Prefixer | 1,269 | 不能 |
+| 10 | react-dom | 1,239 | 不能 |
+
+前十之外找到的：`shared/protocol.ts`（1,035）＋ `shared/chat.ts`（610）＋ `shared/social.ts`（554），大廳只用到其中的 `MAX_NAME_CHARS` 和 `normalizeName`；`Dialog`（928）＋ `NicknameForm`（494）＋暱稱規則，只在按「開新房間」（還沒有暱稱）或「更改」時才用；`NotFoundPage`（342）。
+
+**改了什麼**（main site zh-TW，精確到 byte）
+
+| 一步 | 大廳 |
+| --- | --- |
+| 修正前（main `8d398a9`） | 102.990 kB |
+| 1. `MAX_NAME_CHARS`、`normalizeName`、`normalizeText` 移到新的 `shared/names.ts`；`protocol.ts` 照樣 re-export，伺服器與其他地方不用改。`account.ts`、`nickname.ts`、`roomName.ts`、`NicknameForm` 直接 import `names.ts`。大廳不再帶 `protocol.ts` 的解析器、聊天與名片的程式 | 101.650 kB（−1.34） |
+| 2. 暱稱對話框（`Dialog`＋`NicknameForm`＋暱稱規則）包成 `NicknameDialog.tsx`，用 `preload`＋`lazyFrom`，首頁閒置時（和預取房間一起）先抓。一旦抓到就一直掛著，所以關閉時照樣是 `dialog.close()`、焦點回到按鈕 | 101.048 kB（−0.60） |
+| 3. `NotFoundPage` 改成 `lazy` | 併入下一步量 |
+| 4. 卡丁車的四個頁面（`/kart`、編輯器、重播檔、spike）改從新的小模組 `src/kart/kartRoutes.ts` 動態載入。動態 import 會把那一頁需要的所有 chunk 清單寫在 import 的地方，卡丁車頁要約 90 個，原本寫在 entry 裡；現在跟著 `kartRoutes` 這個小檔走，多一個很小的請求 | 99.802 kB（−1.25） |
+
+合計空出 **3.19 kB**（102.990 → 99.802）。
+
+**外觀與行為**
+- 暱稱對話框：首頁閒置時就抓好，正常情況按下去時已經在記憶體裡，`lazyFrom` 同步回傳，不會有 Suspense 的空檔。閒置前就按（極少），對話框晚一個 chunk 的時間出現，位置與樣子不變（它是 modal，不占版面）。
+- 單元測試裡對話框改成 `findBy…`（等 chunk），3 個測試跟著改成 async，斷言內容不變。
+- 卡丁車頁：從網址直接進 `/kart` 多一個很小的 `kartRoutes` 請求，在 three.js 那幾百 kB 前面，看不出差別。
+
+**量測**（`perf:loads --runs 1` × 6 輪，修正前後交錯，vite preview；ms）
+
+| 場景 | 修正前 FCP／LCP | 修正後 FCP／LCP | CLS 前／後 |
+| --- | --- | --- | --- |
+| home（zh） | 300–320，中位 304 | 296–320，中位 304 | 0.0066／0.0066 |
+| home-en | 284–308，中位 302 | 288–312，中位 294 | 0.0066／0.0066 |
+| create | — | — | 0.0384／0.0384（語音按鈕，§22 已知） |
+
+FCP／LCP 在雜訊內，沒有變差，也沒有新的位移。
+## 25. 真 GPU 上量四種常駐動畫：玻璃模糊、事件字幕、陞官圖「待決定」框、首頁主視覺（2026-12-23，`docs/board-perf-gpu`，只量不改）
 
 **為什麼量**：唯讀審查找到四個可能讓電腦內顯每幀多做事的寫法，先量是不是真的有成本，再決定要不要改、要不要問擁有者。
 
@@ -809,7 +856,7 @@ INP 沒有變差，點格子的中位數持平或少一幀。> 200 ms 的互動�
   - Windows 效能計數器 `GPU Engine(pid_<GPU 程序>_*engtype_3D)` 每秒取樣的平均：內顯 3D 引擎真正的使用率。
 - 只開這一個分頁、鎖 60 Hz。
 
-### 24.1 遊戲中玻璃面板的 `backdrop-filter: blur(14px)`（`glass`、`tablePanel`，≥ 900 px 才有）
+### 25.1 遊戲中玻璃面板的 `backdrop-filter: blur(14px)`（`glass`、`tablePanel`，≥ 900 px 才有）
 
 B＝`*,*::before,*::after{backdrop-filter:none!important}`。每種情境 A、B 各 4 窗，數字是平均。
 
@@ -824,13 +871,13 @@ B＝`*,*::before,*::after{backdrop-filter:none!important}`。每種情境 A、B 
 - 但成本很小：內顯多 2–5 個百分點，每幀約 0.6–0.8 ms，全部窗口幾乎 0 漏幀。
 - **結論：不改，也不拿去問擁有者。**
 
-### 24.2 事件字幕（`EventCaption` 的 `drop-shadow` 加上裡面的掃光）
+### 25.2 事件字幕（`EventCaption` 的 `drop-shadow` 加上裡面的掃光）
 
-- 在 §24.1 最後一列的窗口裡抓到 3 次字幕。GPU 程序 thread 時間：字幕出現前 2 秒 26／156／262 ms，字幕那 2 秒 396／441／321 ms。
+- 在 §25.1 最後一列的窗口裡抓到 3 次字幕。GPU 程序 thread 時間：字幕出現前 2 秒 26／156／262 ms，字幕那 2 秒 396／441／321 ms。
 - 每秒多約 75–200 ms（每幀約 1.5–3 ms）。開不開模糊都有（441 ms 那次是 B）。那幾個窗口都沒有漏幀。
 - **結論：不改。**
 
-### 24.3 陞官圖完整版「待決定」的虛線框（`FullBoard.tsx` 的 `PendingRect`，`stroke-dashoffset` 無限循環）
+### 25.3 陞官圖完整版「待決定」的虛線框（`FullBoard.tsx` 的 `PendingRect`，`stroke-dashoffset` 無限循環）
 
 B＝`[data-pending-cell]{animation:none!important}`。完整版、3 台電腦玩家、決定時間 120 秒；自己擲到要做決定時，在同一個決定裡量 8 窗。
 
@@ -847,7 +894,7 @@ B＝`[data-pending-cell]{animation:none!important}`。完整版、3 台電腦玩
   - 修法二：框不跑，改成靜止的虛線。
   - 找不到完全不改外觀的修法：框要留在棋子下面，就得留在圖版的 SVG 裡。
 
-### 24.4 首頁主視覺（`GameArt.tsx` 的 `HeroArena`：6 個徽章漂浮、一道掃光，都是 SVG 子元素的無限動畫）
+### 25.4 首頁主視覺（`GameArt.tsx` 的 `HeroArena`：6 個徽章漂浮、一道掃光，都是 SVG 子元素的無限動畫）
 
 B＝`svg[viewBox="0 0 340 340"] *{animation:none!important}`。停在首頁，A、B 各 4 窗。
 
