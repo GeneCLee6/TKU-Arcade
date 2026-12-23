@@ -1887,7 +1887,13 @@ async function measureModes(screenName, quality) {
   const failed = (what) => (error) => {
     trouble.push(`${what}: ${String(error?.message ?? error).split('\n')[0]}`)
   }
-  const loading = () => page.getByTestId('kart-loading').waitFor({ state: 'detached', timeout: 120_000 }).catch(failed('loading'))
+  // 2026-12-23 (docs/KART-PERF.md §66): the loading screen waited for to come first (up to 3 s): right after
+  // the button it is not there yet (the replay's comes some 330 ms later), and waiting only for it to be
+  // gone let the part start behind it, its scene being built counted as the replay's first frames
+  const loading = () =>
+    page.getByTestId('kart-loading').waitFor({ state: 'attached', timeout: 3000 }).catch(() => {})
+      .then(() => page.getByTestId('kart-loading').waitFor({ state: 'detached', timeout: 120_000 }))
+      .catch(failed('loading'))
   /** A part that runs its full time by design */
   const FOR_ITS_TIME = null
   /**
@@ -1967,7 +1973,12 @@ async function measureModes(screenName, quality) {
     await setup.getByTestId('kart-bots-start').click()
     await page.waitForFunction(() => window.__kartSpike && window.__kartSpike !== window.__kartSpikeBefore && window.__kartSpike.jank?.phase === 'racing', undefined, { timeout: 120_000, polling: 100 })
     await page.evaluate(() => window.__warp(8))
-    await finished()
+    // §66: a quick race whose player never finished (the autopilot stuck) says where it was
+    await finished().catch(async (error) => {
+      const where = await page.evaluate(() => JSON.stringify({ phase: window.__kartSpike?.jank?.phase, race: window.__kartSpike?.jank?.race, debug: window.__kartSpike?.debug ?? null })).catch(() => '?')
+      console.log(`replay    the quick race did not finish: ${where.slice(0, 600)}`)
+      throw error
+    })
     await page.evaluate(() => window.__warp(1))
     const early = page.getByTestId('kart-bots-show-results')
     await early.click({ timeout: 8000 }).catch(() => {})
@@ -2045,10 +2056,31 @@ async function measureModes(screenName, quality) {
     if (emotes) console.log(`watch     emotes on the page: ${await page.evaluate(() => window.__bubbles)}`)
   } else if (mode === 'replay') {
     await quickRace()
+    // 2026-12-23 (docs/KART-PERF.md §66): `--trace-replay` traces from the replay's button to 2 s into it
+    if (args.includes('--trace-replay')) stopTrace = await startTrace(cdp)
+    await page.evaluate(() => {
+      window.__replayOpenAt = window.__wall()
+      // When the loading screen came and went, ms from the button
+      window.__loadingSeen = []
+      let was = !!document.querySelector('[data-testid="kart-loading"]')
+      new MutationObserver(() => {
+        const is = !!document.querySelector('[data-testid="kart-loading"]')
+        if (is !== was) window.__loadingSeen.push([is ? 'in' : 'out', Math.round(window.__wall() - window.__replayOpenAt)])
+        was = is
+      }).observe(document.body, { childList: true, subtree: true })
+    })
     await page.getByTestId('kart-replay-open').click()
     await loading()
     await page.waitForTimeout(500)
+    const tracedReplay = endTrace('replay start')
     await part('replay', FOR_ITS_TIME, 30)
+    await tracedReplay
+    const opening = await page.evaluate(() => ({
+      loading: window.__loadingSeen,
+      frames: window.__wallGaps.filter(([at, gap]) => at + gap > window.__replayOpenAt && at < window.__replayOpenAt + 6000 && gap > 34).map(([at, gap]) => [Math.round(at + gap - window.__replayOpenAt), Math.round(gap)]),
+    }))
+    rows.push({ scene: 'modes', mode, part: 'replay: its opening', ...opening })
+    console.log(`replay    its opening (ms from the button): loading screen ${JSON.stringify(opening.loading)}; frames over 34 ms (ended at, gap) ${JSON.stringify(opening.frames)}`)
     await page.getByTestId('kart-watch-close').click().catch(() => page.keyboard.press('Escape'))
     await page.getByTestId('kart-bots-results').waitFor({ timeout: 30_000 })
     await page.getByTestId('kart-highlights-results').click()
