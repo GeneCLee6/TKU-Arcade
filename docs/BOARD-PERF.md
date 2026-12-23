@@ -842,3 +842,18 @@ INP 沒有變差，點格子的中位數持平或少一幀。> 200 ms 的互動�
 
 FCP／LCP 在雜訊內，沒有變差，也沒有新的位移。
 
+
+## 25. 暱稱對話框：畫完就抓，抓不到時大廳照常（2026-12-23，`fix/lobby-dialog-webgl-probe`）
+
+§24 審查的兩項：
+- 閒置之前就按「開新房間」（還沒有暱稱）或「更改」，對話框要等一個 chunk 才出現，這段時間畫面沒有反應。
+- 對話框的 chunk 抓不到時（離線，或部署後舊 chunk 已經不在），React 的 lazy 失敗會被 App 的 `ErrorBoundary` 接住，整個大廳變成錯誤頁或自動重新整理。
+
+**改了什麼**（`HomePage.tsx`）
+
+1. `nicknameDialog.load()` 改成在首頁第一次 commit 後的 effect 就開始抓，不等閒置。預取房間還是等閒置。fallback 照舊是空的，外觀不變。
+2. 對話框外面包一個小的 `DialogBoundary`。失敗時：
+   - 關掉 `asking`，跳出 toast。部署後舊 chunk 不在時用既有的 `errorPage.staleHint`，其他情況用新的 `lobby.nicknameLoadFailed`（中英文都有）。
+   - 換一個新的 lazy，並用 `key` 讓 boundary 重新掛載。React 的 lazy 失敗後會一直記住失敗，`preload` 失敗時會清掉進行中的那次，所以下次再按會重新抓。
+   - 大廳和所有按鈕照常可以用。
+3. 測試 `tests/pages/HomePageDialogFail.test.tsx`：模擬對話框模組的 import 失敗。大廳還在、沒有對話框、toast 出現，「開新房間」仍然可以按，再按一次會重新抓。

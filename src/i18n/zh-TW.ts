@@ -65,6 +65,7 @@ export const zhTW: Messages = {
   'lobby.newRoom': '建立房間',
   'lobby.paused': '維護中暫停開放，稍後回來。',
   'lobby.newRoomFailed': '無法建立房間，請再試一次。',
+  'lobby.nicknameLoadFailed': '無法開啟暱稱視窗，請檢查網路後再試一次。',
   'lobby.tooManyRooms': '你所在的網路剛開了太多房間，請等一分鐘再試。',
   'lobby.players.exact': '{count} 人',
   'lobby.players.range': '{min}–{max} 人',
