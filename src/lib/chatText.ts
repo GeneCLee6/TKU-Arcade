@@ -134,11 +134,25 @@ export function isAtBottom(list: {
 }
 
 /** A message's time as the list shows it, in the browser's time zone and the app's language */
-// 2026-12-23 (docs/BOARD-PERF.md §27): one formatter per language, not one per message: the list
-// draws up to CHAT_HISTORY times, and making a formatter is the costly part
+// 2026-12-23 (docs/BOARD-PERF.md §31): one formatter per language, not one per message: the list
+// draws up to CHAT_HISTORY times, and making a formatter is the costly part. A formatter keeps the
+// time zone of when it was made, so the browser's zone is read again at most once a minute (one more
+// formatter), and a zone changed with the page open (a trip, the system's setting) starts them over
 const timeFormats = new Map<Language, Intl.DateTimeFormat>()
+const ZONE_CHECK_MS = 60_000
+let zone: string | null = null
+let zoneReadAt = 0
+
+function checkZone(now: number): void {
+  if (zone !== null && now - zoneReadAt >= 0 && now - zoneReadAt < ZONE_CHECK_MS) return
+  zoneReadAt = now
+  const current = new Intl.DateTimeFormat().resolvedOptions().timeZone
+  if (current !== zone) timeFormats.clear()
+  zone = current
+}
 
 export function chatTime(at: number, language: Language): string {
+  checkZone(Date.now())
   let format = timeFormats.get(language)
   if (format === undefined) {
     format = new Intl.DateTimeFormat(language, { hour: 'numeric', minute: '2-digit' })
