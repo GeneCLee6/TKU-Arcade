@@ -948,3 +948,19 @@ B＝`svg[viewBox="0 0 340 340"] *{animation:none!important}`。停在首頁，A�
 - j-kart 冷的 0.2623：那一場按「開始遊戲」時 RaceView 還沒抓完，先出現約 420 ms 的「Loading…」，載入畫面上來時有一次位移。修正前第 2 場也一樣（同樣約 410 ms 的 Loading、同樣兩次位移 0.2161／0.2623），只是那次位移落在輸入後 500 ms 內（510 ms），沒有算進 CLS；這次在 522 ms，剛好超過。是原本就有的情況，不是這次造成的：冷快取下等待室閒置 1 秒多，three.js 那一串不一定抓得完。
 - j-invite 連續截圖：`perf:loads --frames`，修正前後各 4 組（冷、熱各 2），版面一致。
 - e2e：kart-lobby、kart-podium、kart-online、rooms-i3、smoke、palace（19 passed、1 skipped；rooms-i3 的房間密碼那一條在 6 個檔一起跑時逾時一次，單獨重跑 2/2 通過）。
+
+
+## 27. 暱稱對話框：畫完就抓，抓不到時大廳照常（2026-12-23，`fix/lobby-dialog-webgl-probe`）
+
+§24 審查的兩項：
+- 閒置之前就按「開新房間」（還沒有暱稱）或「更改」，對話框要等一個 chunk 才出現，這段時間畫面沒有反應。
+- 對話框的 chunk 抓不到時（離線，或部署後舊 chunk 已經不在），React 的 lazy 失敗會被 App 的 `ErrorBoundary` 接住，整個大廳變成錯誤頁或自動重新整理。
+
+**改了什麼**（`HomePage.tsx`）
+
+1. `nicknameDialog.load()` 改成在首頁第一次 commit 後的 effect 就開始抓，不等閒置。預取房間還是等閒置。fallback 照舊是空的，外觀不變。
+2. 對話框外面包一個小的 `DialogBoundary`。失敗時：
+   - 關掉 `asking`，跳出 toast。部署後舊 chunk 不在時用既有的 `errorPage.staleHint`，其他情況用新的 `lobby.nicknameLoadFailed`（中英文都有）。
+   - 換一個新的 lazy，並用 `key` 讓 boundary 重新掛載。React 的 lazy 失敗後會一直記住失敗，`preload` 失敗時會清掉進行中的那次，所以下次再按會重新抓。
+   - 大廳和所有按鈕照常可以用。
+3. 測試 `tests/pages/HomePageDialogFail.test.tsx`：模擬對話框模組的 import 失敗。大廳還在、沒有對話框、toast 出現，「開新房間」仍然可以按，再按一次會重新抓。

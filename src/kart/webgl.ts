@@ -8,21 +8,23 @@ type Probe = { readonly webgl2: boolean; readonly software: boolean }
 /**
  * 2026-12-23 (docs/KART-PERF.md §67): asked once a page. Each scene built asked again, a context
  * made and thrown away (3–17 ms) in the very task that put the race's loading screen up; the
- * graphics card does not change while the page is open
+ * graphics card does not change while the page is open. 2026-12-23 (§70): only a graphics card that
+ * draws WebGL 2 is kept. No WebGL 2, or the processor drawing it, is asked again next time: after a
+ * graphics reset the browser may block WebGL or fall back to drawing it on the processor, and then
+ * come back, which a kept answer would never hear of
  */
 let probed: Probe | null = null
 
 function probe(): Probe {
   if (probed) return probed
   const context = document.createElement('canvas').getContext('webgl2')
-  if (!context) return (probed = { webgl2: false, software: false })
+  if (!context) return { webgl2: false, software: false }
   const info = context.getExtension('WEBGL_debug_renderer_info')
   const name = info ? String(context.getParameter(info.UNMASKED_RENDERER_WEBGL)) : ''
   context.getExtension('WEBGL_lose_context')?.loseContext()
-  return (probed = {
-    webgl2: true,
-    software: /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name),
-  })
+  const answer = { webgl2: true, software: /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name) }
+  if (!answer.software) probed = answer
+  return answer
 }
 
 /** Asks for a throwaway context, so that a browser without WebGL 2 never reaches three.js */
