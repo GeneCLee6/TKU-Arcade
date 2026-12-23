@@ -9,7 +9,7 @@
 //   npm run build && npx vite preview --port 5281
 //   npm run perf:loads -- [--base http://localhost:5281] [--runs 5] [--json out.json]
 //
-// 2026-12-23 (docs/BOARD-PERF.md §17): from a step to what it opens, as the person sees it: `--scenes`
+// 2026-12-23 (docs/BOARD-PERF.md §18): from a step to what it opens, as the person sees it: `--scenes`
 // j-create (the home page's New room to the waiting room, all of it), j-board:<game> (the waiting
 // room's Start game to the board), j-kart (a race room's Start game to the loading screen with its
 // bar), j-invite (a room's link opened to the room, with the top bar, the shifts and a screencast).
