@@ -8,7 +8,7 @@ type Probe = { readonly webgl2: boolean; readonly software: boolean }
 /**
  * 2026-12-23 (docs/KART-PERF.md §67): asked once a page. Each scene built asked again, a context
  * made and thrown away (3–17 ms) in the very task that put the race's loading screen up; the
- * graphics card does not change while the page is open. 2026-12-23 (§69): only a graphics card that
+ * graphics card does not change while the page is open. 2026-12-23 (§70): only a graphics card that
  * draws WebGL 2 is kept. No WebGL 2, or the processor drawing it, is asked again next time: after a
  * graphics reset the browser may block WebGL or fall back to drawing it on the processor, and then
  * come back, which a kept answer would never hear of

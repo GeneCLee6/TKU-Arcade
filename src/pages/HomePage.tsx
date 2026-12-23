@@ -37,13 +37,13 @@ const PublicRooms = lazy(() =>
 // lobby's entry chunk, so the lobby's own extras stay out of it
 const QuickPlay = lazy(() => import('../components/QuickPlay.tsx'))
 
-// 2026-12-23 (docs/BOARD-PERF.md §24): the nickname dialog, out of the first load; §25: fetched as
+// 2026-12-23 (docs/BOARD-PERF.md §24): the nickname dialog, out of the first load; §27: fetched as
 // soon as the lobby is painted. A new lazy for each try: React keeps a lazy's failure for good
 const nicknameDialog = preload(() => import('../components/NicknameDialog.tsx'))
 const dialogOf = () => lazyFrom(nicknameDialog, (module) => module.default)
 
 /**
- * 2026-12-23 (docs/BOARD-PERF.md §25): the nickname dialog's code that cannot load (offline, a tab
+ * 2026-12-23 (docs/BOARD-PERF.md §27): the nickname dialog's code that cannot load (offline, a tab
  * older than the deploy) is told in a toast, not by the page's error screen in place of the lobby
  */
 class DialogBoundary extends Component<{ children: ReactNode; onFail(error: unknown): void }, { failed: boolean }> {
@@ -96,7 +96,7 @@ export function HomePage() {
 
   // 2026-12-23 (docs/BOARD-PERF.md §20): the room's code, once the lobby is up and idle
   useEffect(() => whenIdle(prefetchRoom), [])
-  // §25: the nickname dialog's at once, once the lobby is painted: the first "New room" may ask for it
+  // §27: the nickname dialog's at once, once the lobby is painted: the first "New room" may ask for it
   useEffect(() => void nicknameDialog.load().catch(() => {}), [])
 
   // 2026-12-23 (docs/BOARD-PERF.md §23): Back while a room's code loads (the lobby still up, its

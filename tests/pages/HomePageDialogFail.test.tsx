@@ -1,4 +1,4 @@
-// 2026-12-23 (docs/BOARD-PERF.md §25): the nickname dialog's code that cannot load leaves the lobby up,
+// 2026-12-23 (docs/BOARD-PERF.md §27): the nickname dialog's code that cannot load leaves the lobby up,
 // says so in a toast, and the next "New room" tries again
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'

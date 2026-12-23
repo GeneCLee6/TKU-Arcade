@@ -43,7 +43,7 @@ describe('webgl probe (§67)', () => {
     expect(made.contexts).toBe(1)
   })
 
-  it('tells a processor-drawn WebGL, and asks again next time (§69)', async () => {
+  it('tells a processor-drawn WebGL, and asks again next time (§70)', async () => {
     const made = fakeCanvases('Google SwiftShader')
     const webgl = await freshWebgl()
     expect(webgl.softwareRenderer()).toBe(true)
@@ -51,7 +51,7 @@ describe('webgl probe (§67)', () => {
     expect(made.contexts).toBe(2)
   })
 
-  it('asks again after no WebGL 2 (§69)', async () => {
+  it('asks again after no WebGL 2 (§70)', async () => {
     const made = fakeCanvases(null)
     const webgl = await freshWebgl()
     expect(webgl.supportsWebGL2()).toBe(false)
@@ -59,7 +59,7 @@ describe('webgl probe (§67)', () => {
     expect(made.contexts).toBe(2)
   })
 
-  it('hears a graphics card that comes back after a reset (§69)', async () => {
+  it('hears a graphics card that comes back after a reset (§70)', async () => {
     const answers: (string | null)[] = [null, 'Google SwiftShader', 'ANGLE (Intel, UHD 770)']
     let asked = 0
     const real = document.createElement.bind(document)
