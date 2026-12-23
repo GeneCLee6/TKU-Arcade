@@ -117,7 +117,9 @@ export function BroadcastOverlay({ t, readout, nameOf, laps, live, highlight }: 
  * 2026-12-23 (docs/KART-PERF.md §62): the lower third's line (the lap and the speed, which changes
  * with each readout) written outside React into a box held at its size (ui/domText.ts `holdBox`):
  * a change lays out only the box, not the page. A block inside the grid item, as holdBox needs; held
- * again when the page is resized and once the web fonts are in, as the race's clock is
+ * again when the page is resized and once the web fonts are in, as the race's clock is.
+ * 2026-12-23: as wide as its text (`fit-content`), not its column: held at the column's width, the
+ * plate kept the width of a longer name after a cut to a shorter one
  */
 function HeldLine({ text }: { text: string }) {
   const box = useRef<HTMLDivElement>(null)
@@ -137,7 +139,7 @@ function HeldLine({ text }: { text: string }) {
       fonts?.removeEventListener('loadingdone', hold)
     }
   }, [])
-  return <div ref={box} data-testid="kart-broadcast-line" />
+  return <LineBox ref={box} data-testid="kart-broadcast-line" />
 }
 
 function captionText(
@@ -326,6 +328,11 @@ const PlateName = styled.span`
   font-size: ${u(34, 20)};
   text-overflow: ellipsis;
   white-space: nowrap;
+`
+
+/** A block (as holdBox needs) only as wide as its text */
+const LineBox = styled.div`
+  width: fit-content;
 `
 
 const PlateLine = styled.span`
