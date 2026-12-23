@@ -8,7 +8,7 @@ import {
   RESERVED_CJK,
   RESERVED_LATIN,
 } from './nickname-words.ts'
-import { MAX_NAME_CHARS, normalizeName } from './protocol.ts'
+import { MAX_NAME_CHARS, normalizeName } from './names.ts'
 
 /** `reserved`: passes for the site or a role; `blocked`: abuse */
 export type NameProblem = 'reserved' | 'blocked'

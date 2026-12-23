@@ -2,7 +2,7 @@
 // to strangers in the room list, so it keeps to what a nickname may say (shared/nickname.ts), only
 // longer. Its own module, so that the first load of the lobby does not carry it.
 import { nameProblem, type NameIssue } from './nickname.ts'
-import { normalizeText } from './protocol.ts'
+import { normalizeText } from './names.ts'
 
 export const MAX_ROOM_NAME_CHARS = 24
 

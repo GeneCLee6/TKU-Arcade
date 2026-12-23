@@ -1,6 +1,6 @@
 import { useId, useState, type ChangeEvent, type FormEvent } from 'react'
 import { nameIssue, type NameIssue } from '../../shared/nickname.ts'
-import { MAX_NAME_CHARS, normalizeName } from '../../shared/protocol.ts'
+import { MAX_NAME_CHARS, normalizeName } from '../../shared/names.ts'
 import { useT } from '../i18n/useT.ts'
 import { readNickname, writeNickname } from '../lib/nickname.ts'
 import { Button } from './Button.tsx'

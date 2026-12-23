@@ -793,3 +793,52 @@ INP 沒有變差，點格子的中位數持平或少一幀。> 200 ms 的互動�
 - 卡丁車到載入畫面那段，在 #277 已經從約 550 ms 降到約 130–190 ms（§19 實驗預估的「`RaceView` 再處理約 280 ms」已經包含在裡面）。
 - 進度條開始動之後的 long task（最長約 670–715 ms）在載入畫面後面，不在這次範圍內（`KART-PERF.md` §67）。
 - e2e：smoke、quick-play、rooms-i3、lobby-push、kart-lobby、traders、palace、kart-podium。
+
+## 24. 大廳首屏瘦身：空出 3.19 kB，不提高上限（2026-12-23，`perf/lobby-diet`）
+
+§23 之後大廳只剩 10 bytes（102.990／103 kB）。這次不提高上限，而是把首屏用不到的東西移出去。
+
+**怎麼找**：`vite build --sourcemap`，再用 source-map-explorer（`--gzip`）看 entry chunk 每個來源占多少。大廳首屏最大的 10 個模組（gzip bytes，修正前）：
+
+| # | 模組 | bytes | 能不能動 |
+| --- | --- | --- | --- |
+| 1 | react-dom-client | 65,596 | 不能 |
+| 2 | styled-components | 8,421 | 不能（全站樣式） |
+| 3 | `HomePage.tsx` | 3,683 | 首頁本身 |
+| 4 | react | 2,928 | 不能 |
+| 5 | 無來源（rolldown runtime、`__vite__mapDeps` 的 chunk 清單） | 2,149 | **能**：清單裡有卡丁車頁的約 90 個 chunk |
+| 6 | `tokens.ts` | 1,609 | 不能（兩套色盤） |
+| 7 | `App.tsx` | 1,587 | 路由本身 |
+| 8 | scheduler | 1,487 | 不能 |
+| 9 | stylis Prefixer | 1,269 | 不能 |
+| 10 | react-dom | 1,239 | 不能 |
+
+前十之外找到的：`shared/protocol.ts`（1,035）＋ `shared/chat.ts`（610）＋ `shared/social.ts`（554），大廳只用到其中的 `MAX_NAME_CHARS` 和 `normalizeName`；`Dialog`（928）＋ `NicknameForm`（494）＋暱稱規則，只在按「開新房間」（還沒有暱稱）或「更改」時才用；`NotFoundPage`（342）。
+
+**改了什麼**（main site zh-TW，精確到 byte）
+
+| 一步 | 大廳 |
+| --- | --- |
+| 修正前（main `8d398a9`） | 102.990 kB |
+| 1. `MAX_NAME_CHARS`、`normalizeName`、`normalizeText` 移到新的 `shared/names.ts`；`protocol.ts` 照樣 re-export，伺服器與其他地方不用改。`account.ts`、`nickname.ts`、`roomName.ts`、`NicknameForm` 直接 import `names.ts`。大廳不再帶 `protocol.ts` 的解析器、聊天與名片的程式 | 101.650 kB（−1.34） |
+| 2. 暱稱對話框（`Dialog`＋`NicknameForm`＋暱稱規則）包成 `NicknameDialog.tsx`，用 `preload`＋`lazyFrom`，首頁閒置時（和預取房間一起）先抓。一旦抓到就一直掛著，所以關閉時照樣是 `dialog.close()`、焦點回到按鈕 | 101.048 kB（−0.60） |
+| 3. `NotFoundPage` 改成 `lazy` | 併入下一步量 |
+| 4. 卡丁車的四個頁面（`/kart`、編輯器、重播檔、spike）改從新的小模組 `src/kart/kartRoutes.ts` 動態載入。動態 import 會把那一頁需要的所有 chunk 清單寫在 import 的地方，卡丁車頁要約 90 個，原本寫在 entry 裡；現在跟著 `kartRoutes` 這個小檔走，多一個很小的請求 | 99.802 kB（−1.25） |
+
+合計空出 **3.19 kB**（102.990 → 99.802）。
+
+**外觀與行為**
+- 暱稱對話框：首頁閒置時就抓好，正常情況按下去時已經在記憶體裡，`lazyFrom` 同步回傳，不會有 Suspense 的空檔。閒置前就按（極少），對話框晚一個 chunk 的時間出現，位置與樣子不變（它是 modal，不占版面）。
+- 單元測試裡對話框改成 `findBy…`（等 chunk），3 個測試跟著改成 async，斷言內容不變。
+- 卡丁車頁：從網址直接進 `/kart` 多一個很小的 `kartRoutes` 請求，在 three.js 那幾百 kB 前面，看不出差別。
+
+**量測**（`perf:loads --runs 1` × 6 輪，修正前後交錯，vite preview；ms）
+
+| 場景 | 修正前 FCP／LCP | 修正後 FCP／LCP | CLS 前／後 |
+| --- | --- | --- | --- |
+| home（zh） | 300–320，中位 304 | 296–320，中位 304 | 0.0066／0.0066 |
+| home-en | 284–308，中位 302 | 288–312，中位 294 | 0.0066／0.0066 |
+| create | — | — | 0.0384／0.0384（語音按鈕，§22 已知） |
+
+FCP／LCP 在雜訊內，沒有變差，也沒有新的位移。
+
