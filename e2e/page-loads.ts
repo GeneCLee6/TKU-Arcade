@@ -15,7 +15,7 @@
 // bar), j-invite (a room's link opened to the room, with the top bar, the shifts and a screencast).
 // `--cache cold` (default: a fresh profile, no service worker) or `warm` (the same journey made once
 // in the same profile first, the service worker in control). Each says when each "loading" layer came
-// and went, from the step; `--frames <dir>` keeps j-invite's screencast frames there
+// and went, from the step; `--frames <dir>` keeps j-invite's and j-kart's screencast frames there
 import { writeFileSync } from 'node:fs'
 import { chromium, type Browser, type Page } from '@playwright/test'
 
@@ -427,6 +427,7 @@ async function jKart(browser: Browser, run: number): Promise<Journey> {
     const stopTracing = !toTheEnd && traceStart ? await startTracing(page) : null
     if (stopTracing) await page.evaluate(() => performance.mark('j-step'))
     await arm(page)
+    const stopCast = toTheEnd ? async () => {} : await screencast(page, `kart-${cache}-${run}`)
     await page.getByRole('button', { name: 'Start game' }).click()
     const shown = await when(page, '[data-testid="kart-loading"]')
     if (stopTracing) {
@@ -438,6 +439,7 @@ async function jKart(browser: Browser, run: number): Promise<Journey> {
       .then((handle) => handle.jsonValue() as Promise<number>, () => null)
     // (Warm: the race loaded to its end once, all it fetches kept)
     if (toTheEnd) await page.getByTestId('kart-loading').waitFor({ state: 'detached', timeout: 90_000 }).catch(() => {})
+    await stopCast()
     return { shown, moving }
   }
   const { context, page } = await journeyContext(browser, async (first) => void (await make(first, true)))
@@ -548,6 +550,30 @@ function tasksApart(events: TraceEvent[], least = 40): string[] {
   return out
 }
 
+/**
+ * A screencast of `page` from now, each frame with its time from now; `stop` writes them to
+ * `${framesDir}/${name}` (nothing without --frames). j-invite's, and since 2026-12-23 j-kart's too
+ * (docs/BOARD-PERF.md §28), from its Start game
+ */
+async function screencast(page: Page, name: string): Promise<() => Promise<void>> {
+  if (!framesDir) return async () => {}
+  const frames: { at: number; data: string }[] = []
+  const cdp = await page.context().newCDPSession(page)
+  cdp.on('Page.screencastFrame', (frame) => {
+    frames.push({ at: frame.metadata.timestamp ?? Date.now() / 1000, data: frame.data })
+    void cdp.send('Page.screencastFrameAck', { sessionId: frame.sessionId }).catch(() => {})
+  })
+  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 60, maxWidth: 960, maxHeight: 540, everyNthFrame: 1 })
+  const started = Date.now() / 1000
+  return async () => {
+    await cdp.send('Page.stopScreencast').catch(() => {})
+    const { mkdirSync } = await import('node:fs')
+    const dir = `${framesDir}/${name}`
+    mkdirSync(dir, { recursive: true })
+    for (const frame of frames) writeFileSync(`${dir}/${String(Math.round((frame.at - started) * 1000)).padStart(5, '0')}.jpg`, Buffer.from(frame.data, 'base64'))
+  }
+}
+
 /** A room's link opened: to the room (its nickname box), the top bar, the shifts, a screencast */
 async function jInvite(browser: Browser, run: number): Promise<Journey> {
   const open = async (page: Page) => {
@@ -562,16 +588,7 @@ async function jInvite(browser: Browser, run: number): Promise<Journey> {
   })
   const id = await open(page)
   // A screencast of the first seconds, each frame with its time
-  const frames: { at: number; data: string }[] = []
-  const cdp = framesDir ? await context.newCDPSession(page) : null
-  if (cdp) {
-    cdp.on('Page.screencastFrame', (frame) => {
-      frames.push({ at: frame.metadata.timestamp ?? Date.now() / 1000, data: frame.data })
-      void cdp.send('Page.screencastFrameAck', { sessionId: frame.sessionId }).catch(() => {})
-    })
-    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 60, maxWidth: 960, maxHeight: 540, everyNthFrame: 1 })
-  }
-  const started = Date.now() / 1000
+  const stopCast = await screencast(page, `${cache}-${run}`)
   await page.goto(`${base}/r/${id}`)
   // A fresh profile: the nickname box; a warm one: the room joined straight away
   const room = await page
@@ -582,13 +599,7 @@ async function jInvite(browser: Browser, run: number): Promise<Journey> {
     }, undefined, { timeout: 30_000, polling: 'raf' })
     .then((handle) => handle.jsonValue() as Promise<number>, () => null)
   await page.waitForTimeout(2500)
-  if (cdp) {
-    await cdp.send('Page.stopScreencast').catch(() => {})
-    const { mkdirSync } = await import('node:fs')
-    const dir = `${framesDir}/${cache}-${run}`
-    mkdirSync(dir, { recursive: true })
-    for (const frame of frames) writeFileSync(`${dir}/${String(Math.round((frame.at - started) * 1000)).padStart(5, '0')}.jpg`, Buffer.from(frame.data, 'base64'))
-  }
+  await stopCast()
   const row = await journeyOf(page, 'j-invite', run, room, true)
   await context.close()
   return row
