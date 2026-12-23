@@ -161,7 +161,8 @@ export function HomePage() {
         >
           {t('lobby.skipToGames')}
         </SkipLink>
-        <Suspense>
+        {/* 2026-12-23 (docs/BOARD-PERF.md §17): its room kept while its code comes in */}
+        <Suspense fallback={<QuickPlaySpace aria-hidden="true" />}>
           <QuickPlay disabled={creating} paused={paused} onPlay={handleNewRoom} />
         </Suspense>
         {/* The games first: on a phone a list of rooms must not push "New room" off the screen */}
@@ -361,6 +362,65 @@ const SkipLink = styled.a`
 `
 
 /** The skip link's target: focused by script only, no ring of its own around the whole list */
+/**
+ * 2026-12-23 (docs/BOARD-PERF.md §17, owner's choice): "Play the computer" is its own chunk and came in
+ * some 370 ms after the first paint, pushing the games down (the home page's layout shift, 0.11). Its
+ * room is kept empty meanwhile: as tall as it comes, measured in both languages at each width it
+ * changes at (its rows of tiles; on a phone, folded, one row, two lines in English under 368 px). An
+ * empty block with nothing drawn in it
+ */
+const QuickPlaySpace = styled.div`
+  min-height: 491.2px;
+
+  html[lang^='zh'] & {
+    min-height: 412.4px;
+  }
+
+  @media (max-width: 1072px) {
+    html[lang^='zh'] & {
+      min-height: 454.4px;
+    }
+  }
+
+  @media (max-width: 1036px) {
+    min-height: 685px;
+
+    html[lang^='zh'] & {
+      min-height: 604px;
+    }
+  }
+
+  @media (max-width: 756px) {
+    min-height: 857px;
+
+    html[lang^='zh'] & {
+      min-height: 736px;
+    }
+  }
+
+  @media (max-width: 616px) {
+    min-height: 1008px;
+
+    html[lang^='zh'] & {
+      min-height: 887px;
+    }
+  }
+
+  @media (max-width: 480px) {
+    min-height: 60px;
+
+    html[lang^='zh'] & {
+      min-height: 60px;
+    }
+  }
+
+  @media (max-width: 367px) {
+    html:not([lang^='zh']) & {
+      min-height: 71.2px;
+    }
+  }
+`
+
 const GamesSection = styled.section`
   &&:focus,
   &&:focus-visible {

@@ -76,6 +76,7 @@
 - 平滑上限只在真的滑停過時放寬（2026-12-23，`KART-PERF.md` §63 更正）：只加實際滑停多走的距離，最多 v×0.075 m；沒滑停時維持 8 m，高速捷徑的瞬移照樣直接跳到位。
 - 陞官圖第一次出聲的 long task 消失（2026-12-23，`BOARD-PERF.md` §16）：trace 顯示 105 ms 花在建 AudioContext 時同步問冷的音訊服務；閒置時先 `enumerateDevices()` 暖機，建 context 降到約 20 ms，時機與聽感不變。朝堂暗鬥閒置的 33 ms 幀是倒數環的 `stroke-dashoffset` 重畫（與 Live 閃爍），沒有不改外觀的修法，只記錄。
 - 單人卡丁車也先暖機音訊服務（2026-12-23，`KART-PERF.md` §65）：`warmAudio` 匯出，卡丁車頁面一掛上就呼叫一次；卡丁車自己的 context 從約 74 ms 降到約 26 ms，共用的那個在 `kart-fps` 裡沒有變（原因待查）。
+- 首頁「和電腦玩」載入前先留位置（2026-12-23，`BOARD-PERF.md` §17）：`Suspense` 加一個只有 `min-height` 的空 fallback，高度依寬度與語言實測；首頁 CLS 從 0.1116 降到 0.0066，FCP 沒有變差，載入完成後的外觀逐位元組相同。
 - 轉播名牌換到短名字時立即縮回（2026-12-23，`KART-PERF.md` §62 附註）：字幕行的固定框改成 `fit-content`，`holdBox` 量的是字寬，不再是欄寬。
 - 今晚合併後的整體回歸檢查（2026-12-23，`KART-PERF.md` §64，只改文件）：main `9f684bdf` 上 16 張賽道與七個模式各量一場，> 50 ms 沒有變多，GO 後新編 program 全部是 0，沒有變差，不需要 bisect。
 - 畫布縮放後補量的單元測試（2026-12-23）：`Scene.ts` 的 `retime` 原樣抽成 `resolution.ts` 的 `resizedSince`／`retimed`，測 20 % 門檻、連續縮放累乘、沒量過的小畫布放大後在比賽中補量、補量那一幀不計入；行為不變。
