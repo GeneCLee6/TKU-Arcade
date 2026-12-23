@@ -964,3 +964,42 @@ B＝`svg[viewBox="0 0 340 340"] *{animation:none!important}`。停在首頁，A�
    - 換一個新的 lazy，並用 `key` 讓 boundary 重新掛載。React 的 lazy 失敗後會一直記住失敗，`preload` 失敗時會清掉進行中的那次，所以下次再按會重新抓。
    - 大廳和所有按鈕照常可以用。
 3. 測試 `tests/pages/HomePageDialogFail.test.tsx`：模擬對話框模組的 import 失敗。大廳還在、沒有對話框、toast 出現，「開新房間」仍然可以按，再按一次會重新抓。
+
+## 28. 冷快取卡丁車開賽的版面位移：看不見的 `<main>` 縮回 480 px（2026-12-23，`fix/kart-loading-shift`）
+
+§26 量到：冷快取時卡丁車房按「開始遊戲」，偶爾先出現約 420 ms 的「Loading…」，接著位移一次（CLS 0.2623），修正前後都有。
+
+**是誰在動、為什麼**（暫時在 `perf:loads` 的 layout-shift 裡印出每個來源的 `previousRect → currentRect`，只在本機）：
+
+| 時間 | 位移 | 來源 |
+| --- | --- | --- |
+| 約 100 ms（輸入後，不算） | 0.2161 | `<main>` 1440 → 1280 px 寬（等待室的 `columns` 換成 `GameLayout` 的 `wide`） |
+| 約 500–630 ms | **0.2623** | `<main>` 1280 → **480** px（`x` 320 → 720），連同房間列的按鈕 |
+
+- 「Loading…」那一段是房間頁的遊戲畫面 Suspense fallback：`GameLayout` 包著「Loading…」，旁邊是成員和聊天，`<main>` 是 `wide`（1280）。
+- 比賽畫面（`RaceView`）、觀戰（`SpectateView`）、頒獎台都是 `position: fixed; inset: 0` 蓋滿螢幕，**不舉任何旗標**。它們一進來，`GameLayout` 卸載，`<main>` 失去 `wide`，縮回預設的 480 px。
+- `<main>` 被蓋在下面，看不見，但版面位移照算（CLS 不管有沒有被遮住）。
+- 熱快取或比較快的冷快取：等待室直接換成比賽畫面，`<main>` 1440 → 480 一次完成，落在輸入後 500 ms 內，不算進 CLS（0.3553 那筆）。所以只有中間多了 Loading、又超過 500 ms 的那幾場被算到。
+- 所以不是 Loading 層和 RaceView 尺寸不同（RaceView 本來就蓋滿），而是它們底下的 `<main>` 換了寬度。
+
+**修法**（不改外觀）：`KartScreen` 一直舉起 `wide` 和 `body`，和 `GameLayout` 一樣（旗標有計數，`GameLayout` 同時舉也沒關係）。fixed 的畫面進來時 `<main>` 維持 1280，不再位移；比賽結束回到結果畫面，本來就是 `GameLayout` 的 `wide`。
+
+- 看得到的部分沒有變：被蓋住的 `<main>` 本來就看不到；「Loading…」那一段是 `GameLayout` 的，寬度本來就是 1280。
+- 唯一可能不同的是「KartScreen 已到、RaceView 還沒到」時 `KartScreen` 自己的「Loading…」：原本在 480 px 欄裡，現在在 1280 px 的左上，和 `GameLayout` 那段的位置一樣。這次 16 場冷快取都沒有出現這種情況。
+- 沒有選「等待室就把 three.js 那一串抓好」：§20 起等待室已經在閒置時抓了，冷快取下 1 秒多抓不完是頻寬問題，硬要等會拖慢開賽。
+
+**工具**：`perf:loads --frames <dir>` 現在也截 j-kart，從按「開始遊戲」到進度條開始動（`kart-<cache>-<run>`）。截圖的程式抽成共用的 `screencast()`，j-invite 照舊。
+
+**量測**（`perf:loads` j-kart，vite preview，1920×1080，修正前＝main `12ab496`，前後交錯）
+
+| | 修正前 | 修正後 |
+| --- | --- | --- |
+| 冷 6 場 CLS | 0.2623、0.2623、0.2623、0、0、0 | 0、0、0、0、0、0 |
+| 冷 6 場「Loading…」層 | 3 場（427–464 ms） | 0 場 |
+| 熱 2 場 CLS | 0、0 | 0、0 |
+| 載入畫面出現（冷，ms） | 132–631 | 120–185 |
+
+- 修正後 6 場剛好都沒有出現 Loading 層，所以另外加跑 2＋2 場（本機暫時把 `RaceView` 的 chunk 延遲 3 秒，不在 commit 裡）。有出現 Loading 的那一場：修正前 Loading 128–612 ms，CLS 0.2623；修正後 Loading 191–708 ms，**CLS 0**。修正就是針對有 Loading 的情況，而不是靠 Loading 沒出現。
+- Loading 層在修正後 6 場都沒出現，應該只是剛好（修正沒有改到任何載入），樣本太小，不下結論。
+- 連續截圖（`--frames`）：修正前後的 Loading 畫面（成員、聊天、計時條）和載入卡片都一樣，只有隨機的小提示不同。
+- e2e：kart-online、kart-podium、kart-lobby、kart-race 13 passed、1 failed；失敗的是 kart-race 兩人比賽那條，等電腦駕駛用道具時逾時（遊戲進行中的時間，和寬度無關），單獨重跑 1 passed。

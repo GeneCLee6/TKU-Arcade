@@ -14,6 +14,7 @@ import { Button } from '../../components/Button.tsx'
 import { GameLayout } from '../../components/GameLayout.tsx'
 import { useT } from '../../i18n/useT.ts'
 import { memberName } from '../../lib/memberName.ts'
+import { useMainFlag } from '../../lib/pageFlags.ts'
 import { space } from '../../styles/tokens.ts'
 import type { GameScreenProps } from '../screens.ts'
 import './messages.ts'
@@ -64,6 +65,12 @@ export default function KartScreen({ room, game }: GameScreenProps) {
   useRoomBots(view, room)
   // 2026-11-20 (§4.46): the quiet song between races; a race claims the music over it
   useMenuMusic()
+  // 2026-12-23 (docs/BOARD-PERF.md §28): the room's width and body as GameLayout's, whatever this
+  // shows. The race, the live view and the podium cover the screen (position: fixed) and raise
+  // nothing, so <main> under them went from the game's 1280 px back to 480 the moment one came in:
+  // unseen, but a layout shift (0.26 on a cold start, its "Loading…" first). Now it keeps its width
+  useMainFlag('wide')
+  useMainFlag('body')
   // Watching live: null until chosen, and then the default is whether there is no kart to drive
   const [watchChoice, setWatchChoice] = useState<boolean | null>(null)
   const [replay, setReplay] = useState<Replay | null>(null)
