@@ -56,12 +56,13 @@ const BLEND_SECONDS = 0.1
 /** Farther off than this, metres, it is put there at once */
 const BLEND_MAX_M = 8
 /**
- * 2026-12-23 (docs/KART-PERF.md §63): and farther by the way it may have coasted on past its frames
- * (its speed × COAST_SECONDS/2, here the whole COAST_SECONDS for room): a kart whose frames stalled
- * and that had stopped against something meanwhile was put back at once from about 29 m/s, not 37
+ * 2026-12-23 (docs/KART-PERF.md §63): and farther by the way it coasted on past its frames, when it
+ * did (the last drawn frame's speed × the seconds coasting carried it, at most COAST_SECONDS/2): a
+ * kart whose frames stalled and that had stopped against something meanwhile was put back at once
+ * from about 29 m/s, not 40. Carried on without coasting, 8 m as before (a shortcut's jump of some
+ * 13 m is still taken at once, not slid through the wall)
  */
-const blendMax = (base: KartFrame | null) =>
-  BLEND_MAX_M + (base ? Math.hypot(base.vx, base.vz) * COAST_SECONDS : 0)
+const blendMax = (coast: number) => BLEND_MAX_M + coast
 
 export interface RemotePose {
   readonly seat: number
@@ -115,6 +116,8 @@ interface Remote {
   stepX: number
   stepZ: number
   stepDt: number
+  /** §63: how far the coasting carried it past its frames when it was drawn last, m */
+  coast: number
 }
 
 const wrapAngle = (angle: number) => angle - 2 * Math.PI * Math.round(angle / (2 * Math.PI))
@@ -259,7 +262,7 @@ function framesAt(
   arrivals: readonly Arrival[],
   time: number,
   measuring = false,
-): { pose: RemotePose; how: Drawn; base: KartFrame | null; segment: Segment | null } {
+): { pose: RemotePose; how: Drawn; base: KartFrame | null; segment: Segment | null; coasted?: number } {
   let after = -1
   for (let i = 0; i < arrivals.length; i++) {
     if (arrivals[i]!.frame.tick / 60 >= time) {
@@ -323,6 +326,8 @@ function framesAt(
       time: frame.tick / 60 + carried,
     },
     how: ahead > EXTRAPOLATE_MAX ? 'stale' : 'ahead',
+    // (The seconds' worth coasting carried it on: 0 to COAST_SECONDS/2)
+    coasted: over - (over * over) / (2 * COAST_SECONDS),
     base: frame,
     segment: null,
   }
@@ -359,6 +364,7 @@ export function createRemotes(): Remotes {
           stepX: 0,
           stepZ: 0,
           stepDt: -1,
+          coast: 0,
         }
         karts.set(seat, remote)
       }
@@ -394,7 +400,7 @@ export function createRemotes(): Remotes {
         const snapped = !first && Math.abs(off) > SNAP_HOLD
         if (first || snapped) remote.hold = remote.target
         else remote.hold += Math.max(-EASE_ON * dt, Math.min(EASE_BACK * dt, off))
-        const { pose, how, base, segment } = framesAt(
+        const { pose, how, base, segment, coasted = 0 } = framesAt(
           seat,
           remote.arrivals,
           at - remote.hold,
@@ -406,7 +412,7 @@ export function createRemotes(): Remotes {
         if (dt > 0 && (snapped || (remote.drawn !== 'between' && base !== remote.base))) {
           const ex = remote.x + remote.vx * dt - pose.x
           const ez = remote.z + remote.vz * dt - pose.z
-          if (Math.hypot(ex, ez) <= blendMax(remote.base)) {
+          if (Math.hypot(ex, ez) <= blendMax(remote.coast)) {
             remote.ex = ex
             remote.ez = ez
             remote.eh = wrapAngle(remote.heading - pose.heading)
@@ -443,6 +449,7 @@ export function createRemotes(): Remotes {
         remote.drawnAt = at
         remote.drawn = how
         remote.base = base
+        remote.coast = base ? coasted * Math.hypot(base.vx, base.vz) : 0
         remote.x = eased.x
         remote.z = eased.z
         remote.heading = eased.heading

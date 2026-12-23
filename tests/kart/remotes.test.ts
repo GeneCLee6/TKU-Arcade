@@ -178,6 +178,34 @@ describe('remotes', () => {
     expect(x).toBeCloseTo(4 * speed, 1)
   })
 
+  // 2026-12-23 (docs/KART-PERF.md §63): carried on but not coasting, the limit stays 8 m: a fast
+  // kart's shortcut (a jump of some 13.5 m) coming in then is taken at once, not slid through a wall
+  it('takes a 13.5 m jump at once while carried on without coasting', () => {
+    const speed = 60
+    const remotes = createRemotes()
+    const at = (tick: number) => frameAt(tick, { x: (tick / 60) * speed + (tick >= 249 ? 13.5 : 0), vx: speed })
+    // On time up to 4 s; those of 4.05 to 4.2 s held back to 4.22 s (carried on 0.15 s at most,
+    // under EXTRAPOLATE_MAX); the jump in the frames from 4.15 s
+    let sent = 0
+    let worstStep = 0
+    let x: number | null = null
+    let drawnStale = false
+    for (let now = 3.5; now < 5; now += 1 / 60) {
+      while ((sent / 60 + 0.02 <= now && sent <= 240) || (now >= 4.22 && sent / 60 + 0.02 <= Math.max(now, 4.22))) {
+        remotes.add(7, at(sent), Math.max(sent / 60 + 0.02, sent > 240 ? 4.22 : 0))
+        sent += 3
+      }
+      const pose = remotes.poses(now)[0]!
+      if (pose.stale) drawnStale = true
+      if (x !== null && now > 4.2) worstStep = Math.max(worstStep, Math.abs(pose.x - x))
+      x = pose.x
+    }
+    expect(drawnStale).toBe(false)
+    // At once: one drawn step takes most of the jump
+    expect(worstStep).toBeGreaterThan(10)
+    expect(x).toBeCloseTo(((5 - 1 / 60 - 0.1) * speed) + 13.5, -1)
+  })
+
   it('jumps on a reset, never drawing the way in between', () => {
     const remotes = createRemotes()
     for (let tick = 0; tick <= 60; tick += 3) remotes.add(1, frameAt(tick), tick / 60 + 0.02)
