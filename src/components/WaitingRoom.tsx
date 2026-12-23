@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react'
 import styled, { keyframes } from 'styled-components'
 import { getGameCard } from '../../shared/games/lobby.ts'
 import type { OptionValues } from '../../shared/games/types.ts'
@@ -106,7 +106,19 @@ export function WaitingRoom({
   const gameId = view.room.gameId
   const edition = view.room.options.edition
   const editionName = typeof edition === 'string' ? edition : undefined
-  useEffect(() => whenIdle(() => prefetchScreen(gameId, editionName)), [gameId, editionName])
+  // 2026-12-23 (§25): what the screen fetches besides itself only while the room still waits, so that
+  // a quick start does not have the race's chunks fetched during the race
+  const waiting = useRef(true)
+  useEffect(() => {
+    waiting.current = true
+    return () => {
+      waiting.current = false
+    }
+  }, [])
+  useEffect(
+    () => whenIdle(() => prefetchScreen(gameId, editionName, () => waiting.current)),
+    [gameId, editionName],
+  )
 
   const entry = (member: RoomMember) => (
     <MemberEntry
@@ -177,7 +189,15 @@ export function WaitingRoom({
 
   if (kart && onSetLook && onAddBot && onSetTeam) {
     return (
-      <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
+      <Suspense
+        fallback={
+          <>
+            {/* 2026-12-23 (docs/BOARD-PERF.md §25): its width kept while it loads, not 480 px between */}
+            <MainFlagged flag="columns" />
+            <p role="status">{t('common.loading')}</p>
+          </>
+        }
+      >
         {/* Its root has data-room-columns too; raised once it is in, as :has() found it */}
         <MainFlagged flag="columns" />
         <KartLobby

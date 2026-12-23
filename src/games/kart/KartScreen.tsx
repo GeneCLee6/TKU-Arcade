@@ -1,9 +1,10 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import styled from 'styled-components'
 import type { KartView } from '../../../shared/games/kart/types.ts'
 import type { Replay } from '../../../shared/kart/replay.ts'
 import { DEFAULT_DRIVER, DEFAULT_KART, parseLook } from '../../../shared/kart/karts.ts'
 import { raceTime } from './raceTime.ts'
+import { whenIdle } from '../../lib/idle.ts'
 import { lazyFrom, preload } from '../../lib/preload.ts'
 import { fetchAlsoAhead } from '../screenAhead.ts'
 import { podiumSeats, type PodiumEntry } from '../../kart/ceremony/podium.ts'
@@ -89,6 +90,25 @@ export default function KartScreen({ room, game }: GameScreenProps) {
   const holding = useFinishHold(me?.finishMs != null)
   const watching = watchChoice ?? (!me || me.out)
   const loading = <Loading role="status">{t('games.kart.race.loading')}</Loading>
+  // 2026-12-23 (docs/BOARD-PERF.md §25): a race joined under way fetches what it shows (a watcher the
+  // live view, never the race view), and the podium only once that is here and the page is idle.
+  // From the waiting room all three were fetched ahead already, and this fetches nothing
+  const shown = game.over ? null : watching ? (room.realtime ? spectateView : null) : me && !me.out ? raceView : null
+  useEffect(() => {
+    if (shown === null) return
+    let cancel = () => {}
+    let gone = false
+    void shown.load().then(
+      () => {
+        if (!gone) cancel = whenIdle(() => void podiumCeremony.load().catch(() => {}))
+      },
+      () => {},
+    )
+    return () => {
+      gone = true
+      cancel()
+    }
+  }, [shown])
 
   if (!game.over && room.realtime && watching) {
     return (

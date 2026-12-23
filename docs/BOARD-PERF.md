@@ -842,3 +842,45 @@ INP 沒有變差，點格子的中位數持平或少一幀。> 200 ms 的互動�
 
 FCP／LCP 在雜訊內，沒有變差，也沒有新的位移。
 
+## 25. 房間寬度與預取的收尾（2026-12-23，`fix/room-width-prefetch`，#279–#281 審查）
+
+審查 #279–#281 時找到的四項，都不會壞東西，但會多一次版面跳動或多搶頻寬。
+
+1. **卡丁車房進入時寬→窄→寬**（確定）：`WaitingRoom` 裡 `KartLobby` 的 Suspense fallback 沒有 `columns`，`KartLobby` 還沒到的那一下 `<main>` 縮回 480 px。fallback 裡也放 `<MainFlagged flag="columns" />`。
+2. **直接開進行中或已結束房間的連結**：摘要回來發現不是 waiting 時，`RoomEntry` 算出 `keepGame`，加入中的畫面用新的 `GameSpace` 先打開遊戲畫面會用的寬度：`wide`、`body`（`GameLayout` 的），陞官圖再加 `fit`。和 `keepWaiting` 一樣，要先填暱稱的人不套用（那張卡片是窄的）。
+3. **比賽中途進卡丁車房**：
+   - 摘要不是 waiting 時，`prefetchScreen` 只抓遊戲畫面本身，不跑 `fetchAhead`（卡丁車的 RaceView、SpectateView、頒獎台）。
+   - 房間 chunk 的閒置預取 `WaitingRoom`，在房間自己的網址（`/r/…`）上不做，交給摘要決定（`prefetchWaiting`）。從首頁來的照舊在首頁閒置時就抓好。
+   - `KartScreen` 掛上後，先等它要顯示的那個畫面的 chunk 到（車手是 RaceView，觀眾是 SpectateView，觀眾不抓 RaceView），再用 `whenIdle` 抓頒獎台。從等待室來的三個都已經在了，這段什麼都不會抓。
+4. **等待室預取鏈拖到比賽中**：`prefetchScreen` 多一個參數 `ahead()`，遊戲畫面的 chunk 到了以後先問還要不要再抓 `fetchAhead`。`WaitingRoom` 傳的是「自己還掛著」（卸載時設為 false），所以快速開賽時不會在比賽中才去抓 RaceView 那一串。
+
+`@container` 舊瀏覽器的退路不做（只影響 Firefox 104–109、Safari 15，功能正常）。
+
+**測試**
+- `RoomPage.test`：加入中，waiting 的房間是 `columns`；進行中的陞官圖是 `wide`＋`fit`、沒有 `columns`；已結束的滬尾商行是 `wide`、沒有 `fit`。
+- `prefetchScreen.test`：`ahead()` 回 false 時不抓 race view，回 true 時才抓。
+
+**量測**（vite preview，1920×1080；修正前＝main `ee9698e`）
+
+`<main>` 寬度隨時間（px，每次變化記一筆，冷快取 3 場）：
+
+| 情境 | 修正前 | 修正後 |
+| --- | --- | --- |
+| 開卡丁車房的連結（已有暱稱） | 1440 → **480**（約 520 ms）→ 1440（約 890 ms） | 1440，不再變 |
+| 開進行中陞官圖的連結（已有暱稱） | 1440 → **480**（約 480 ms）→ 1920（約 560 ms） | 1440 → 1920（約 470 ms） |
+
+最前面那段 1440 是摘要還沒回來時先假設 waiting（§22），沒辦法更早知道。
+
+`perf:loads`（各 2 場）：
+
+| 場景 | 修正前 CLS | 修正後 CLS |
+| --- | --- | --- |
+| j-invite 冷 | 0.0001／0.0001 | 0.0001／0.0001 |
+| j-invite 熱 | 0.0384／0.0384（語音按鈕，已知） | 0.0384／0.0384 |
+| j-kart 冷 | 0／0 | 0.2623／0 |
+| j-kart 熱 | 0／0 | 0／0 |
+
+- j-kart 冷的 0.2623：那一場按「開始遊戲」時 RaceView 還沒抓完，先出現約 420 ms 的「Loading…」，載入畫面上來時有一次位移。修正前第 2 場也一樣（同樣約 410 ms 的 Loading、同樣兩次位移 0.2161／0.2623），只是那次位移落在輸入後 500 ms 內（510 ms），沒有算進 CLS；這次在 522 ms，剛好超過。是原本就有的情況，不是這次造成的：冷快取下等待室閒置 1 秒多，three.js 那一串不一定抓得完。
+- j-invite 連續截圖：`perf:loads --frames`，修正前後各 4 組（冷、熱各 2），版面一致。
+- e2e：kart-lobby、kart-podium、kart-online、rooms-i3、smoke、palace（19 passed、1 skipped；rooms-i3 的房間密碼那一條在 6 個檔一起跑時逾時一次，單獨重跑 2/2 通過）。
+
