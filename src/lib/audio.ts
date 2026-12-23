@@ -55,16 +55,41 @@ export function runningAudio(): AudioContext | null {
   return context?.state === 'running' ? context : null
 }
 
+/**
+ * 2026-12-23 (docs/BOARD-PERF.md §16): making the context asks the browser's audio service, at once,
+ * about the output device; the first time on a page that service is cold and the ask took 105 ms of
+ * the 115 ms the context cost (traced: AudioOutputDevice::GetOutputDeviceInfo), a long task just
+ * after the first tap. Asking for the list of devices beforehand, which waits for the service without
+ * holding the page, leaves it warm: the context then costs about 20 ms. Done once, when the page is
+ * idle after the gestures are listened for; no context is made then (it still waits for a tap, so
+ * that nothing sounds or is woken any differently, iOS included). It asks for no permission and
+ * reads no names (the list is not even looked at)
+ */
+let warmed = false
+function warmAudio(): void {
+  if (warmed || context !== null || !supported()) return
+  warmed = true
+  const devices = typeof navigator === 'object' ? navigator.mediaDevices : undefined
+  if (typeof devices?.enumerateDevices !== 'function') return
+  const ask = () => {
+    if (context === null) void devices.enumerateDevices().catch(() => {})
+  }
+  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(ask, { timeout: 2000 })
+  else setTimeout(ask, 500)
+}
+
 /** Every tap and key on the page wakes the sound, wherever the person is (installed once) */
 export function listenForGestures(): void {
   if (installed || typeof window === 'undefined') return
   installed = true
   window.addEventListener('pointerdown', wakeAudio, { capture: true, passive: true })
   window.addEventListener('keydown', wakeAudio, { capture: true, passive: true })
+  warmAudio()
 }
 
 /** Tests only: no context, as before any gesture */
 export function resetAudioForTest(): void {
   context = null
   asked = false
+  warmed = false
 }

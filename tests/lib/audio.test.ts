@@ -65,3 +65,39 @@ describe('resumeAudio', () => {
     expect(FakeContext.made).toHaveLength(1)
   })
 })
+
+// 2026-12-23 (docs/BOARD-PERF.md §16): the audio service warmed when the page is idle, no context made
+describe('listening for gestures', () => {
+  it('asks for the devices once, when idle, and makes no context', async () => {
+    vi.resetModules()
+    vi.useFakeTimers()
+    vi.stubGlobal('AudioContext', FakeContext)
+    const enumerateDevices = vi.fn(() => Promise.resolve([]))
+    vi.stubGlobal('navigator', { ...navigator, mediaDevices: { enumerateDevices } })
+    vi.stubGlobal('requestIdleCallback', (run: () => void) => setTimeout(run, 1))
+    const audio = await import('../../src/lib/audio.ts')
+    audio.listenForGestures()
+    expect(enumerateDevices).not.toHaveBeenCalled()
+    vi.runAllTimers()
+    expect(enumerateDevices).toHaveBeenCalledTimes(1)
+    audio.listenForGestures()
+    vi.runAllTimers()
+    expect(enumerateDevices).toHaveBeenCalledTimes(1)
+    expect(FakeContext.made).toHaveLength(0)
+  })
+
+  it('needs no device list to work', async () => {
+    vi.resetModules()
+    vi.useFakeTimers()
+    vi.stubGlobal('AudioContext', FakeContext)
+    vi.stubGlobal('navigator', { ...navigator, mediaDevices: undefined })
+    const audio = await import('../../src/lib/audio.ts')
+    expect(() => {
+      audio.listenForGestures()
+      vi.runAllTimers()
+    }).not.toThrow()
+    audio.wakeAudio()
+    vi.runAllTimers()
+    expect(FakeContext.made).toHaveLength(1)
+  })
+})
