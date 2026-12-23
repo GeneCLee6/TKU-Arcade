@@ -428,3 +428,63 @@ INP 沒有變差，點格子的中位數持平或少一幀。> 200 ms 的互動�
 - 電腦上平常感覺不出來；省下的是在慢機器上每則訊息的整頁重繪。
 
 **待辦（手機，這次不做）**：審查另外提到陞官圖雙指縮放時整個盤面會重繪。這屬於手機端，擁有者目前先玩電腦端，所以先記在這裡。
+
+## 16. 陞官圖第一次出聲的 long task；朝堂暗鬥閒置的 33 ms 幀（2026-12-23，`perf/board-first-sound`）
+
+### 16.1 第一次出聲的 long task（修）
+
+§12–§14 在電腦上唯一還在的 > 50 ms task，就是陞官圖的 `sound`（71–76 ms）。
+
+**原因（trace，未壓縮的 build）**
+- 第一次點擊之後，`lib/audio.ts` 的 `make()` 在下一幀建立共用的 AudioContext，整段 115 ms。
+- 其中 105 ms 是 `AudioOutputDevice::GetOutputDeviceInfo`：同步問瀏覽器的音訊服務輸出裝置的資訊，第一次問時服務還是冷的。
+- 這段時間不是在解碼音檔，也不是在建 oscillator 節點（遊戲的聲音都是即時合成的，沒有音檔）。
+- 同一個瀏覽器裡第二次建 context 只要約 20 ms。
+- 在全新的瀏覽器裡試了幾種事先暖機的方法，量 `new AudioContext()` 的時間：
+
+  | 事先做的事 | 建 context 花的時間 |
+  | --- | --- |
+  | 什麼都不做 | 175、67 ms |
+  | `navigator.mediaDevices.enumerateDevices()` | 44、23 ms |
+  | `<audio>` 元素載入一段空白音 | 23 ms |
+  | `OfflineAudioContext` | 87、75 ms |
+
+**修法**（`lib/audio.ts` 的 `warmAudio`）
+- 在 `listenForGestures` 安裝時（陞官圖、房間社交層、成就音效會裝），用 `requestIdleCallback` 在閒置時呼叫一次 `enumerateDevices()`。
+- 這個呼叫是非同步的，等的是音訊服務，不會卡住頁面。
+- 結果完全不看、不要求任何權限，也不讀裝置名稱。
+- **不提早建 context**：建 context 的時機仍然是第一次點擊之後的那一幀，所以聽感、第一聲的時機、iOS 的行為（觸碰時叫醒）都和原本一模一樣。
+- 跟 KART-PERF §58 的差別：§58 是把 context 提早建好。這裡提早建的話，那 105 ms 只是挪到別的地方，還是一個 long task；暖機則讓建 context 本身變短。
+
+**trace 的前後**
+- 修正前：`AudioContext::AudioContext` 115 ms。
+- 修正後：22.5 ms（另一次 26 ms），其中 `GetOutputDeviceInfo` 16–18 ms。
+- 載入期間的 trace 沒有因暖機多出 long task。載入時本來就有兩個 50–61 ms 的 layout task，修正前也有，跟這次無關。
+
+**前後**（1920×1080，build 後的站；前後交錯 3 輪：前 → 後、後 → 前、前 → 後）
+
+| | 修正前（3 輪） | 修正後（3 輪） |
+| --- | --- | --- |
+| `perf:board` 陞官圖 long task | 1 個 71、71、73 ms（`sound` 的 `setTimeout`） | **0、0、0** |
+| `perf:board` 陞官圖 > 33 ms 幀（最長） | 1、1、1（67 ms） | 0、0、0（17 ms） |
+| `perf:board` 陞官圖 INP | 40、48、40 ms | 48、40、48 ms |
+| `perf:taps cell` 開格子：中位數（最長）／幀 script 最多 | 24（32）、24（32）、32（40）／82、74、79 ms | 40（48）、24（48）、24（32）／0、0、0 ms |
+| `perf:taps cell-full` 開格子：中位數（最長） | 32（40）、48（48）、40（56） | 32（40）、32（56）、32（40） |
+
+- long task 消失了，第一次點擊後那一幀 67 ms 的幀也不見了。
+- INP 與點格子的時間都在原本的範圍內起伏。`cell` 第 1 輪修正後中位數 40 ms，另外兩輪 24 ms，判斷是雜訊。
+- `cell-full` 修正前後的幀 script 都是 0：同一個瀏覽器裡 `cell` 已經建過 context，音訊服務是熱的。
+
+### 16.2 朝堂暗鬥閒置時的 33 ms 幀（只記錄原因，沒有修）
+
+用 requestAnimationFrame 的間隔數 12 秒閒置（1920×1080，對 3 台電腦玩家），同時記錄每個長幀當下有哪些動畫在跑。
+- 長幀幾乎都是剛好 33 ms：漏了一個 vsync。
+- 長幀只出現在**輪到某座位的倒數環在跑的時候**：`TurnRing` 的 `runDown`，SVG polygon 的 `stroke-dashoffset` 動畫，加上 `drop-shadow` 濾鏡。
+  - 倒數環在跑時，每 12 秒有 34–50 個長幀。
+  - 沒在跑時是 0 個（例如 4 場中有 1 場剛好是電腦在想，沒有倒數）。
+- `stroke-dashoffset` 不能由 compositor 處理，每一幀都要重畫。主執行緒本身只忙 3 %（`perf:idle`，script 15–18 ms／7 秒），所以漏幀出在繪製端：無頭瀏覽器用的是軟體繪製。
+- 標題旁「Live」的閃爍（opacity、`steps(2)`，每 300 ms 換一次）也會帶出少量長幀：把倒數環關掉後，每 12 秒還有 6–17 個。
+- 試過的方向：
+  - 拿掉 `drop-shadow`：3 場是 37、0、37，沒有一致的改善。
+  - 改用 `steps()` 讓倒數環跳格前進：會改變它平滑前進的外觀。
+- 所以沒有找到明確、又不改外觀的修法，依指示只記錄。`perf:idle` 的 0–8 個是「> 33 ms」的嚴格計數，剛好 33.3 ms 的漏幀有時算、有時不算，所以數字起伏很大。
