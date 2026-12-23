@@ -52,6 +52,7 @@ import { buildKartModel, solidBox, type KartModel } from '../art/kartModel.ts'
 import { BODY_DETAIL } from '../art/bodyDetail.ts'
 import { releaseSharedTextures } from '../art/sharedTextures.ts'
 import { loadQuality } from '../quality.ts'
+import { probeWebGLWhenIdle } from '../webgl.ts'
 import { bodyReady } from '../art/vehicleBodies.ts'
 import { SHOWPIECE_SECONDS, type DriverGesture } from '../driverGestures.ts'
 import { FRAME_MS, isDue, nextPacing, START_PACING, type Pacing } from './lobbyPacing.ts'
@@ -140,6 +141,8 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
   } catch {
     return null
   }
+  // 2026-12-23 (docs/KART-PERF.md §67): the race's WebGL questions answered while the lobby idles
+  const stopProbe = probeWebGLWhenIdle()
   const ratio = Math.min(window.devicePixelRatio || 1, slow ? MAX_PIXEL_RATIO.slow : MAX_PIXEL_RATIO.fast)
   // The canvas in device pixels (each picture its own corner of it): as big as the biggest picture
   renderer.setPixelRatio(1)
@@ -465,6 +468,7 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
     },
     dispose() {
       disposed = true
+      stopProbe()
       releaseSharedTextures(renderer, scene)
       cancelAnimationFrame(handle)
       observer?.disconnect()

@@ -47,3 +47,21 @@ export async function runSteps<T>(
     if (stopped()) return null
   }
 }
+
+/**
+ * 2026-12-23 (docs/KART-PERF.md §67): `runSteps` from the next frame on. Called from a React commit
+ * (the race's, the watched race's effect), the first slice ran in that very task, before the loading
+ * screen it had just put up was painted: 60–95 ms with the page held on the button pressed. A frame
+ * first, and the loading screen is on the screen while the slices are built. `stopped` is asked after
+ * that frame too: once true, nothing is run (`null`)
+ */
+export async function runStepsNextFrame<T>(
+  steps: Steps<T>,
+  sliceMs: number,
+  nextFrame: () => Promise<void>,
+  stopped: () => boolean,
+): Promise<{ readonly value: T } | null> {
+  await nextFrame()
+  if (stopped()) return null
+  return runSteps(steps, sliceMs, nextFrame, stopped)
+}
