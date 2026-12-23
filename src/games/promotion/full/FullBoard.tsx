@@ -132,9 +132,6 @@ export function FullBoard({
             dense={dense}
           />
           {layout.rungs.length > 0 && <Ladder rungs={layout.rungs} grades={grades} />}
-          {pending && layout.byId.get(pending.cell) && (
-            <PendingRing box={layout.byId.get(pending.cell) as FullCellBox} seat={pending.seat} />
-          )}
           {flown && flight && (
             <FlightLine
               key={`${flight.from}>${flight.to}`}
@@ -154,7 +151,13 @@ export function FullBoard({
             />
           ))}
         </Svg>
-        <Marks board={board} layout={layout} selected={selected} />
+        <Marks
+          board={board}
+          layout={layout}
+          selected={selected}
+          pendingCell={pending?.cell ?? null}
+          pendingSeat={pending?.seat ?? null}
+        />
         {/* 2026-11-30 (docs/BOARD-PERF.md §3.5): the pulsing ring of whose turn it is, over the board
             and out of its drawing. Inside it, every frame of the pulse laid out and drew all of the
             board again (three quarters of a slowed phone's time while the game waits on a roll);
@@ -869,12 +872,20 @@ const Marks = memo(function Marks({
   board,
   layout,
   selected,
+  pendingCell,
+  pendingSeat,
 }: {
   board: Board
   layout: FullLayout
   selected: string | null
+  pendingCell: string | null
+  pendingSeat: number | null
 }) {
   const t = useT()
+  const pendingBox =
+    pendingCell === null || pendingSeat === null
+      ? undefined
+      : (layout.byId.get(pendingCell) as FullCellBox | undefined)
   const spots = useMemo(() => stampSpots(destinations(board, selected), layout), [board, selected, layout])
   const box = selected ? layout.byId.get(selected) : undefined
   // 2026-12-03 (docs/BOARD-PERF.md §10): the outline and a stamp for each result always there,
@@ -884,6 +895,10 @@ const Marks = memo(function Marks({
   // since §11, src/lib/pageFlags.ts; nodes that stay are still the cheaper change)
   return (
     <MarksLayer viewBox={`0 0 ${layout.width} ${layout.height}`} aria-hidden="true" data-board-marks="">
+      {/* 2026-12-23 (docs/BOARD-PERF.md §25.3): the decision's marching dashes here, not in the
+          board's SVG, where every frame of them drew all of the board again (a desktop's main
+          thread four fifths busy while a seat decides). Over the pieces now, under the pick */}
+      {pendingBox && pendingSeat !== null && <PendingRing box={pendingBox} seat={pendingSeat} />}
       <rect
         x={box ? box.x + 1.5 : 0}
         y={box ? box.y + 1.5 : 0}
