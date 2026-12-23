@@ -119,7 +119,7 @@ import {
   type RenderStats,
 } from './Scene.ts'
 import { nextFrame } from './art/warm.ts'
-import { BUILD_SLICE_MS, drain, runSteps } from './art/steps.ts'
+import { BUILD_SLICE_MS, drain, runSteps, runStepsNextFrame } from './art/steps.ts'
 import type { KartLook } from './art/kartModel.ts'
 import type { HitBurst, ItemCue } from './hitFx.ts'
 import type { ShotItem } from '../../shared/kart/shots.ts'
@@ -629,7 +629,8 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
     canvas?.removeEventListener('webglcontextlost', onLostWhileBuilt)
     options.onContextLost()
   }
-  void runSteps(steps, BUILD_SLICE_MS, nextFrame, () => stopped || failed).then(
+  // 2026-12-23 (§67): from the next frame, the loading screen painted first
+  void runStepsNextFrame(steps, BUILD_SLICE_MS, nextFrame, () => stopped || failed).then(
     (built) => {
       canvas?.removeEventListener('webglcontextlost', onLostWhileBuilt)
       if (stopped) return
