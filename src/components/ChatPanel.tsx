@@ -255,7 +255,7 @@ const MessageList = memo(function MessageList({
   )
 })
 
-// 2026-12-23 (docs/BOARD-PERF.md §24): one message, drawn again only when it or the language changes
+// 2026-12-23 (docs/BOARD-PERF.md §27): one message, drawn again only when it or the language changes
 // (its own useLanguage), not for every message after it: the history keeps each message's object
 const MessageItem = memo(function MessageItem({ message, own }: { message: ChatMessage; own: boolean }) {
   const t = useT()

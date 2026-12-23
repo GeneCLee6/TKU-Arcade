@@ -1,4 +1,4 @@
-// Counts the formatters of a kind made from now until `restore` (the caches of docs/BOARD-PERF.md §24)
+// Counts the formatters of a kind made from now until `restore` (the caches of docs/BOARD-PERF.md §27)
 export function countIntl(kind: 'DateTimeFormat' | 'NumberFormat'): { made(): number; restore(): void } {
   const real = Intl[kind]
   let made = 0

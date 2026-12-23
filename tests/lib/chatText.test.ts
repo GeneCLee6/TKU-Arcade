@@ -197,7 +197,7 @@ describe('chatTime', () => {
   })
 })
 
-describe('chatTime formatters (docs/BOARD-PERF.md §24)', () => {
+describe('chatTime formatters (docs/BOARD-PERF.md §27)', () => {
   const AT = new Date(2026, 0, 2, 21, 4).getTime()
 
   it('makes one per language, and another for the other language', async () => {

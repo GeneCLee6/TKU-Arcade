@@ -206,7 +206,7 @@ export function subscribeLanguage(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-// 2026-12-23 (docs/BOARD-PERF.md §24): one per language, made once (a countdown asks four times a second)
+// 2026-12-23 (docs/BOARD-PERF.md §27): one per language, made once (a countdown asks four times a second)
 const numbers: Partial<Record<Language, Intl.NumberFormat>> = {}
 
 function format(template: string, language: Language, params?: MessageParams): string {

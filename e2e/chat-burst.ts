@@ -9,7 +9,7 @@
 //        [--cpu 1] [--json out.json] [--prefill 200] [--fillers 4]
 //
 // `--prefill`: the room's chat holds this many messages before the burst (2026-12-23, docs/BOARD-PERF.md
-// §24), sent by `--fillers` more people side by side, each within the chat's own limit (CHAT_RATE), while
+// §27), sent by `--fillers` more people side by side, each within the chat's own limit (CHAT_RATE), while
 // Ann is on the page: what a message costs once the history is long
 //
 // `kart-lobby` among the games: the race room's waiting room (src/kart/lobby/KartLobby.tsx), Ann the

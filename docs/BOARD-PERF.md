@@ -488,6 +488,7 @@ INP 沒有變差，點格子的中位數持平或少一幀。> 200 ms 的互動�
   - 拿掉 `drop-shadow`：3 場是 37、0、37，沒有一致的改善。
   - 改用 `steps()` 讓倒數環跳格前進：會改變它平滑前進的外觀。
 - 所以沒有找到明確、又不改外觀的修法，依指示只記錄。`perf:idle` 的 0–8 個是「> 33 ms」的嚴格計數，剛好 33.3 ms 的漏幀有時算、有時不算，所以數字起伏很大。
+- **更正（2026-12-23，§25）**：在真的 GPU（UHD 770，ANGLE D3D11）上，倒數環在跑的 12 秒窗口是 0 漏幀。上面的 33 ms 長幀是無頭瀏覽器軟體繪製造成的，不是電腦上會看到的現象。
 
 ## 17. 首頁 CLS：「和電腦玩」載入前先留位置（2026-12-23，`fix/home-quickplay-cls`）
 
@@ -794,7 +795,161 @@ INP 沒有變差，點格子的中位數持平或少一幀。> 200 ms 的互動�
 - 進度條開始動之後的 long task（最長約 670–715 ms）在載入畫面後面，不在這次範圍內（`KART-PERF.md` §67）。
 - e2e：smoke、quick-play、rooms-i3、lobby-push、kart-lobby、traders、palace、kart-podium。
 
-## 24. 聊天累積到 200 則後，每則新訊息不再重畫全部；時間與數字的 formatter 改成快取（2026-12-23，`perf/chat-intl-cache`）
+## 24. 大廳首屏瘦身：空出 3.19 kB，不提高上限（2026-12-23，`perf/lobby-diet`）
+
+§23 之後大廳只剩 10 bytes（102.990／103 kB）。這次不提高上限，而是把首屏用不到的東西移出去。
+
+**怎麼找**：`vite build --sourcemap`，再用 source-map-explorer（`--gzip`）看 entry chunk 每個來源占多少。大廳首屏最大的 10 個模組（gzip bytes，修正前）：
+
+| # | 模組 | bytes | 能不能動 |
+| --- | --- | --- | --- |
+| 1 | react-dom-client | 65,596 | 不能 |
+| 2 | styled-components | 8,421 | 不能（全站樣式） |
+| 3 | `HomePage.tsx` | 3,683 | 首頁本身 |
+| 4 | react | 2,928 | 不能 |
+| 5 | 無來源（rolldown runtime、`__vite__mapDeps` 的 chunk 清單） | 2,149 | **能**：清單裡有卡丁車頁的約 90 個 chunk |
+| 6 | `tokens.ts` | 1,609 | 不能（兩套色盤） |
+| 7 | `App.tsx` | 1,587 | 路由本身 |
+| 8 | scheduler | 1,487 | 不能 |
+| 9 | stylis Prefixer | 1,269 | 不能 |
+| 10 | react-dom | 1,239 | 不能 |
+
+前十之外找到的：`shared/protocol.ts`（1,035）＋ `shared/chat.ts`（610）＋ `shared/social.ts`（554），大廳只用到其中的 `MAX_NAME_CHARS` 和 `normalizeName`；`Dialog`（928）＋ `NicknameForm`（494）＋暱稱規則，只在按「開新房間」（還沒有暱稱）或「更改」時才用；`NotFoundPage`（342）。
+
+**改了什麼**（main site zh-TW，精確到 byte）
+
+| 一步 | 大廳 |
+| --- | --- |
+| 修正前（main `8d398a9`） | 102.990 kB |
+| 1. `MAX_NAME_CHARS`、`normalizeName`、`normalizeText` 移到新的 `shared/names.ts`；`protocol.ts` 照樣 re-export，伺服器與其他地方不用改。`account.ts`、`nickname.ts`、`roomName.ts`、`NicknameForm` 直接 import `names.ts`。大廳不再帶 `protocol.ts` 的解析器、聊天與名片的程式 | 101.650 kB（−1.34） |
+| 2. 暱稱對話框（`Dialog`＋`NicknameForm`＋暱稱規則）包成 `NicknameDialog.tsx`，用 `preload`＋`lazyFrom`，首頁閒置時（和預取房間一起）先抓。一旦抓到就一直掛著，所以關閉時照樣是 `dialog.close()`、焦點回到按鈕 | 101.048 kB（−0.60） |
+| 3. `NotFoundPage` 改成 `lazy` | 併入下一步量 |
+| 4. 卡丁車的四個頁面（`/kart`、編輯器、重播檔、spike）改從新的小模組 `src/kart/kartRoutes.ts` 動態載入。動態 import 會把那一頁需要的所有 chunk 清單寫在 import 的地方，卡丁車頁要約 90 個，原本寫在 entry 裡；現在跟著 `kartRoutes` 這個小檔走，多一個很小的請求 | 99.802 kB（−1.25） |
+
+合計空出 **3.19 kB**（102.990 → 99.802）。
+
+**外觀與行為**
+- 暱稱對話框：首頁閒置時就抓好，正常情況按下去時已經在記憶體裡，`lazyFrom` 同步回傳，不會有 Suspense 的空檔。閒置前就按（極少），對話框晚一個 chunk 的時間出現，位置與樣子不變（它是 modal，不占版面）。
+- 單元測試裡對話框改成 `findBy…`（等 chunk），3 個測試跟著改成 async，斷言內容不變。
+- 卡丁車頁：從網址直接進 `/kart` 多一個很小的 `kartRoutes` 請求，在 three.js 那幾百 kB 前面，看不出差別。
+
+**量測**（`perf:loads --runs 1` × 6 輪，修正前後交錯，vite preview；ms）
+
+| 場景 | 修正前 FCP／LCP | 修正後 FCP／LCP | CLS 前／後 |
+| --- | --- | --- | --- |
+| home（zh） | 300–320，中位 304 | 296–320，中位 304 | 0.0066／0.0066 |
+| home-en | 284–308，中位 302 | 288–312，中位 294 | 0.0066／0.0066 |
+| create | — | — | 0.0384／0.0384（語音按鈕，§22 已知） |
+
+FCP／LCP 在雜訊內，沒有變差，也沒有新的位移。
+
+## 25. 真 GPU 上量四種常駐動畫：玻璃模糊、事件字幕、陞官圖「待決定」框、首頁主視覺（2026-12-23，`docs/board-perf-gpu`，只量不改）
+
+**為什麼量**：唯讀審查找到四個可能讓電腦內顯每幀多做事的寫法，先量是不是真的有成本，再決定要不要改、要不要問擁有者。
+
+**量法**（暫時的腳本，沒有提交）：
+- 1920×1080，`npm run build` 後 `vite preview`。Playwright 的 Chromium 加 `--use-angle=d3d11 --enable-gpu --ignore-gpu-blocklist`，頁面讀到 `ANGLE (Intel, Intel(R) UHD Graphics 770 … D3D11)`，不是 SwiftShader。
+- 同一個頁面交錯量 12 秒窗口，順序 A B B A A B B A：A 是原樣，B 是在測試頁注入一條 CSS 關掉要量的那一樣東西。
+- 每個窗口記：
+  - rAF 間隔 > 20 ms 與 > 33 ms 的幀數（漏幀）。
+  - 主執行緒忙碌（CDP `Performance.getMetrics` 的 TaskDuration）。
+  - CDP trace 裡 GPU 程序 `CrGpuMain`、`VizCompositorThread` 的 task 時間（CPU 時間）。
+  - Windows 效能計數器 `GPU Engine(pid_<GPU 程序>_*engtype_3D)` 每秒取樣的平均：內顯 3D 引擎真正的使用率。
+- 只開這一個分頁、鎖 60 Hz。
+
+### 25.1 遊戲中玻璃面板的 `backdrop-filter: blur(14px)`（`glass`、`tablePanel`，≥ 900 px 才有）
+
+B＝`*,*::before,*::after{backdrop-filter:none!important}`。每種情境 A、B 各 4 窗，數字是平均。
+
+| 情境 | 內顯 3D A → B | CrGpuMain A → B（ms／12 s） | Viz A → B | 漏幀 > 20 ms A／B |
+| --- | --- | --- | --- | --- |
+| 朝堂暗鬥：電腦在回應，成員面板裡的倒數環在跑 | 4.2 % → 1.3 % | 992 → 912 | 551 → 373 | 0／0 |
+| 放風箏：輪到自己，名牌一直發光 | 5.8 % → 0.9 % | 588 → 246 | 838 → 417 | 0／0 |
+| 結算畫面：冠軍列有掃光 | 2.4 % → 0.4 % | 171 → 43 | 258 → 170 | 0／0 |
+| 朝堂暗鬥：連續出牌、質疑，會出字幕（A、B 各 8 窗） | 5.1 % → 1.5 % | 1183 → 1030 | 731 → 484 | 0／1 |
+
+- 主執行緒在 A、B 之間沒有一致的差別，差別都在 GPU 程序。面板裡有常駐動畫時，模糊確實每幀重算。
+- 但成本很小：內顯多 2–5 個百分點，每幀約 0.6–0.8 ms，全部窗口幾乎 0 漏幀。
+- **結論：不改，也不拿去問擁有者。**
+
+### 25.2 事件字幕（`EventCaption` 的 `drop-shadow` 加上裡面的掃光）
+
+- 在 §25.1 最後一列的窗口裡抓到 3 次字幕。GPU 程序 thread 時間：字幕出現前 2 秒 26／156／262 ms，字幕那 2 秒 396／441／321 ms。
+- 每秒多約 75–200 ms（每幀約 1.5–3 ms）。開不開模糊都有（441 ms 那次是 B）。那幾個窗口都沒有漏幀。
+- **結論：不改。**
+
+### 25.3 陞官圖完整版「待決定」的虛線框（`FullBoard.tsx` 的 `PendingRect`，`stroke-dashoffset` 無限循環）
+
+B＝`[data-pending-cell]{animation:none!important}`。完整版、3 台電腦玩家、決定時間 120 秒；自己擲到要做決定時，在同一個決定裡量 8 窗。
+
+| | 主執行緒忙碌（ms／12 s） | 內顯 3D | 漏幀 > 20 ms／> 33 ms |
+| --- | --- | --- | --- |
+| A（原樣，3 個完整窗口） | 10546、9966、9428（平均 9980，約 83 %） | 15.8 %、15.7 %、17.0 % | 0、1、0／0 |
+| B（框不跑） | 3351、2835、2159、2364（平均 2677，約 22 %） | 9.6 %、11.6 %、9.8 %、12.3 % | 0／0 |
+
+- 第 4 個 A 窗口量到一半決定時間到了（5550 ms，3 個 > 20 ms 的幀），沒算進平均。
+- 跑的那個框每幀讓主執行緒多做約 10 ms：style 與 layout 差不到 0.2 秒，差的是整張圖版 SVG 的重畫（與 §2.3-1 舊光圈同一種機制，SVG 子元素的動畫不能交給合成器）。內顯也多約 5 個百分點。
+- 閒置時畫面幾乎不漏幀，但主執行緒八成時間在忙：決定那段時間裡點按鈕要排隊，只要再多一點工作就會掉幀。
+- **看到、沒修（留給擁有者決定）**：
+  - 修法一：把框移到已經自成一層的選格層（`MarksLayer`，`will-change: transform`），圖版本體就不用重畫。外觀的差別是疊放順序：框會畫在棋子和飛行線上面（原本在下面），棋子和框只重疊約 1 px。
+  - 修法二：框不跑，改成靜止的虛線。
+  - 找不到完全不改外觀的修法：框要留在棋子下面，就得留在圖版的 SVG 裡。
+
+### 25.4 首頁主視覺（`GameArt.tsx` 的 `HeroArena`：6 個徽章漂浮、一道掃光，都是 SVG 子元素的無限動畫）
+
+B＝`svg[viewBox="0 0 340 340"] *{animation:none!important}`。停在首頁，A、B 各 4 窗。
+
+| | 主執行緒忙碌（ms／12 s） | 內顯 3D | 漏幀 |
+| --- | --- | --- | --- |
+| A | 1283、1240、1103、1397（平均 1256） | 3.4 %、3.1 %、3.5 %、2.7 % | 0 |
+| B | 850、738、784、830（平均 800） | 2.0 %、2.0 %、3.1 %、2.4 % | 0 |
+
+- 每幀主執行緒多約 0.6 ms、內顯多約 1 個百分點，0 漏幀。主視覺只有 400×400，重畫的面積小。
+- **結論：不改。**
+
+## 26. 房間寬度與預取的收尾（2026-12-23，`fix/room-width-prefetch`，#279–#281 審查）
+
+審查 #279–#281 時找到的四項，都不會壞東西，但會多一次版面跳動或多搶頻寬。
+
+1. **卡丁車房進入時寬→窄→寬**（確定）：`WaitingRoom` 裡 `KartLobby` 的 Suspense fallback 沒有 `columns`，`KartLobby` 還沒到的那一下 `<main>` 縮回 480 px。fallback 裡也放 `<MainFlagged flag="columns" />`。
+2. **直接開進行中或已結束房間的連結**：摘要回來發現不是 waiting 時，`RoomEntry` 算出 `keepGame`，加入中的畫面用新的 `GameSpace` 先打開遊戲畫面會用的寬度：`wide`、`body`（`GameLayout` 的），陞官圖再加 `fit`。和 `keepWaiting` 一樣，要先填暱稱的人不套用（那張卡片是窄的）。
+3. **比賽中途進卡丁車房**：
+   - 摘要不是 waiting 時，`prefetchScreen` 只抓遊戲畫面本身，不跑 `fetchAhead`（卡丁車的 RaceView、SpectateView、頒獎台）。
+   - 房間 chunk 的閒置預取 `WaitingRoom`，在房間自己的網址（`/r/…`）上不做，交給摘要決定（`prefetchWaiting`）。從首頁來的照舊在首頁閒置時就抓好。
+   - `KartScreen` 掛上後，先等它要顯示的那個畫面的 chunk 到（車手是 RaceView，觀眾是 SpectateView，觀眾不抓 RaceView），再用 `whenIdle` 抓頒獎台。從等待室來的三個都已經在了，這段什麼都不會抓。
+4. **等待室預取鏈拖到比賽中**：`prefetchScreen` 多一個參數 `ahead()`，遊戲畫面的 chunk 到了以後先問還要不要再抓 `fetchAhead`。`WaitingRoom` 傳的是「自己還掛著」（卸載時設為 false），所以快速開賽時不會在比賽中才去抓 RaceView 那一串。
+
+`@container` 舊瀏覽器的退路不做（只影響 Firefox 104–109、Safari 15，功能正常）。
+
+**測試**
+- `RoomPage.test`：加入中，waiting 的房間是 `columns`；進行中的陞官圖是 `wide`＋`fit`、沒有 `columns`；已結束的滬尾商行是 `wide`、沒有 `fit`。
+- `prefetchScreen.test`：`ahead()` 回 false 時不抓 race view，回 true 時才抓。
+
+**量測**（vite preview，1920×1080；修正前＝main `ee9698e`）
+
+`<main>` 寬度隨時間（px，每次變化記一筆，冷快取 3 場）：
+
+| 情境 | 修正前 | 修正後 |
+| --- | --- | --- |
+| 開卡丁車房的連結（已有暱稱） | 1440 → **480**（約 520 ms）→ 1440（約 890 ms） | 1440，不再變 |
+| 開進行中陞官圖的連結（已有暱稱） | 1440 → **480**（約 480 ms）→ 1920（約 560 ms） | 1440 → 1920（約 470 ms） |
+
+最前面那段 1440 是摘要還沒回來時先假設 waiting（§22），沒辦法更早知道。
+
+`perf:loads`（各 2 場）：
+
+| 場景 | 修正前 CLS | 修正後 CLS |
+| --- | --- | --- |
+| j-invite 冷 | 0.0001／0.0001 | 0.0001／0.0001 |
+| j-invite 熱 | 0.0384／0.0384（語音按鈕，已知） | 0.0384／0.0384 |
+| j-kart 冷 | 0／0 | 0.2623／0 |
+| j-kart 熱 | 0／0 | 0／0 |
+
+- j-kart 冷的 0.2623：那一場按「開始遊戲」時 RaceView 還沒抓完，先出現約 420 ms 的「Loading…」，載入畫面上來時有一次位移。修正前第 2 場也一樣（同樣約 410 ms 的 Loading、同樣兩次位移 0.2161／0.2623），只是那次位移落在輸入後 500 ms 內（510 ms），沒有算進 CLS；這次在 522 ms，剛好超過。是原本就有的情況，不是這次造成的：冷快取下等待室閒置 1 秒多，three.js 那一串不一定抓得完。
+- j-invite 連續截圖：`perf:loads --frames`，修正前後各 4 組（冷、熱各 2），版面一致。
+- e2e：kart-lobby、kart-podium、kart-online、rooms-i3、smoke、palace（19 passed、1 skipped；rooms-i3 的房間密碼那一條在 6 個檔一起跑時逾時一次，單獨重跑 2/2 通過）。
+
+## 27. 聊天累積到 200 則後，每則新訊息不再重畫全部；時間與數字的 formatter 改成快取（2026-12-23，`perf/chat-intl-cache`）
 
 **問題（確定，洩漏審查線找到）**
 - 同一個房間「再來一局」不會清聊天（伺服器只在解散房間時清），所以玩得越久，聊天越接近上限 `CHAT_HISTORY = 200`。
@@ -807,7 +962,7 @@ INP 沒有變差，點格子的中位數持平或少一幀。> 200 ms 的互動�
 - `t.ts`：每種語言一個 `Intl.NumberFormat`。這裡沒有選項，同樣只用語言當 key。
 - `MessageList` 的單則訊息拆成 memo 元件 `MessageItem`。歷史裡每則訊息的物件會保留（`mergeChat` 只把新訊息接在後面），所以舊訊息的 props 不變、不會重繪。
 - 切換語言時，`MessageItem` 透過自己的 `useLanguage()` 重繪，並改用另一種語言的 formatter。
-- 大廳 budget：102,990 → 102,980 B（gzip 剛好少 10 B），沒有變多。
+- 大廳 budget：在 #286 之前的 main 上量，102,990 → 102,980 B（gzip 剛好少 10 B），沒有變多。
 
 **測試**
 - `tests/lib/chatText.test.ts`：同一語言只建 1 個 formatter；換另一種語言再建 1 個；切回原語言不會再建。

@@ -504,6 +504,10 @@ function tasksApart(events: TraceEvent[], least = 40): string[] {
     })
   }
   const out: string[] = []
+  // §67: the frames the main thread handed over (Commit) before the first such task, and when: the
+  // loading screen is on the screen from the first one after it was put in
+  const commits = mine.filter((one) => one.name === 'Commit').map((one) => Math.round((one.ts - origin) / 1000))
+  out.push(`frames committed (ms after the ${click ? 'click' : 'mark'}): ${commits.slice(0, 20).join(', ')}`)
   for (const task of tasks) {
     const from = task.ts
     const to = task.ts + (task.dur ?? 0)

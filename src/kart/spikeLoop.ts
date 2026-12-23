@@ -97,7 +97,6 @@ import {
   kartSpeed,
   KART_TUNING,
   NO_INPUT,
-  poseBetween,
   STEP_SECONDS,
   type KartInput,
   type KartRules,
@@ -109,6 +108,8 @@ import { calloutAtStart, calloutBetween, louder, type Callout } from './callouts
 import { BURST_POWER, burstBetween, skidStrength } from './feelFx.ts'
 import { BOOST_FX, boostFx, boostKindOf, type BoostKind } from './boostFx.ts'
 import { readGamepad } from './devices.ts'
+import { isField, keyDownRole, padTaps, type TapAction } from './keyHold.ts'
+import { drawnPose, snappyFeel } from './snappyPose.ts'
 import {
   kartSceneSteps,
   type HitFrame,
@@ -119,7 +120,7 @@ import {
   type RenderStats,
 } from './Scene.ts'
 import { nextFrame } from './art/warm.ts'
-import { BUILD_SLICE_MS, drain, runSteps } from './art/steps.ts'
+import { BUILD_SLICE_MS, drain, runSteps, runStepsNextFrame } from './art/steps.ts'
 import type { KartLook } from './art/kartModel.ts'
 import type { HitBurst, ItemCue } from './hitFx.ts'
 import type { ShotItem } from '../../shared/kart/shots.ts'
@@ -281,6 +282,8 @@ const sameTrial = (a: SpikeTrial | undefined, b: SpikeTrial): boolean =>
 
 /** What tests and a curious owner can read from the console. It stays after the loop stops. */
 export interface SpikeDebug {
+  /** 2026-12-23 (docs/KART-PERF.md §68): the owner's trial `?feel=snappy` is on in this race */
+  feel?: 'snappy'
   running: boolean
   tick: number
   frames: number
@@ -627,7 +630,8 @@ export function startSpikeLoop(container: HTMLElement, options: SpikeOptions): (
     canvas?.removeEventListener('webglcontextlost', onLostWhileBuilt)
     options.onContextLost()
   }
-  void runSteps(steps, BUILD_SLICE_MS, nextFrame, () => stopped || failed).then(
+  // 2026-12-23 (§67): from the next frame, the loading screen painted first
+  void runStepsNextFrame(steps, BUILD_SLICE_MS, nextFrame, () => stopped || failed).then(
     (built) => {
       canvas?.removeEventListener('webglcontextlost', onLostWhileBuilt)
       if (stopped) return
@@ -773,6 +777,14 @@ function runSpikeLoop(
   let resetTapped = false
   let itemTapped = false
   let throttleTapped = false
+  // 2026-12-23 (§69): the gamepad's tap actions down at its last reading (null: none read yet)
+  let padBefore: ReadonlySet<TapAction> | null = null
+  const tap = (action: TapAction) => {
+    if (action === 'boost') boostTapped = true
+    else if (action === 'reset') resetTapped = true
+    else if (action === 'item') itemTapped = true
+    else throttleTapped = true
+  }
   let run = startRun(course)
   const debug: SpikeDebug = {
     running: true,
@@ -793,6 +805,9 @@ function runSpikeLoop(
   }
   const jank = startJank()
   if (jank) debug.jank = jank.log
+  // §68: the owner's trial, the own kart drawn where it is now rather than up to a step behind
+  const snappy = snappyFeel()
+  if (snappy) debug.feel = 'snappy'
   window.__kartSpike = debug
   scene.snapCamera(run.kart.heading, run.kart.y)
 
@@ -873,6 +888,17 @@ function runSpikeLoop(
   const frame = (now: number) => {
     handle = requestAnimationFrame(frame)
     if (warming) return
+    // 2026-12-23 (§69): the gamepad read every frame, the ones the pacer leaves too, and a button
+    // that went down since taps (as a key does): a quick press is no longer lost between drawn frames
+    const pad = readGamepad()
+    if (pad) {
+      const { bindings, enabled } = options.controls()
+      const read = padTaps(bindings, pad.snapshot, padBefore)
+      padBefore = read.pressed
+      if (enabled && !isRacePaused()) for (const action of read.tapped) tap(action)
+    } else {
+      padBefore = null
+    }
     if (!pacer.frame(now, !testing && shown && scene.steady())) return
     const workFrom = performance.now()
     if (shown) jank?.begin()
@@ -902,13 +928,13 @@ function runSpikeLoop(
     scene.hold(paused)
 
     const { bindings, rules, tuning, enabled } = options.controls()
-    const pad = readGamepad()
     const touch = options.touch
     // A gamepad in use hides the buttons on the screen, as a key does
     if (touch && pad && activeControls(pad.snapshot).length > 0) touch.otherDevice()
+    // 2026-12-23 (§69): the keys held are kept (a key held through a menu drives when it closes);
+    // only the taps go
     if (!enabled) {
       touch?.clear()
-      held.clear()
       boostTapped = false
       resetTapped = false
       itemTapped = false
@@ -1178,7 +1204,7 @@ function runSpikeLoop(
       ...ownGesture(now),
       ...(debug.pose ?? {}),
     }
-    const pose = poseBetween(previous, current, clock.alpha)
+    const pose = drawnPose(previous, current, clock.alpha, snappy)
     if (obstacles.length > 0) {
       scene.clock(obstacleTick + (trial && trial.phase !== 'countdown' ? clock.alpha : 0))
     }
@@ -1462,20 +1488,16 @@ function runSpikeLoop(
     // Sound may start only after a gesture: the first key is one
     audio.unlock()
     if (event.key !== 'Escape') skip(event)
-    // 2026-11-22: paused, the keys drive nothing
-    if (isRacePaused()) return
     const { bindings, enabled } = options.controls()
-    // Ctrl itself boosts (ALWAYS_KEYS), and an arrow pressed while Ctrl is held still steers
-    const ctrlChord =
-      event.ctrlKey && !event.code.startsWith('Control') && !event.code.startsWith('Arrow')
-    if (!enabled || event.altKey || ctrlChord || event.metaKey) return
-    // A slider, a list or a text box keeps its keys: the tuning panel is used while the car waits
-    if (isField(event.target)) return
-    if (!ownsKey(event.code, bindings)) return
+    // 2026-11-22: paused, the keys drive nothing. 2026-12-23 (§69): but they are held, so that a key
+    // still down when the race goes on drives at once (keyHold.ts)
+    const role = keyDownRole(event, { bindings, enabled, paused: isRacePaused() })
+    if (role === 'ignore') return
+    held.add(event.code)
+    if (role === 'hold') return
     event.preventDefault()
     // A driving key hides the buttons on the screen: this player has a keyboard
     options.touch?.otherDevice()
-    held.add(event.code)
     if (event.repeat) return
     if (jank && keyAt === null) keyAt = event.timeStamp
     if (actionKeys(bindings, 'boost').includes(event.code)) boostTapped = true
@@ -1609,11 +1631,3 @@ function groupKey(karts: number, aspect: number, grounded: number, reduced: bool
   return `${karts}:${aspect.toFixed(2)}:${grounded.toFixed(1)}:${reduced}`
 }
 
-/** Form fields that use the keys a car drives with */
-function isField(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLInputElement ||
-    target instanceof HTMLSelectElement ||
-    target instanceof HTMLTextAreaElement
-  )
-}

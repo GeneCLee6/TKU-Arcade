@@ -47,7 +47,15 @@ const WaitingRoom = lazyFrom(waitingChunk, (module) => memo(module.WaitingRoom))
 // 2026-12-23 (docs/BOARD-PERF.md §23): most rooms are entered waiting, and joining can be quicker than
 // the summary's fetch of it (a room just made from the lobby, whose idle time fetched this chunk):
 // fetched when this chunk is first idle, whatever the room
-whenIdle(() => void waitingChunk.load().catch(() => {}))
+// 2026-12-23 (§26): not when this chunk came for a room's own link (a room under way would have it
+// competing with its game's screen): there the room's summary says (prefetchWaiting)
+whenIdle(() => void (location.pathname.startsWith('/r/') || waitingChunk.load().catch(() => {})))
+// 2026-12-23 (docs/KART-PERF.md §68): the kart trial `?feel=snappy`, kept for the session as this chunk
+// comes in (a room's address, or the lobby's, whose idle time fetches this chunk), before the address
+// moves on. Fetched only when the address asks: a static import would cost the lobby's first load bytes
+if (typeof location !== 'undefined' && location.search.includes('feel=')) {
+  void import('../lib/feelTrial.ts').then(({ snappyFeel }) => snappyFeel()).catch(() => {})
+}
 
 /**
  * 2026-12-23 (docs/BOARD-PERF.md §20): a room still waiting will show the waiting room (the kart's,
@@ -131,9 +139,11 @@ function RoomEntry({ id }: { id: string }) {
         if (result.summary.status === 'waiting') prefetchWaiting(result.summary.gameId)
         // 2026-12-23 (docs/BOARD-PERF.md §23): a game under way or over shows its screen at once; the
         // summary does not say promotion's edition, so both
+        // 2026-12-23 (§26): its screen alone, not what it fetches ahead from a waiting room (the kart's
+        // race view and podium): the screen fetches what it shows, the podium once it is up
         else {
-          prefetchScreen(result.summary.gameId)
-          if (result.summary.gameId === 'promotion') prefetchScreen('promotion', 'full')
+          prefetchScreen(result.summary.gameId, undefined, () => false)
+          if (result.summary.gameId === 'promotion') prefetchScreen('promotion', 'full', () => false)
         }
       }
       if (!controller.signal.aborted) setLookup(result)
@@ -148,6 +158,12 @@ function RoomEntry({ id }: { id: string }) {
   // narrow), nor once the room is known to be past waiting
   const keepWaiting =
     name !== null && (lookup === null || (lookup.status === 'found' && lookup.summary.status === 'waiting'))
+  // 2026-12-23 (§26): a room known to be past waiting takes its game's width at once (GameLayout's,
+  // and a board that fits itself), rather than 480 px until the game's screen is in
+  const keepGame =
+    name !== null && lookup?.status === 'found' && lookup.summary.status !== 'waiting'
+      ? lookup.summary.gameId
+      : null
 
   if (lookup === null || accountState === null) {
     return (
@@ -194,6 +210,7 @@ function RoomEntry({ id }: { id: string }) {
       title={title}
       members={lookup.summary.members}
       keepWaiting={keepWaiting}
+      keepGame={keepGame}
       kart={lookup.summary.gameId === 'kart'}
     />
   )
@@ -209,6 +226,17 @@ function WaitingSpace({ on, body = false }: { on: boolean; body?: boolean }) {
   return null
 }
 
+/**
+ * 2026-12-23 (docs/BOARD-PERF.md §26): a game's width on the room's <main> while it is joined, for a
+ * room under way or over: GameLayout's (wide, its body), and the promotion board's (fit)
+ */
+function GameSpace({ gameId }: { gameId: string | null }) {
+  useMainFlag('wide', gameId !== null)
+  useMainFlag('body', gameId !== null)
+  useMainFlag('fit', gameId === 'promotion')
+  return null
+}
+
 interface RoomSessionProps {
   id: string
   name: string
@@ -216,10 +244,12 @@ interface RoomSessionProps {
   members: number
   /** Joining a room that waits (RoomEntry): the page keeps the waiting room's width meanwhile */
   keepWaiting: boolean
+  /** Joining a room under way or over: its game, whose width the page keeps meanwhile */
+  keepGame: string | null
   kart: boolean
 }
 
-function RoomSession({ id, name, title, members, keepWaiting, kart }: RoomSessionProps) {
+function RoomSession({ id, name, title, members, keepWaiting, keepGame, kart }: RoomSessionProps) {
   const t = useT()
   const room = useRoom(id, name)
   const { session, retry } = room
@@ -377,6 +407,7 @@ function RoomSession({ id, name, title, members, keepWaiting, kart }: RoomSessio
     return (
       <>
         <WaitingSpace on={keepWaiting} body={!kart} />
+        <GameSpace gameId={keepGame} />
         <RoomHeading title={title} members={members} />
         <p role="status">{t('room.joining')}</p>
       </>

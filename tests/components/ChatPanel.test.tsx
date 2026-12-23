@@ -432,7 +432,7 @@ describe('words', () => {
   })
 })
 
-describe('a long history (docs/BOARD-PERF.md §24)', () => {
+describe('a long history (docs/BOARD-PERF.md §27)', () => {
   it('draws only the new message when one comes after 200', () => {
     const history = Array.from({ length: 200 }, (_, index) => message(index + 1))
     const { update } = setup({ messages: history })
