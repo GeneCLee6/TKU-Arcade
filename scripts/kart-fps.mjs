@@ -137,6 +137,9 @@ const frameRate = option('rate', 'auto')
 // 2026-12-03 (docs/KART-PERF.md §26): `--fixed` turns the race's own shedding off (settings
 // `autoQuality`), so that two tracks are compared at the same picture, the quality's own
 const fixedQuality = args.includes('--fixed')
+// 2026-12-23 (docs/KART-PERF.md §68): `--feel snappy` races with the owner's trial on (src/kart/snappyPose.ts,
+// `?feel=snappy`, kept in sessionStorage): the own kart drawn where it is now, not up to a step behind
+const feelOption = option('feel', '')
 // 2026-12-05 (docs/KART-PERF.md §33): `--body magpie` races the player in that vehicle (the garage's
 // pick, `tku-arcade.kart.body`), so that one vehicle's model is weighed against another's
 const bodyOption = option('body', '')
@@ -537,6 +540,7 @@ async function newPage(screenName, quality) {
     if (Object.keys(settings).length > 0) localStorage.setItem('tku-arcade.kart.settings', JSON.stringify(settings))
     if (jank) window.__kartJank = true
   }, [quality, sceneName === 'jank' || sceneName === 'entry' || sceneName === 'small' || sceneName === 'chain' || sceneName === 'modes' || sceneName === 'long', frameRate, fixedQuality, bodyOption])
+  if (feelOption) await context.addInitScript((feel) => sessionStorage.setItem('tku-arcade.kart.feel', feel), feelOption)
   const page = await context.newPage()
   // A page that fails mid-run says so (a race that stops early is otherwise a short, odd row)
   page.on('pageerror', (error) => console.log(`  page error: ${error.message}`))
@@ -1229,6 +1233,7 @@ async function measureJank(screenName, track, quality) {
   const end = await atGo()
   // §24: the pacing as the race left it
   const render = await page.evaluate(() => window.__kartSpike?.render ?? null).catch(() => null)
+  if (feelOption) console.log(`  feel: ${await page.evaluate(() => window.__kartSpike?.feel ?? 'off').catch(() => '?')}`)
   if (render) console.log(`  render at the end: shed ${render.shed}, steady30 ${render.steady30}, rate ${render.frameRate}, vsyncs ${render.vsyncs} of ${render.vsyncMs} ms`)
   // §36: what drew it, at what pixel ratio, and the GPU's time a frame from GO to the finish
   const gpu = await page.evaluate(([from, to]) => {
