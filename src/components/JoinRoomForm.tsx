@@ -4,6 +4,7 @@ import { parseRoomCode } from '../../shared/room-code.ts'
 import { parseRoomInput } from '../../shared/room-id.ts'
 import type { TextKey } from '../i18n/t.ts'
 import { useT } from '../i18n/useT.ts'
+import { prefetchRoom } from '../lib/roomChunk.ts'
 import { findRoomByCode } from '../lib/rooms.ts'
 import { useNavigate } from '../lib/useRouter.ts'
 import { monoType } from '../styles/esports.ts'
@@ -25,6 +26,7 @@ export function JoinRoomForm({ prominent = false }: { prominent?: boolean }) {
   const [problem, setProblem] = useState<TextKey | null>(null)
   const [looking, setLooking] = useState(false)
   const inFlight = useRef<AbortController | null>(null)
+  const going = useRef(false)
 
   // Whoever left the lobby meanwhile should not be carried off to the room
   useEffect(() => () => inFlight.current?.abort(), [])
@@ -37,17 +39,26 @@ export function JoinRoomForm({ prominent = false }: { prominent?: boolean }) {
       const controller = new AbortController()
       inFlight.current = controller
       setLooking(true)
+      // 2026-12-23 (docs/BOARD-PERF.md §20): the room's code alongside the lookup, and still looking
+      // until the room is on screen (the lobby stays up while that code loads)
+      prefetchRoom()
       const found = await findRoomByCode(code, controller.signal)
       if (controller.signal.aborted) return
+      if (found !== 'missing' && found !== null) {
+        navigate(`/r/${found}`)
+        return
+      }
       setLooking(false)
-      if (found === 'missing') setProblem('lobby.join.notFound')
-      else if (found === null) setProblem('lobby.join.failed')
-      else navigate(`/r/${found}`)
+      setProblem(found === 'missing' ? 'lobby.join.notFound' : 'lobby.join.failed')
       return
     }
     const id = parseRoomInput(value)
     if (id === null) setProblem('lobby.join.invalid')
-    else navigate(`/r/${id}`)
+    else if (!going.current) {
+      // Once: a second Enter while the room's code loads would only add to the history
+      going.current = true
+      navigate(`/r/${id}`)
+    }
   }
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {

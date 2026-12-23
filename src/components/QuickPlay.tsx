@@ -97,6 +97,11 @@ const Tiles = memo(function Tiles({
 }: QuickPlayProps & { level: string }) {
   const t = useT()
   const navigate = useNavigate()
+  // 2026-12-23 (docs/BOARD-PERF.md §20): the kart's page is a big chunk, the lobby stays up while it
+  // loads; a second tap meanwhile only added to the history
+  const goOnce = (to: string) => {
+    if (location.pathname + location.search !== to) navigate(to)
+  }
   // Per game, what the person changed: how many, and (picking each) the level of each in turn
   const [counts, setCounts] = useState<Record<string, number>>({})
   const [each, setEach] = useState<Record<string, string[]>>({})
@@ -195,7 +200,7 @@ const Tiles = memo(function Tiles({
             <Tile $hue={gameHue('kart')}>
               <Name>{t('lobby.quick.kartRace')}</Name>
               <Facts>{t('lobby.quick.kartRaceHint')}</Facts>
-              <Button $size="sm" onClick={() => navigate('/kart?bots')} data-quick="kart-bots">
+              <Button $size="sm" onClick={() => goOnce('/kart?bots')} data-quick="kart-bots">
                 {t('lobby.quick.play')}
               </Button>
             </Tile>
@@ -207,7 +212,7 @@ const Tiles = memo(function Tiles({
               <Button
                 $size="sm"
                 $variant="secondary"
-                onClick={() => navigate('/kart?school')}
+                onClick={() => goOnce('/kart?school')}
                 data-quick="kart-school"
               >
                 {t('lobby.quick.school')}
