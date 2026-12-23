@@ -1003,3 +1003,47 @@ B＝`svg[viewBox="0 0 340 340"] *{animation:none!important}`。停在首頁，A�
 - Loading 層在修正後 6 場都沒出現，應該只是剛好（修正沒有改到任何載入），樣本太小，不下結論。
 - 連續截圖（`--frames`）：修正前後的 Loading 畫面（成員、聊天、計時條）和載入卡片都一樣，只有隨機的小提示不同。
 - e2e：kart-online、kart-podium、kart-lobby、kart-race 13 passed、1 failed；失敗的是 kart-race 兩人比賽那條，等電腦駕駛用道具時逾時（遊戲進行中的時間，和寬度無關），單獨重跑 1 passed。
+
+
+## 29. 卡丁車賽後的預取（2026-12-23，`fix/kart-results-prefetch`，#287 審查）
+
+#287 審查時找到的四項，這裡做其中三項。第四項（`KartScreen` 的「載入中」掉回 480 px）已由 #290（§28）做掉：`KartScreen` 一直保持 `wide`＋`body`。都不會壞東西，但會多一段「載入中」，或讓整個房間等比較久。
+
+1. **觀眾坐下後 rematch，開賽才抓 RaceView**（確定）
+   - 比賽中途進房的觀眾不抓 RaceView（§26）。
+   - 結算時可以坐下，房主的「再來一場」會從 ended 直接開賽，中間沒有等待室，所以等待室的 `fetchAhead` 不會跑。
+   - 開賽時才抓 three.js 和賽道。卡丁車開賽要等每個人的瀏覽器載入完成（最多 `LOAD_WAIT_MS` 25 秒），所以全房間都要等這個人。
+   - 修法：`KartScreen` 在 `game.over` 而且自己有座位時（`room.view.members[room.you].seat`，觀眾坐下後也算），用 `whenIdle` 抓 `raceView`。
+2. **頒獎台**
+   - `game.over` 而且頒獎台還沒播完時直接 `podiumCeremony.load()`。原本的閒置預取在 `game.over` 時會被 cleanup 取消，比賽很短或終點秀還在播時就要等到畫面輪到頒獎台才抓。
+   - 摘要是 `ended` 的卡丁車房（比賽結束後才打開連結）也抓頒獎台。頒獎台的 `preload` 搬到自己的小模組 `src/kart/ceremony/podiumChunk.ts`，`RoomPage` 用動態 import 呼叫，跟 `kartLobbyChunk` 一樣，房間 chunk 不會帶上頒獎台的 chunk 清單。
+3. **回到等待室**：`RoomSession` 在房間是 `ended` 時用 `whenIdle(prefetchWaiting)`，卡丁車會連 `KartLobby` 一起抓。比賽中途進房的人原本沒有這些（§26 起房間網址上不閒置抓 `WaitingRoom`），房主按「回到等待室」或換遊戲時會多一段載入。
+
+**測試**
+- `tests/games/kartScreenPrefetch.test.tsx`（新）：
+  - 觀眾在結算時坐下後，閒置時抓 race view；沒坐下不抓。
+  - 車手在結算時也抓。
+  - 終點秀還在播（畫面仍是 race view）時，頒獎台直接抓。
+  - 沒有人完賽時不抓頒獎台。
+  - 比賽中的觀眾不抓 race view。
+- `RoomPage.test`：
+  - 摘要是 ended 的卡丁車房會抓頒獎台，進行中的不抓。
+  - 房間進入 ended 後，閒置時抓等待室的部分。
+
+**量測**（vite preview，本機，1280×720，Chromium 軟體繪圖，畫質 low；修正前＝main `6b6e4b4`，各 2 場）
+
+用一支暫時的 Playwright 腳本（不在 commit 裡）：房主加一台電腦車跑 1 圈 riverside，比賽結束後第三個人打開房間連結（A），坐下、等 4 秒後房主按「再來一場」（B）。時間以按 Enter 加入（A）或按「再來一場」（B）為 0，單位 ms。
+
+| | 修正前 | 修正後 |
+| --- | --- | --- |
+| A：PodiumCeremony 開始抓 | +26／+27 | **−49／−49**（摘要回來時） |
+| A：「賽道載入中…」→ 頒獎台出現 | 41→368／35→364 | 65→370／49→383 |
+| B：RaceView 開始抓 | +72／+65 | **−3974／−3969**（坐下後閒置時） |
+| B：「賽道載入中…」 | 79→403／74→386 | **沒有出現** |
+| B：比賽畫面出現 | 403／386 | **94／99** |
+| B：房主開始倒數 | 2635／2567 | **1967／1935** |
+
+- B 是這次的重點：觀眾坐下後 RaceView 已經在了，「再來一場」後不再有載入中的那一段，全房間開始倒數早了約 0.65 秒。在本機抓檔只要 20–30 ms，剩下的是 three.js 的解析和 Suspense；真實網路上 RaceView 那一串要更久，差距會更大。
+- A 在本機沒有可見的差別：頒獎台的 chunk 早了約 75 ms 開始抓，但加入的時間比這更短，畫面輪到頒獎台時 three.js 那一串還沒好，React 的 Suspense 一旦顯示 fallback 至少留 300 ms，所以兩邊都是約 370 ms。這項是給真實網路用的：抓檔可以跟加入同時進行。
+- A 的「載入中」期間，第 3 項的閒置預取（WaitingRoom、KartLobby）在 +75～+101 ms 開始抓。本機 10 ms 就抓完，頒獎台出現的時間沒有變。
+
