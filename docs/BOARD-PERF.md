@@ -579,3 +579,60 @@ INP 沒有變差，點格子的中位數持平或少一幀。> 200 ms 的互動�
 - **如果載入時先顯示頂列**：冷快取的頂列會從約 480 ms 提早到約 180 ms；熱快取從約 350 ms 提早到約 40 ms，第 2 步也不會再推動版面。不過熱快取最大的那一下（0.354）來自等待室主體取代「Loading…」，只先顯示頂列消不掉，要另外預留主體的位置。這是外觀上的取捨，留給擁有者決定。
 
 這次只量不改，產品程式沒有動。
+
+## 19. 按「開始遊戲」到盤面那 300 ms 花在哪裡：React 的 Suspense 節流（2026-12-23，`feat/start-breakdown`，只量不改）
+
+§18 看到按「開始遊戲」到盤面約 300 ms，冷熱快取差不多。這一節拆開。
+
+**量法**（只改 `e2e/page-loads.ts`，加 `--net`）：
+- 頁面裡記下房間 WebSocket 每一則收發的時刻。
+- 用 resource timing 記每個 JS 檔開始要與拿到的時刻。
+- 加上 §18 原有的載入中各層、遊戲區塊（`[data-game-stage]`）、盤面元素、long task。
+- main `981d086f` 的正式 build，1920×1080。熱快取 4 場、冷快取 2 場，每場都有陞官圖、滬尾商行、卡丁車。
+
+### 拆成四段（ms，從按下「開始遊戲」算）
+
+| | 伺服器回傳開局 patch | 遊戲畫面的程式全部到位 | 「Loading…」出現 → 消失 | 盤面出現 | 中間主執行緒 |
+| --- | --- | --- | --- | --- | --- |
+| 陞官圖（熱 4 場） | 8–11 | 18–24 | 26–33 → 327–377 | 359–399 | 沒有 long task，也沒有任何網路或訊息 |
+| 滬尾商行（熱 4 場） | 10–16 | 22–39 | 26–34 → 325–344 | 325–344 | 同上 |
+| 陞官圖（冷 2 場） | 9–14 | 37–41 | 26–27 → 329–332 | 401–415 | 同上 |
+| 滬尾商行（冷 2 場） | 13–16 | 38–45 | 28–32 → 343–346 | 343–346 | 同上 |
+| 卡丁車（熱 4 場） | 53–107 | 130–191（`KartScreen`、`RaceView` 與其他約 30 個檔） | 67–122 → 520–605 | 載入畫面 520–605 | 第 423–499 ms 一個 75–87 ms 的 long task |
+
+- **伺服器**：patch 在 8–16 ms 內就回來（卡丁車 53–107 ms）。DO 的處理與寫入不是瓶頸。
+- **lazy import**：遊戲畫面的程式在按下後 18–45 ms 就全部到位，冷快取也只多約 15 ms（本機 Worker，網路幾乎沒有延遲）。
+- **render**：中間沒有 long task，也沒有任何工作。盤面自己的子元件（`PromotionBoard`、`EventCaption` 等）要到 320–337 ms 才開始要檔案，表示遊戲畫面那時才真的 render。
+- **原因：React 19 的 Suspense 節流。**
+  - 遊戲畫面是 `lazy()`（`src/games/screens.ts`）。開局 patch 一到，`RoomPage` 的 `<Suspense>` 就先畫出「Loading…」（約 26–34 ms）。
+  - 程式幾毫秒後就到了，但 React 在 fallback 畫出後，至少要過 `FALLBACK_THROTTLE_MS` = 300 ms 才換上內容。這是 react-dom 19.3.1 的 retry lane 節流（`globalMostRecentFallbackTime + 300 - now()`），production build 裡也一樣。
+  - 「Loading…」消失的時刻，都是出現時刻加約 300 ms（熱快取：陞官圖 26–33 → 327–377，滬尾商行 26–34 → 325–344）。程式早就到了也一樣，所以冷熱差不多。
+  - 沒有刻意的動畫、轉場或 setTimeout。
+- **卡丁車那層約 450 ms 的 Loading**：
+  - 外層 `KartScreen` 的 lazy 一樣被節流 300 ms。
+  - 換上後，`KartScreen` 裡 `RaceView` 自己的 lazy 再 suspend 一次，再加 render 約 100–150 ms（含 423–499 ms 那個 75–87 ms 的 long task），之後才出現有進度條的載入畫面。
+  - 卡丁車的開局 patch 也比桌遊晚（53–107 ms）。
+
+### 驗證：本機實驗 build（沒有提交）
+
+讓 lazy 在程式已經載好時不再 suspend：
+- `screens.ts` 記住每個遊戲畫面載好的元件，`gameScreen()` 在已載好時直接回傳元件本身，不回傳 `lazy`。
+- `RoomPage` 在等待室時就先呼叫同一個載入函式。
+
+熱快取各 2 場：
+
+| | 改前 | 實驗 |
+| --- | --- | --- |
+| 陞官圖：按開始 → 盤面 | 359–399 ms，有 Loading 約 300 ms | 77–87 ms，沒有 Loading |
+| 滬尾商行：按開始 → 盤面 | 325–344 ms | 48–63 ms，沒有 Loading |
+| 卡丁車：按開始 → 有進度條的載入畫面 | 520–605 ms | 347–367 ms；剩下的是 `KartScreen` 裡另一層「Loading the track…」約 280 ms（`RaceView` 的 lazy，同樣被節流） |
+
+### 交給修正線的修法（產品程式這次沒有改）
+
+1. **在等待室就先載遊戲畫面**：用 `screens.ts` 裡同一個載入函式，例如在 `RoomPage` 看到 `status === 'waiting'` 時呼叫。
+2. **已載好時不經過 `lazy`**：`gameScreen()` 在載好後回傳元件本身。或在載好後才換掉 render 用的元件，讓 React 不會 suspend。只預載而仍然回傳同一個 `lazy`，第一次 render 還是會 suspend 一次，fallback 一畫出來就會被節流 300 ms。
+3. **卡丁車**：`KartScreen` 裡 `RaceView`、`SpectateView` 等 lazy 也照同樣方式處理，可以再省約 280 ms。
+4. **外觀的差別**：按開始後那約 300 ms 的「Loading…」不會再出現，盤面直接出現；盤面本身和版面都不變。如果把「不再閃一下 Loading」也算外觀改變，這點要請擁有者確認。
+5. **注意**：`gameScreen()` 回傳的元件從 `lazy` 換成元件本身，只能在遊戲畫面還沒 mount 時發生（例如等待室階段）。如果在遊戲中換，React 會把它當成另一個元件，整個遊戲畫面重新 mount。
+
+實驗的 diff 留在本機 `C:/Users/User/AppData/Local/Temp/desksmooth/preload-experiment.diff`，只用來證明原因，不是要合併的寫法。

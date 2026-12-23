@@ -30,6 +30,7 @@ const jsonOut = option('json', '')
 const only = option('scenes', 'home,home-en,create,enter').split(',')
 const cache = option('cache', 'cold')
 const framesDir = option('frames', '')
+const showNet = args.includes('--net')
 
 type Perf = {
   fcp: number | null
@@ -69,6 +70,31 @@ function measure() {
     w.__perf.shifts.push({ value: shift.value, input: shift.hadRecentInput, at: shift.startTime, what })
   })
   observe('longtask', (entry) => w.__perf.longs.push({ ms: entry.duration, at: entry.startTime }))
+  // §19: the room's WebSocket messages (in and out, the time, the size, how they begin) and the files
+  // fetched (scripts and data: when asked for, when in), for the journeys' breakdown
+  const net = ((w as unknown as { __net: { at: number; what: string }[] }).__net = [] as { at: number; what: string }[])
+  observe('resource', (entry) => {
+    const one = entry as PerformanceResourceTiming
+    if (!/\.(js|json)(\?|$)/.test(one.name)) return
+    const file = one.name.split('/').pop()?.replace(/-[\w-]{8}\.js$/, '.js') ?? one.name
+    net.push({ at: one.startTime, what: `file ${file} asked` })
+    net.push({ at: one.responseEnd, what: `file ${file} in (${one.transferSize > 0 ? `${Math.round(one.transferSize / 1024)} kB` : 'cache'})` })
+  })
+  const Socket = window.WebSocket
+  window.WebSocket = class extends Socket {
+    constructor(url: string | URL, protocols?: string | string[]) {
+      super(url, protocols)
+      this.addEventListener('message', (event) => {
+        const text = typeof event.data === 'string' ? event.data : '(binary)'
+        net.push({ at: performance.now(), what: `ws in ${text.length} B ${text.slice(0, 60)}` })
+      })
+    }
+    send(data: Parameters<WebSocket["send"]>[0]) {
+      const text = typeof data === 'string' ? data : '(binary)'
+      net.push({ at: performance.now(), what: `ws out ${text.slice(0, 60)}` })
+      super.send(data)
+    }
+  } as typeof WebSocket
   // §17: each frame, what is on screen: the address, the "loading" layers (a status that says so, the
   // race's loading screen), the top bar; a change noted with its time. And the step's time: the first
   // click or Enter after `__arm`
@@ -231,6 +257,8 @@ type Journey = {
   longestTask: number
   /** Each long task: [from, ms] from the step */
   longAt: [number, number][]
+  /** §19: the messages and files from the step to 1.5 s on: [ms from the step, what] */
+  net: [number, string][]
 }
 
 /** A context for the journey: fresh, or (warm) one that made the same journey once already */
@@ -265,7 +293,7 @@ async function arm(page: Page) {
 async function journeyOf(page: Page, scene: string, run: number, doneAt: number | null, fromZero = false): Promise<Journey> {
   const got = await page.evaluate(() => {
     const w = window as unknown as { __perf: Perf; __seen: { at: number; what: string; on: boolean }[]; __step?: number }
-    return { perf: w.__perf, seen: w.__seen, step: w.__step ?? null }
+    return { perf: w.__perf, seen: w.__seen, step: w.__step ?? null, net: (window as unknown as { __net: { at: number; what: string }[] }).__net }
   })
   const from = fromZero ? 0 : (got.step ?? 0)
   const at = (value: number) => Math.round(value - from)
@@ -304,6 +332,7 @@ async function journeyOf(page: Page, scene: string, run: number, doneAt: number 
     longTasks: longs.length,
     longestTask: Math.round(Math.max(0, ...longs.map((one) => one.ms))),
     longAt: longs.map((one) => [at(one.at), Math.round(one.ms)]),
+    net: got.net.filter((one) => one.at >= from - 1 && one.at < from + 1500).sort((a, b) => a.at - b.at).map((one) => [at(one.at), one.what]),
   }
 }
 
@@ -466,6 +495,7 @@ function printJourney(row: Journey & { stage?: number | null; barMoving?: number
   )
   for (const shift of row.shiftWhat) console.log(`           shift ${shift}`)
   if (row.longAt.length > 0) console.log(`           long tasks (from, ms): ${JSON.stringify(row.longAt)}`)
+  if (showNet) for (const [at, what] of row.net) console.log(`           ${String(at).padStart(5)}  ${what}`)
 }
 
 const browser = await chromium.launch()
