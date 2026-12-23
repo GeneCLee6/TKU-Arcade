@@ -174,7 +174,13 @@ export function HomePage() {
           {t('lobby.skipToGames')}
         </SkipLink>
         {/* 2026-12-23 (docs/BOARD-PERF.md §17): its room kept while its code comes in */}
-        <Suspense fallback={<QuickPlaySpace aria-hidden="true" />}>
+        <Suspense
+          fallback={
+            <QuickPlaySpace aria-hidden="true">
+              <div />
+            </QuickPlaySpace>
+          }
+        >
           <QuickPlay disabled={creating} paused={paused} onPlay={handleNewRoom} />
         </Suspense>
         {/* The games first: on a phone a list of rooms must not push "New room" off the screen */}
@@ -377,57 +383,68 @@ const SkipLink = styled.a`
 /**
  * 2026-12-23 (docs/BOARD-PERF.md §17, owner's choice): "Play the computer" is its own chunk and came in
  * some 370 ms after the first paint, pushing the games down (the home page's layout shift, 0.11). Its
- * room is kept empty meanwhile: as tall as it comes, measured in both languages at each width it
- * changes at (its rows of tiles; on a phone, folded, one row, two lines in English under 368 px). An
- * empty block with nothing drawn in it
+ * room is kept empty meanwhile, as tall as it comes, measured in both languages. 2026-12-23 (§21): by
+ * its own width (a container query), as its rows of tiles go, not the window's, which counts a
+ * scrollbar: its tiles go 3 to a row from 584 px, 5 from 724, 7 from 1004 (132 px each, 8 apart,
+ * 16 px of padding a side). A phone (480 px and under) folds it, by the window as QuickPlay does; an
+ * English title wraps under 336 px. An empty block with nothing drawn in it
  */
 const QuickPlaySpace = styled.div`
-  min-height: 491.2px;
+  container-type: inline-size;
 
-  html[lang^='zh'] & {
+  & > div {
+    min-height: 491.2px;
+  }
+
+  html[lang^='zh'] & > div {
     min-height: 412.4px;
   }
 
-  @media (max-width: 1072px) {
-    html[lang^='zh'] & {
+  @container (max-width: 1039px) {
+    html[lang^='zh'] & > div {
       min-height: 454.4px;
     }
   }
 
-  @media (max-width: 1036px) {
-    min-height: 685px;
+  @container (max-width: 1003.98px) {
+    & > div {
+      min-height: 685px;
+    }
 
-    html[lang^='zh'] & {
+    html[lang^='zh'] & > div {
       min-height: 604px;
     }
   }
 
-  @media (max-width: 756px) {
-    min-height: 857px;
+  @container (max-width: 723.98px) {
+    & > div {
+      min-height: 857px;
+    }
 
-    html[lang^='zh'] & {
+    html[lang^='zh'] & > div {
       min-height: 736px;
     }
   }
 
-  @media (max-width: 616px) {
-    min-height: 1008px;
+  @container (max-width: 583.98px) {
+    & > div {
+      min-height: 1008px;
+    }
 
-    html[lang^='zh'] & {
+    html[lang^='zh'] & > div {
       min-height: 887px;
     }
   }
 
   @media (max-width: 480px) {
-    min-height: 60px;
-
-    html[lang^='zh'] & {
+    & > div,
+    html[lang^='zh'] & > div {
       min-height: 60px;
     }
   }
 
-  @media (max-width: 367px) {
-    html:not([lang^='zh']) & {
+  @container (max-width: 335.98px) {
+    html:not([lang^='zh']) & > div {
       min-height: 71.2px;
     }
   }
