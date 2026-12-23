@@ -48,6 +48,12 @@ const WaitingRoom = lazyFrom(waitingChunk, (module) => memo(module.WaitingRoom))
 // the summary's fetch of it (a room just made from the lobby, whose idle time fetched this chunk):
 // fetched when this chunk is first idle, whatever the room
 whenIdle(() => void waitingChunk.load().catch(() => {}))
+// 2026-12-23 (docs/KART-PERF.md §68): the kart trial `?feel=snappy`, kept for the session as this chunk
+// comes in (a room's address, or the lobby's, whose idle time fetches this chunk), before the address
+// moves on. Fetched only when the address asks: a static import would cost the lobby's first load bytes
+if (typeof location !== 'undefined' && location.search.includes('feel=')) {
+  void import('../lib/feelTrial.ts').then(({ snappyFeel }) => snappyFeel()).catch(() => {})
+}
 
 /**
  * 2026-12-23 (docs/BOARD-PERF.md §20): a room still waiting will show the waiting room (the kart's,
