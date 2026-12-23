@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { lazy, Suspense } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GameCard } from '../../src/components/GameCard.tsx'
 import { ToastProvider } from '../../src/components/Toast.tsx'
@@ -6,11 +7,15 @@ import { initLanguage, setLanguage, translate } from '../../src/i18n/t.ts'
 import { resetAccountForTests } from '../../src/lib/account.ts'
 import { MemoryRouter, Route, Routes } from '../../src/lib/router.tsx'
 import { useLocation } from '../../src/lib/useRouter.ts'
+import { prefetchRoom } from '../../src/lib/roomChunk.ts'
 import { HomePage } from '../../src/pages/HomePage.tsx'
 import { LOBBY_GAMES } from '../../shared/games/catalog.ts'
 import { getGame } from '../../shared/games/index.ts'
 import { LOBBY_POLL_MS } from '../../shared/protocol.ts'
 import { FakeWebSocket } from '../lib/fakeWebSocket.ts'
+
+// The room's real chunk stays out of these tests: only whether it is asked for (docs/BOARD-PERF.md §20)
+vi.mock('../../src/lib/roomChunk.ts', () => ({ prefetchRoom: vi.fn(), roomChunk: vi.fn() }))
 
 const ROOM = 'abcdefghij'
 const NICKNAME_KEY = 'tku-arcade.nickname'
@@ -27,6 +32,23 @@ function renderLobby() {
           <Route path="/" element={<HomePage />} />
           <Route path="/r/:id" element={<Where />} />
         </Routes>
+      </MemoryRouter>
+    </ToastProvider>,
+  )
+}
+
+/** The room's page still loading, as App has it: the lobby stays up meanwhile (a transition) */
+function renderLobbyRoomLoading() {
+  const Loading = lazy(() => new Promise<never>(() => {}))
+  return render(
+    <ToastProvider>
+      <MemoryRouter initialEntries={['/']}>
+        <Suspense fallback={<p>route loading</p>}>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/r/:id" element={<Loading />} />
+          </Routes>
+        </Suspense>
       </MemoryRouter>
     </ToastProvider>,
   )
@@ -331,6 +353,32 @@ describe('new room', () => {
     expect(await screen.findByTestId('where')).toBeInTheDocument()
   })
 
+  it('stays disabled until the room is on screen, so a double click while its code loads makes one room (2026-12-23)', async () => {
+    localStorage.setItem(NICKNAME_KEY, 'Al')
+    const fetchMock = stubFetch(created)
+    renderLobbyRoomLoading()
+
+    fireEvent.click(newRoom())
+    // The room's code is asked for with the room, not after it
+    expect(prefetchRoom).toHaveBeenCalled()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    // Created; the lobby is still up while the room's page loads, and the button still off
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(screen.queryByText('route loading')).not.toBeInTheDocument()
+    expect(newRoom()).toBeDisabled()
+    fireEvent.click(newRoom())
+    fireEvent.click(newRoom())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks for the room\'s code once the lobby is idle (2026-12-23)', async () => {
+    stubFetch(created)
+    vi.mocked(prefetchRoom).mockClear()
+    renderLobby()
+    await waitFor(() => expect(prefetchRoom).toHaveBeenCalledTimes(1))
+  })
+
   it.each([
     ['the network fails', () => Promise.reject(new TypeError('offline'))],
     ['the server refuses', () => Promise.resolve(Response.json({ error: 'x' }, { status: 503 }))],
@@ -401,6 +449,18 @@ describe('join by number or link', () => {
     join(' 48 27 ')
     expect(await screen.findByTestId('where')).toHaveTextContent(`/r/${ROOM}`)
     expect(fetchMock).toHaveBeenCalledWith('/api/codes/4827', expect.anything())
+  })
+
+  it('a number found while the room\'s code loads: looking until the room is on screen, one lookup (2026-12-23)', async () => {
+    const fetchMock = stubFetch(() => Promise.resolve(Response.json({ id: ROOM })))
+    renderLobbyRoomLoading()
+    join('4827')
+    expect(prefetchRoom).toHaveBeenCalled()
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: 'Join' })).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('says so when no open room has the number, or the lookup fails', async () => {

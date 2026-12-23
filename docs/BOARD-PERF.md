@@ -636,3 +636,60 @@ INP 沒有變差，點格子的中位數持平或少一幀。> 200 ms 的互動�
 5. **注意**：`gameScreen()` 回傳的元件從 `lazy` 換成元件本身，只能在遊戲畫面還沒 mount 時發生（例如等待室階段）。如果在遊戲中換，React 會把它當成另一個元件，整個遊戲畫面重新 mount。
 
 實驗的 diff 留在本機 `C:/Users/User/AppData/Local/Temp/desksmooth/preload-experiment.diff`，只用來證明原因，不是要合併的寫法。
+
+## 20. 開房連點兩下只建一間；進房、等待室、開局改成預取，載入層消失（2026-12-23，`perf/room-prefetch`）
+
+### 修正的 bug：連點兩下會多建一間房
+
+- 原因：路由換頁包在 transition 裡，所以房間 chunk 下載時首頁還留在畫面上。`HomePage` 的 `create` 在 `navigate` 之前就 `setCreating(false)`，按鈕這段時間已經可以再按，再按一次就會多建一間房。
+- 修法：建房成功後，`creating` 維持到真的換頁為止，只有失敗才恢復。
+- 同類的地方也一起處理：
+  - 用房號加入（`JoinRoomForm`）：查到房間後，「looking」維持到換頁。直接貼連結的路徑用 ref 擋第二次。
+  - 公開房間的「加入」：網址已經是那間房時就不再 `navigate`。
+  - 「和電腦玩」的兩個卡丁車按鈕（進 `/kart`）也一樣。
+  - 這些都沒有新增外觀。
+- 測試：`HomePage.test.tsx` 讓房間頁一直停在載入中。連點三下只送出一次 `POST /api/rooms`，按鈕保持 disabled。房號加入也有同樣的測試。
+
+### 預取（都不改外觀）
+
+| 在哪裡 | 預取什麼 | 什麼時候 |
+| --- | --- | --- |
+| 首頁 | 房間 chunk（`RoomPage`＋房間文字） | 閒置時（`requestIdleCallback`，2 秒內），按開新房、房號加入、公開房間加入的那一刻也會 |
+| `RoomEntry` | `WaitingRoom`；卡丁車另加 `KartLobby` | 摘要回來、狀態是 waiting 時，和加入房間並行 |
+| 等待室 | 選定遊戲的畫面（`prefetchScreen(gameId, edition)`）；卡丁車再加 `RaceView` | 閒置時；房主換遊戲或版本時再預取一次 |
+
+**真正的關鍵是 React 的 300 ms**：§18 量到按「開始遊戲」後那層約 300 ms 的 Loading，冷熱快取差不多；§19 查出是 React 的 Suspense 節流。
+
+- 原因：React 的 `lazy` 就算模組已經在記憶體裡，第一次渲染還是會 suspend 一次。Suspense 的 fallback 一旦畫出來，至少要停 300 ms 才換成內容（React 的 fallback throttle）。
+- 所以光預取不夠。新增 `src/lib/preload.ts`：
+  - `preload()`：同一份 chunk 只載一次，失敗可以重試，可用 `peek` 問它到了沒。
+  - `lazyFrom()`：chunk 已經到了，就回傳一個同步呼叫的 thenable，React 根本不會 suspend。
+- 套用的地方：路由的 `RoomPage`／`ReplayEntry`、`WaitingRoom`、`KartLobby`、每個遊戲畫面、卡丁車的 `RaceView` 與 `SpectateView`（看別人比賽，也跟著畫面一起預取）。做法和 §19 的實驗相同，都是載好後不再 suspend；這裡不改 `gameScreen()` 回傳的元件，所以遊戲中不會重新 mount。
+- 卡丁車的 `RaceView` 和 `KartLobby` 的 import 不放進房間的首屏：
+  - `RaceView` 由 `KartScreen` 用 `screenAhead.ts` 登記，等它的 chunk 到了才接著抓。
+  - `KartLobby` 經過它自己的小模組動態載入。
+  - 原因是它們的依賴清單（Vite 的 mapDeps）各有 1 kB 以上，放進首屏會吃掉預算。
+
+### 量測（`npm run perf:loads`，§18 的腳本；修正前＝main，修正後＝這支分支，交錯，ms，從玩家那一下算）
+
+| 一段 | 冷：修正前 | 冷：修正後 | 熱：修正前 | 熱：修正後 |
+| --- | --- | --- | --- | --- |
+| 首頁「開新房間」→ 等待室完成 | 563–734（6 場） | 230–244（4 場） | 409–430 | 89–96 |
+| 陞官圖「開始遊戲」→ 盤面格子 | 426–457（6 場） | 114–156 | 374–401 | 69–86 |
+| 滬尾商行「開始遊戲」→ 市場 | 340–409（6 場） | 68–92 | 331–339 | 44–92 |
+| 卡丁車「開始遊戲」→ 有進度條的載入畫面 | 547–680（6 場） | 140–186 | 517–543 | 121–174 |
+
+- 載入中各層：陞官圖、滬尾商行、卡丁車的「Loading…」層都不見了（`loading layers: none`，卡丁車直接進入有進度條的載入畫面）。開房只剩「Joining…」，也就是等伺服器加入的那段時間。
+- CLS：
+  - 開房（冷）：0.3544 → 0.0384。等待室主體現在在按鍵後 500 ms 內就換上來，不算進 CLS。
+  - 剩下的 0.0384 是約 620 ms 時，語音按鈕（`/api/voice` 回來後才載入）讓標題列從 32 px 長到 48 px，座位往下推 4 px。這原本就存在，以前被主體那一大下蓋住。沒有在這次處理。
+  - 熱快取：0.0002 → 0。
+  - 其他各段不變。
+- 首頁（各 3 場，交錯）：
+  - FCP：home 308–332 → 312–364，home-en 300–316 → 280–324，差異在場與場的起伏之內。LCP 等於 FCP。CLS 都是 0.0066。
+  - long task：修正後 6 場中有 3 場多一個（約 50–60 ms），是閒置時預取房間 chunk 時的模組求值，發生在 FCP／LCP 之後。
+- 打開邀請連結（`enter`）：不變（FCP 168–172 → 176–184，CLS 0.0087 → 0.0085）。
+- budget：
+  - 大廳 102.6 → 102.9 kB（上限 103 kB），多的是 `preload`／`idle` 與預取呼叫。大廳只剩 0.1 kB，之後任何加進大廳的程式都要先騰出空間。
+  - 遊戲首屏約多 0.5 kB（例如陞官圖 144.7 → 145.2 kB，上限 150 kB）。
+- e2e：smoke、quick-play、rooms-i3、room-code、lobby-push、kart-lobby、traders、palace、promotion-full，43 passed。

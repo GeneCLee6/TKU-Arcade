@@ -14,7 +14,9 @@ import { TopBar } from '../components/TopBar.tsx'
 import { useToast } from '../components/useToast.ts'
 import { useT } from '../i18n/useT.ts'
 import { useAccount } from '../lib/account.ts'
+import { whenIdle } from '../lib/idle.ts'
 import { readNickname } from '../lib/nickname.ts'
+import { prefetchRoom } from '../lib/roomChunk.ts'
 import { createRoom, fetchPausedGames } from '../lib/rooms.ts'
 import { useNavigate } from '../lib/useRouter.ts'
 import { Link } from '../lib/router.tsx'
@@ -64,6 +66,9 @@ export function HomePage() {
   // Whoever left the lobby meanwhile should not be carried off to the new room
   useEffect(() => () => inFlight.current?.abort(), [])
 
+  // 2026-12-23 (docs/BOARD-PERF.md §20): the room's code, once the lobby is up and idle
+  useEffect(() => whenIdle(prefetchRoom), [])
+
 
   useEffect(() => {
     const controller = new AbortController()
@@ -78,14 +83,21 @@ export function HomePage() {
     const controller = new AbortController()
     inFlight.current = controller
     setCreating(true)
+    // 2026-12-23 (docs/BOARD-PERF.md §20): the room's code comes alongside the new room, not after
+    prefetchRoom()
     const id = await createRoom(gameId, listPublicly, controller.signal, bots)
     if (controller.signal.aborted) return
+    // Still creating until the room is on screen: the lobby stays up while the room's code loads
+    // (the router's transition), and a second tap meanwhile made a second room
+    if (typeof id === 'string' && id !== 'paused' && id !== 'rate_limited') {
+      navigate(`/r/${id}`)
+      return
+    }
     setCreating(false)
     if (id === 'paused') {
       setPaused((games) => [...games, gameId])
       toast(t('lobby.paused'), { tone: 'danger' })
     } else if (id === 'rate_limited') toast(t('lobby.tooManyRooms'), { tone: 'danger' })
-    else if (id !== null) navigate(`/r/${id}`)
     else toast(t('lobby.newRoomFailed'), { tone: 'danger' })
   }
 

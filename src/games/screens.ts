@@ -1,8 +1,10 @@
 // Each game's screen, loaded only when a room gets that far (docs/ARCHITECTURE.md). A game with no
 // entry here plays in the room's general layout, with nothing to show but the members.
-import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
+import type { ComponentType, LazyExoticComponent } from 'react'
 import type { GameProjection } from '../../shared/games/types.ts'
 import type { RoomParts } from '../components/GameLayout.tsx'
+import { lazyFrom, preload, type Preload } from '../lib/preload.ts'
+import { fetchAhead } from './screenAhead.ts'
 import { loadDetailStrings } from './promotion/detailStrings.ts'
 import { loadFullStrings } from './promotion/full/fullStrings.ts'
 import { loadScreenStrings } from './screenStrings.ts'
@@ -19,15 +21,19 @@ type ScreenModule = Promise<{ default: ComponentType<GameScreenProps> }>
 
 // A screen and its words in the page's language, fetched side by side (screenStrings.ts): the screen
 // shows with them, never before. The kart registers its own
-const withStrings = (gameId: string, load: () => ScreenModule): GameScreen =>
-  lazy(() => {
+const withStrings = (gameId: string, load: () => ScreenModule) =>
+  preload(() => {
     const strings = loadScreenStrings(gameId)
     return load().then((module) => strings.then(() => module))
   })
 
-const SCREENS: Partial<Record<string, GameScreen>> = {
+type ScreenChunk = Preload<Awaited<ScreenModule>>
+
+// 2026-12-23 (docs/BOARD-PERF.md §20): each screen's chunk, which its lazy component and
+// prefetchScreen share: fetched once, whoever asks first, and once here shown without a loading moment
+const CHUNKS: Record<string, ScreenChunk> = {
   // The simple board's words, one language at a time too (2026-11-23)
-  promotion: lazy(() => {
+  promotion: preload(() => {
     const strings = loadDetailStrings()
     return import('./promotion/PromotionScreen.tsx').then((module) => strings.then(() => module))
   }),
@@ -46,15 +52,36 @@ const SCREENS: Partial<Record<string, GameScreen>> = {
   palace: withStrings('palace', () => import('./palace/PalaceScreen.tsx')),
   holdem: withStrings('holdem', () => import('./holdem/HoldemScreen.tsx')),
   misery: withStrings('misery', () => import('./misery/MiseryScreen.tsx')),
-  kart: lazy(() => import('./kart/KartScreen.tsx')),
+  kart: preload(() => import('./kart/KartScreen.tsx')),
 }
+
+const screenOf = (chunk: ScreenChunk): GameScreen => lazyFrom(chunk, (module) => module.default)
+
+const SCREENS: Partial<Record<string, GameScreen>> = Object.fromEntries(
+  Object.entries(CHUNKS).map(([gameId, chunk]) => [gameId, screenOf(chunk)]),
+)
 
 // The full edition of promotion (C7) is a screen of its own: a simple game never loads its board.
 // Its words, in the page's language, load alongside it (fullStrings.ts)
-const PROMOTION_FULL: GameScreen = lazy(() => {
+const promotionFull: ScreenChunk = preload(() => {
   const strings = loadFullStrings()
   return import('./promotion/full/FullScreen.tsx').then((module) => strings.then(() => module))
 })
+const PROMOTION_FULL: GameScreen = screenOf(promotionFull)
+
+/**
+ * 2026-12-23 (docs/BOARD-PERF.md §20): a game's screen fetched ahead, from the waiting room once the
+ * game is picked, so that starting it does not wait for its code; then what the screen asks for
+ * besides (screenAhead.ts: the kart's race view, three.js and all). A failure is left for the
+ * screen's own loading, which tries again
+ */
+export function prefetchScreen(gameId: string, edition?: string): void {
+  const chunk = gameId === 'promotion' && edition === 'full' ? promotionFull : CHUNKS[gameId]
+  void chunk
+    ?.load()
+    .then(() => fetchAhead(gameId))
+    .catch(() => {})
+}
 
 /** The screen for a game, by its view where a game has more than one (promotion's `edition`) */
 export const gameScreen = (gameId: string, view?: unknown): GameScreen | null =>

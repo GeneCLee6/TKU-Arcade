@@ -4,6 +4,8 @@ import type { KartView } from '../../../shared/games/kart/types.ts'
 import type { Replay } from '../../../shared/kart/replay.ts'
 import { DEFAULT_DRIVER, DEFAULT_KART, parseLook } from '../../../shared/kart/karts.ts'
 import { raceTime } from './raceTime.ts'
+import { lazyFrom, preload } from '../../lib/preload.ts'
+import { fetchAlsoAhead } from '../screenAhead.ts'
 import { podiumSeats, type PodiumEntry } from '../../kart/ceremony/podium.ts'
 import { useFinishHold } from '../../kart/race/useFinishHold.ts'
 import { useMenuMusic } from '../../kart/audio/useMenuMusic.ts'
@@ -18,10 +20,18 @@ import { useRaceRecorder } from './useRaceRecorder.ts'
 import { useRoomBots } from './useRoomBots.ts'
 
 // The race itself, three.js and all: the kart's own chunk (docs/ARCHITECTURE.md §4), loaded only
-// by someone with a kart in the race
-const RaceView = lazy(() => import('../../kart/race/RaceView.tsx'))
-// Watching it live and its replay (e9-t10): the same scene, loaded only when asked for
-const SpectateView = lazy(() => import('../../kart/watch/SpectateView.tsx'))
+// by someone with a kart in the race. 2026-12-23 (docs/BOARD-PERF.md §20): fetched ahead from the
+// waiting room with this screen (prefetchScreen), and then shown without a loading moment
+const raceView = preload(() => import('../../kart/race/RaceView.tsx'))
+const RaceView = lazyFrom(raceView, (module) => module.default)
+// Watching it live and its replay (e9-t10): the same scene, loaded only when asked for. 2026-12-23:
+// watching live fetched ahead too, for whoever watches the race or a racer once over the line
+const spectateView = preload(() => import('../../kart/watch/SpectateView.tsx'))
+const SpectateView = lazyFrom(spectateView, (module) => module.default)
+fetchAlsoAhead('kart', () => {
+  void raceView.load().catch(() => {})
+  void spectateView.load().catch(() => {})
+})
 const ReplayView = lazy(() => import('../../kart/watch/ReplayView.tsx'))
 // 2026-11-17: the waiting room's garage, opened from the results to race the rematch in another kart
 const RoomGarage = lazy(() => import('../../kart/roster/RoomGarage.tsx'))

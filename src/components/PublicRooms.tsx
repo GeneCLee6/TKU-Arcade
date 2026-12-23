@@ -11,6 +11,7 @@ import {
   randomRoom,
   type RoomFilter,
 } from '../lib/publicRoomFilter.ts'
+import { prefetchRoom } from '../lib/roomChunk.ts'
 import { usePublicRooms } from '../lib/usePublicRooms.ts'
 import { useNavigate } from '../lib/useRouter.ts'
 import { clippedFill, displayType, monoType, slantClip } from '../styles/esports.ts'
@@ -104,7 +105,12 @@ const RoomRow = memo(
         <Button
           $variant="secondary"
           aria-label={t('lobby.publicRooms.joinNamed', { host: room.host })}
-          onClick={() => navigate(`/r/${room.id}`)}
+          onClick={() => {
+            // 2026-12-23 (docs/BOARD-PERF.md §20): once, while the room's code loads behind the lobby
+            if (location.pathname === `/r/${room.id}`) return
+            prefetchRoom()
+            navigate(`/r/${room.id}`)
+          }}
         >
           {t('lobby.publicRooms.join')}
         </Button>
