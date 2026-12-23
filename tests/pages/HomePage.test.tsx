@@ -88,6 +88,8 @@ beforeAll(
       import('../../src/components/PublicRooms.tsx'),
       import('../../src/components/QuickPlay.tsx'),
       import('../../src/components/GameArt.tsx'),
+      // 2026-12-23 (docs/BOARD-PERF.md §24): the nickname dialog too
+      import('../../src/components/NicknameDialog.tsx'),
     ]),
   60_000,
 )
@@ -118,14 +120,15 @@ describe('changing the nickname', () => {
     expect(screen.queryByRole('button', { name: 'Change' })).not.toBeInTheDocument()
   })
 
-  it('prefills the dialog, stores the new name and creates no room', () => {
+  // 2026-12-23 (docs/BOARD-PERF.md §24): the dialog is a chunk of its own, so it is waited for
+  it('prefills the dialog, stores the new name and creates no room', async () => {
     localStorage.setItem(NICKNAME_KEY, 'Tpyo')
     const fetchMock = stubFetch(created)
     renderLobby()
     expect(screen.getByText('Playing as Tpyo')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Change' }))
-    const input = screen.getByRole('textbox', { name: 'Nickname' })
+    const input = await screen.findByRole('textbox', { name: 'Nickname' })
     expect(input).toHaveValue('Tpyo')
     fireEvent.change(input, { target: { value: 'Typo' } })
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
@@ -312,7 +315,7 @@ describe('new room', () => {
 
     fireEvent.click(newRoom())
 
-    const dialog = screen.getByRole('dialog', { name: 'Choose a nickname' })
+    const dialog = await screen.findByRole('dialog', { name: 'Choose a nickname' })
     expect(fetchMock).not.toHaveBeenCalled()
 
     const input = within(dialog).getByLabelText('Nickname')
@@ -328,11 +331,11 @@ describe('new room', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it('closing the nickname dialog creates nothing', () => {
+  it('closing the nickname dialog creates nothing', async () => {
     const fetchMock = stubFetch(created)
     renderLobby()
     fireEvent.click(newRoom())
-    const dialog = screen.getByRole('dialog', { name: 'Choose a nickname' })
+    const dialog = await screen.findByRole('dialog', { name: 'Choose a nickname' })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     expect(fetchMock).not.toHaveBeenCalled()
     expect(screen.queryByLabelText('Nickname')).not.toBeInTheDocument()
