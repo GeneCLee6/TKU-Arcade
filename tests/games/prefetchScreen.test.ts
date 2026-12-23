@@ -52,7 +52,7 @@ describe('prefetchScreen', () => {
     await vi.waitFor(() => expect(asked).toEqual(new Set(['kart', 'race-view'])))
   })
 
-  // 2026-12-23 (docs/BOARD-PERF.md §25): a room that started meanwhile, or one under way, fetches the
+  // 2026-12-23 (docs/BOARD-PERF.md §26): a room that started meanwhile, or one under way, fetches the
   // screen alone
   it('fetches nothing ahead once it is no longer wanted', async () => {
     prefetchScreen('kart', undefined, () => false)

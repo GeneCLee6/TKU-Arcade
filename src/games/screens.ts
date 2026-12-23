@@ -79,7 +79,7 @@ export function prefetchScreen(gameId: string, edition?: string, ahead: () => bo
   const chunk = gameId === 'promotion' && edition === 'full' ? promotionFull : CHUNKS[gameId]
   void chunk
     ?.load()
-    // 2026-12-23 (docs/BOARD-PERF.md §25): only if still wanted once the screen is here (the waiting
+    // 2026-12-23 (docs/BOARD-PERF.md §26): only if still wanted once the screen is here (the waiting
     // room still up; never for a game already under way, whose screen fetches what it shows)
     .then(() => ahead() && fetchAhead(gameId))
     .catch(() => {})

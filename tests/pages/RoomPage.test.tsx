@@ -185,7 +185,7 @@ describe('before joining', () => {
 })
 
 describe('joining', () => {
-  // 2026-12-23 (docs/BOARD-PERF.md §25): the page takes the width it will have while it joins
+  // 2026-12-23 (docs/BOARD-PERF.md §26): the page takes the width it will have while it joins
   it('keeps the waiting room’s width for a waiting room, and the game’s for one under way', async () => {
     localStorage.setItem(NICKNAME_KEY, 'Al')
     stubSummary()

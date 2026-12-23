@@ -106,7 +106,7 @@ export function WaitingRoom({
   const gameId = view.room.gameId
   const edition = view.room.options.edition
   const editionName = typeof edition === 'string' ? edition : undefined
-  // 2026-12-23 (§25): what the screen fetches besides itself only while the room still waits, so that
+  // 2026-12-23 (§26): what the screen fetches besides itself only while the room still waits, so that
   // a quick start does not have the race's chunks fetched during the race
   const waiting = useRef(true)
   useEffect(() => {
@@ -192,7 +192,7 @@ export function WaitingRoom({
       <Suspense
         fallback={
           <>
-            {/* 2026-12-23 (docs/BOARD-PERF.md §25): its width kept while it loads, not 480 px between */}
+            {/* 2026-12-23 (docs/BOARD-PERF.md §26): its width kept while it loads, not 480 px between */}
             <MainFlagged flag="columns" />
             <p role="status">{t('common.loading')}</p>
           </>

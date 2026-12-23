@@ -47,7 +47,7 @@ const WaitingRoom = lazyFrom(waitingChunk, (module) => memo(module.WaitingRoom))
 // 2026-12-23 (docs/BOARD-PERF.md §23): most rooms are entered waiting, and joining can be quicker than
 // the summary's fetch of it (a room just made from the lobby, whose idle time fetched this chunk):
 // fetched when this chunk is first idle, whatever the room
-// 2026-12-23 (§25): not when this chunk came for a room's own link (a room under way would have it
+// 2026-12-23 (§26): not when this chunk came for a room's own link (a room under way would have it
 // competing with its game's screen): there the room's summary says (prefetchWaiting)
 whenIdle(() => void (location.pathname.startsWith('/r/') || waitingChunk.load().catch(() => {})))
 // 2026-12-23 (docs/KART-PERF.md §68): the kart trial `?feel=snappy`, kept for the session as this chunk
@@ -139,7 +139,7 @@ function RoomEntry({ id }: { id: string }) {
         if (result.summary.status === 'waiting') prefetchWaiting(result.summary.gameId)
         // 2026-12-23 (docs/BOARD-PERF.md §23): a game under way or over shows its screen at once; the
         // summary does not say promotion's edition, so both
-        // 2026-12-23 (§25): its screen alone, not what it fetches ahead from a waiting room (the kart's
+        // 2026-12-23 (§26): its screen alone, not what it fetches ahead from a waiting room (the kart's
         // race view and podium): the screen fetches what it shows, the podium once it is up
         else {
           prefetchScreen(result.summary.gameId, undefined, () => false)
@@ -158,7 +158,7 @@ function RoomEntry({ id }: { id: string }) {
   // narrow), nor once the room is known to be past waiting
   const keepWaiting =
     name !== null && (lookup === null || (lookup.status === 'found' && lookup.summary.status === 'waiting'))
-  // 2026-12-23 (§25): a room known to be past waiting takes its game's width at once (GameLayout's,
+  // 2026-12-23 (§26): a room known to be past waiting takes its game's width at once (GameLayout's,
   // and a board that fits itself), rather than 480 px until the game's screen is in
   const keepGame =
     name !== null && lookup?.status === 'found' && lookup.summary.status !== 'waiting'
@@ -227,7 +227,7 @@ function WaitingSpace({ on, body = false }: { on: boolean; body?: boolean }) {
 }
 
 /**
- * 2026-12-23 (docs/BOARD-PERF.md §25): a game's width on the room's <main> while it is joined, for a
+ * 2026-12-23 (docs/BOARD-PERF.md §26): a game's width on the room's <main> while it is joined, for a
  * room under way or over: GameLayout's (wide, its body), and the promotion board's (fit)
  */
 function GameSpace({ gameId }: { gameId: string | null }) {

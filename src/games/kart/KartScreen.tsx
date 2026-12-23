@@ -90,7 +90,7 @@ export default function KartScreen({ room, game }: GameScreenProps) {
   const holding = useFinishHold(me?.finishMs != null)
   const watching = watchChoice ?? (!me || me.out)
   const loading = <Loading role="status">{t('games.kart.race.loading')}</Loading>
-  // 2026-12-23 (docs/BOARD-PERF.md §25): a race joined under way fetches what it shows (a watcher the
+  // 2026-12-23 (docs/BOARD-PERF.md §26): a race joined under way fetches what it shows (a watcher the
   // live view, never the race view), and the podium only once that is here and the page is idle.
   // From the waiting room all three were fetched ahead already, and this fetches nothing
   const shown = game.over ? null : watching ? (room.realtime ? spectateView : null) : me && !me.out ? raceView : null
