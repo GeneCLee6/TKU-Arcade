@@ -97,7 +97,6 @@ import {
   kartSpeed,
   KART_TUNING,
   NO_INPUT,
-  poseBetween,
   STEP_SECONDS,
   type KartInput,
   type KartRules,
@@ -109,6 +108,7 @@ import { calloutAtStart, calloutBetween, louder, type Callout } from './callouts
 import { BURST_POWER, burstBetween, skidStrength } from './feelFx.ts'
 import { BOOST_FX, boostFx, boostKindOf, type BoostKind } from './boostFx.ts'
 import { readGamepad } from './devices.ts'
+import { drawnPose, snappyFeel } from './snappyPose.ts'
 import {
   kartSceneSteps,
   type HitFrame,
@@ -281,6 +281,8 @@ const sameTrial = (a: SpikeTrial | undefined, b: SpikeTrial): boolean =>
 
 /** What tests and a curious owner can read from the console. It stays after the loop stops. */
 export interface SpikeDebug {
+  /** 2026-12-23 (docs/KART-PERF.md §68): the owner's trial `?feel=snappy` is on in this race */
+  feel?: 'snappy'
   running: boolean
   tick: number
   frames: number
@@ -793,6 +795,9 @@ function runSpikeLoop(
   }
   const jank = startJank()
   if (jank) debug.jank = jank.log
+  // §68: the owner's trial, the own kart drawn where it is now rather than up to a step behind
+  const snappy = snappyFeel()
+  if (snappy) debug.feel = 'snappy'
   window.__kartSpike = debug
   scene.snapCamera(run.kart.heading, run.kart.y)
 
@@ -1178,7 +1183,7 @@ function runSpikeLoop(
       ...ownGesture(now),
       ...(debug.pose ?? {}),
     }
-    const pose = poseBetween(previous, current, clock.alpha)
+    const pose = drawnPose(previous, current, clock.alpha, snappy)
     if (obstacles.length > 0) {
       scene.clock(obstacleTick + (trial && trial.phase !== 'countdown' ? clock.alpha : 0))
     }
