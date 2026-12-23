@@ -50,8 +50,13 @@ export function PublicRooms() {
               shown.length === 0
                 ? null
                 : () => {
+                    // 2026-12-23 (docs/BOARD-PERF.md §23): once, while a room's code loads behind the
+                    // lobby, as Join does
+                    if (location.pathname.startsWith('/r/')) return
                     const room = randomRoom(shown)
-                    if (room) navigate(`/r/${room.id}`)
+                    if (!room) return
+                    prefetchRoom()
+                    navigate(`/r/${room.id}`)
                   }
             }
           />

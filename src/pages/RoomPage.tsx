@@ -12,7 +12,7 @@ import { RoomChatContext, type RoomChat } from '../components/roomChat.ts'
 import { HowToPlay } from '../components/HowToPlay.tsx'
 import { NicknameForm } from '../components/NicknameForm.tsx'
 import { TopBar } from '../components/TopBar.tsx'
-import { gameScreen } from '../games/screens.ts'
+import { gameScreen, prefetchScreen } from '../games/screens.ts'
 import type { RulesEdition } from '../lib/rulesDoc.ts'
 import { loadGameDetails, useGameDetails } from '../i18n/gameDetails.ts'
 import { useT } from '../i18n/useT.ts'
@@ -20,6 +20,7 @@ import { ChatDraft, unreadCount } from '../lib/chatState.ts'
 import { gameTitle } from '../lib/gameTitle.ts'
 import { useAccount } from '../lib/account.ts'
 import { readNickname } from '../lib/nickname.ts'
+import { whenIdle } from '../lib/idle.ts'
 import { lazyFrom, preload } from '../lib/preload.ts'
 import { keepRoomPassword } from '../lib/roomPassword.ts'
 import { fetchRoomSummary, type RoomLookup } from '../lib/rooms.ts'
@@ -43,6 +44,10 @@ const waitingChunk = preload(() => import('../components/WaitingRoom.tsx'))
 // Memoised (2026-11-30, docs/BOARD-PERF.md §6): an emote floating up re-renders the room's page,
 // not the seats and the setup
 const WaitingRoom = lazyFrom(waitingChunk, (module) => memo(module.WaitingRoom))
+// 2026-12-23 (docs/BOARD-PERF.md §23): most rooms are entered waiting, and joining can be quicker than
+// the summary's fetch of it (a room just made from the lobby, whose idle time fetched this chunk):
+// fetched when this chunk is first idle, whatever the room
+whenIdle(() => void waitingChunk.load().catch(() => {}))
 
 /**
  * 2026-12-23 (docs/BOARD-PERF.md §20): a room still waiting will show the waiting room (the kart's,
@@ -55,6 +60,9 @@ function prefetchWaiting(gameId: string): void {
   // (Through its own small module: the kart lobby's list of chunks stays out of the room's first load)
   if (gameId === 'kart') {
     void import('../kart/lobby/kartLobbyChunk.ts').then(({ kartLobbyChunk }) => kartLobbyChunk.load()).catch(() => {})
+  } else {
+    // 2026-12-23 (§23): its computer players' row, which came in a moment after the rest
+    void import('../components/tableBotsChunk.ts').then(({ tableBotsChunk }) => tableBotsChunk.load()).catch(() => {})
   }
 }
 
@@ -121,6 +129,12 @@ function RoomEntry({ id }: { id: string }) {
       if (result.status === 'found') {
         void loadGameDetails(result.summary.gameId)
         if (result.summary.status === 'waiting') prefetchWaiting(result.summary.gameId)
+        // 2026-12-23 (docs/BOARD-PERF.md §23): a game under way or over shows its screen at once; the
+        // summary does not say promotion's edition, so both
+        else {
+          prefetchScreen(result.summary.gameId)
+          if (result.summary.gameId === 'promotion') prefetchScreen('promotion', 'full')
+        }
       }
       if (!controller.signal.aborted) setLookup(result)
     })
