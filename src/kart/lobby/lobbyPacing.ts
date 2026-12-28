@@ -46,7 +46,7 @@ export function isDue(frame: number, slot: number, busy: boolean, stride: number
   return (frame + slot) % every === 0
 }
 
-// 2026-12-28 (docs/BOARD-PERF.md §36, owner: "do as you suggest"): nobody has touched the keyboard,
+// 2026-12-28 (docs/BOARD-PERF.md §41, owner: "do as you suggest"): nobody has touched the keyboard,
 // the mouse, the screen or a gamepad for half a minute and nothing in the room has changed: the
 // pictures go on at 15 frames a second, and at their own rate again at the next input or change. A
 // waiting room left open was the site's busiest screen at rest (§32: the 3D alone about 54 ms of the

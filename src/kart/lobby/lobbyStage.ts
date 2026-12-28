@@ -74,7 +74,7 @@ export interface LobbyStage {
   /** The canvas place `slot` is copied onto; null when its card goes */
   attach(slot: number, canvas: HTMLCanvasElement | null): void
   /**
-   * 2026-12-28 (docs/BOARD-PERF.md §36): something in the room changed (someone came or went, sat,
+   * 2026-12-28 (docs/BOARD-PERF.md §41): something in the room changed (someone came or went, sat,
    * picked, got ready, the room was started): back at the full rate now if quiet
    */
   wake(): void
@@ -258,7 +258,7 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
   const chores = frameChores()
   let lastFrame = 0
 
-  // 2026-12-28 (docs/BOARD-PERF.md §36): quiet for 30 s (no key, pointer, touch, wheel or gamepad,
+  // 2026-12-28 (docs/BOARD-PERF.md §41): quiet for 30 s (no key, pointer, touch, wheel or gamepad,
   // nothing new in the room), the pictures are drawn at 15 a second (lobbyPacing.ts `frameMs`);
   // at the next input or change at their own rate again, from that very frame
   let activeAt = performance.now()
@@ -473,7 +473,7 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
       if (!place) return
       const was = place.look
       place.look = look
-      // §36: a racer came, went, picked or got ready
+      // §41: a racer came, went, picked or got ready
       wake()
       if (look?.ready && !was?.ready) place.readySince = performance.now()
       if (!look?.ready) place.readySince = null

@@ -300,7 +300,7 @@ const drift = keyframes`
   }
 `
 
-// 2026-12-28 (docs/BOARD-PERF.md §36, owner: "do as you suggest"): the arena moves for one round of
+// 2026-12-28 (docs/BOARD-PERF.md §41, owner: "do as you suggest"): the arena moves for one round of
 // its float and sweep and then stands, back at the frame it began with, and plays again the next time
 // the home page comes up. An SVG group's animation is not the compositor's: running forever it had the
 // whole picture painted again every frame (§32: the home page's cost at rest, 3D 9.3 %).
@@ -324,7 +324,7 @@ const sweep = keyframes`
   }
 `
 
-// §36: one pass, held at its end, past the frame's right edge (without the hold it would come back as
+// §41: one pass, held at its end, past the frame's right edge (without the hold it would come back as
 // the rect's own skewed strip at the left)
 const Sweep = styled.rect`
   animation: ${sweep} 7s ease-in-out forwards;

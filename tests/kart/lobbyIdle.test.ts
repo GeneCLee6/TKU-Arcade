@@ -1,4 +1,4 @@
-// 2026-12-28 (docs/BOARD-PERF.md §36): a quiet waiting room draws its 3D at 15 frames a second
+// 2026-12-28 (docs/BOARD-PERF.md §41): a quiet waiting room draws its 3D at 15 frames a second
 import { describe, expect, it } from 'vitest'
 import {
   FRAME_MS,
