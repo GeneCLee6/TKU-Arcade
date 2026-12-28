@@ -63,3 +63,33 @@ export function frameMs(slow: boolean, quietMs: number): number {
   const busy = slow ? FRAME_MS.slow : FRAME_MS.fast
   return quietMs >= IDLE_AFTER_MS ? Math.max(busy, IDLE_FRAME_MS) : busy
 }
+
+/** What `padsStirred` reads of a gamepad (the Gamepad API's own shape) */
+export interface PadState {
+  readonly connected: boolean
+  readonly buttons: readonly { readonly pressed: boolean; readonly value: number }[]
+  readonly axes: readonly number[]
+}
+
+/** An axis moved this far since it was last looked at counts as input */
+export const PAD_AXIS_MOVE = 0.3
+
+/**
+ * Whether anyone is using a gamepad: a button held, or an axis moved since the last look (`last`,
+ * kept up to date here, by the pad's place). Moved, not away from the middle: a pad without the
+ * standard layout may report a trigger at rest as an axis at -1, which is not someone playing
+ */
+export function padsStirred(pads: readonly (PadState | null)[], last: Map<number, readonly number[]>): boolean {
+  let stirred = false
+  pads.forEach((pad, index) => {
+    if (!pad?.connected) {
+      last.delete(index)
+      return
+    }
+    if (pad.buttons.some((button) => button.pressed || button.value > 0.5)) stirred = true
+    const before = last.get(index)
+    if (before && pad.axes.some((axis, at) => Math.abs(axis - (before[at] ?? axis)) > PAD_AXIS_MOVE)) stirred = true
+    last.set(index, [...pad.axes])
+  })
+  return stirred
+}

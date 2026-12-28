@@ -55,7 +55,7 @@ import { loadQuality } from '../quality.ts'
 import { probeWebGLWhenIdle } from '../webgl.ts'
 import { bodyReady } from '../art/vehicleBodies.ts'
 import { SHOWPIECE_SECONDS, type DriverGesture } from '../driverGestures.ts'
-import { FRAME_MS, frameMs, isDue, nextPacing, START_PACING, type Pacing } from './lobbyPacing.ts'
+import { FRAME_MS, frameMs, isDue, nextPacing, padsStirred, START_PACING, type Pacing } from './lobbyPacing.ts'
 
 export interface LobbyLook {
   readonly kart: KartId
@@ -267,22 +267,21 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
   }
   const INPUTS = ['keydown', 'pointerdown', 'pointermove', 'touchstart', 'wheel'] as const
   for (const type of INPUTS) window.addEventListener(type, wake, { capture: true, passive: true })
-  // The Gamepad API has no events for buttons: looked at four times a second
+  // The Gamepad API has no events for buttons: looked at four times a second (lobbyPacing.ts)
   let padsAt = 0
+  const padAxes = new Map<number, readonly number[]>()
   const padsMoved = (): boolean => {
-    let pads: readonly (Gamepad | null)[]
     try {
-      pads = navigator.getGamepads?.() ?? []
+      return padsStirred(navigator.getGamepads?.() ?? [], padAxes)
     } catch {
       return false
     }
-    return pads.some(
-      (pad) =>
-        pad?.connected === true &&
-        (pad.buttons.some((button) => button.pressed || button.value > 0.5) ||
-          pad.axes.some((axis) => Math.abs(axis) > 0.3)),
-    )
   }
+  // Back on the tab: at the full rate at once
+  const onVisible = () => {
+    if (!document.hidden) wake()
+  }
+  document.addEventListener('visibilitychange', onVisible)
 
   const build = (place: Place) => {
     place.stale = false
@@ -509,6 +508,7 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
     dispose() {
       disposed = true
       for (const type of INPUTS) window.removeEventListener(type, wake, { capture: true })
+      document.removeEventListener('visibilitychange', onVisible)
       stopProbe()
       releaseSharedTextures(renderer, scene)
       cancelAnimationFrame(handle)
