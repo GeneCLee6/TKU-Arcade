@@ -1263,6 +1263,41 @@ B＝`svg[viewBox="0 0 340 340"] *{animation:none!important}`。停在首頁，A�
   - `kart-spike` 41 passed（逐行）、`kart-online`。
   - `spectrum`：第 1 回合按下確認前，四個人的頁面都已抓到 `RoundReveal` 和 `OrderList`（Resource Timing），揭曉時直接畫，不會空一下。
 
+## 34. #298 的退步修正：團隊賽的結算字串，與光譜最後一回合的揭曉（2026-12-28，`fix/kart-room-result-strings`）
+
+**問題（確定，桌遊動畫線審查時在正式站發現）**
+- 卡丁車（#298，§33 之後）：
+  - 團隊賽結束後才進房，或在結算畫面重新整理時，結算面板一直顯示 key 字串，例如 `games.kart.result.redWon`、`games.kart.note.blueTime`。
+  - 原因：伺服器（`shared/games/kart/rules.ts` 的 `teamResult`）送出的 7 個 key 在 `i18n.team.ts` 裡。#298 之前 KartScreen 靜態帶 `messages.ts`，所以一定有。#298 之後只有比賽、觀戰、Standings 等 lazy chunk 會載 `messages.ts`，而遊戲結束時這些 chunk 都不會載。
+  - 7 個 key：`result.redWon`、`result.blueWon`、`result.teamDraw`，以及 `note.redTime`、`note.blueTime`、`note.redOut`、`note.blueOut`。
+- 光譜（§33）：
+  - 中途進房時，揭曉與排序要等 effect 才開始抓（畫面第一次 paint 之後）。
+  - 最後一回合的 `useHold` 從遊戲結束那一刻開始倒數。如果 `RoundReveal` 還沒到，倒數照跑，結算面板可能比揭曉動畫早出現。
+
+**修法（外觀不變）**
+- 卡丁車：
+  - 這 7 個 key 從 `i18n.team.ts` 移到 `i18n.room.{en,zh-TW}.ts`，字不變。
+  - `rules.ts` 送出的其他 key（`error.phase`、`error.badAction`、`result.won`、`note.time`、`note.out`）本來就在房間字串裡。
+  - 伺服器其他地方送出的 `games.kart.*` 只有 bot 名稱與選項，都在 `i18n.ts`（eager）。
+- 光譜：
+  - 畫面在猜題、揭曉、結算階段時，render 當下就開始抓，不等 effect。
+  - 進行中的房間，`prefetchScreen` 抓到畫面 chunk 時，也一起抓揭曉與排序（新的 `fetchAlsoUnderWay`）。卡丁車的比賽畫面照舊不抓（§26）。
+  - 最後一回合的保留改成等 `RoundReveal` 到了才開始倒數，等待期間結算也維持保留。載入失敗就放行，不會卡住。
+
+**測試**
+- `tests/games/kartRoomStrings.test.ts`：
+  - 掃 `rules.ts` 的 key，包括字面字串，以及用隊名組出來的 key（`games.kart.note.${side}Time`，對每一隊展開）。
+  - 確認每個 key 都在房間字串裡；中英文的 key 本來就逐一相同。
+- `tests/games/prefetchScreen.test.ts`：進行中的光譜會抓揭曉與排序；卡丁車照舊不抓比賽畫面。
+- `tests/games/spectrum/revealHold.test.tsx`：
+  - 揭曉 chunk 擋住 2 秒，期間結算不出現。
+  - 放行後揭曉出現，結算等標記升完才出現。
+- e2e `kart-team`：
+  - 團隊賽結束後，新的人才進房，另一位在結算時重新整理。
+  - 兩頁都把比賽字串（`messages.ts`、`i18n.team.ts`，build 後是 `messages-*`、`i18n.team-*` chunk）延後 10 秒，模擬慢網路下閒置預取（§29 的比賽畫面、卡丁車等待室）還沒到的情況。
+  - 結算面板一出現就讀文字：要有「… wins, x to y」和 3 行「隊名 · …」，不能有 `games.kart.`。
+  - 修正前（只還原 src／shared，測試不變）會失敗，面板讀到 `games.kart.result.blueWon#1PPepper (CPU)WinnerScore: 10games.kart.note.blueTime…`。修正後通過。
+  - 沒有延後時，修正前也會通過：本機閒置很快就到，字串在面板出現前就註冊好了。所以正式站才會在慢的時候出現這個問題，而且之後沒有東西觸發重畫，key 就一直留著。
 ## 35. 字型提早抓：陞官圖毛筆字從等待室就抓、首頁字型與 entry 一起抓、卡丁車號碼等 Saira 到了重畫（2026-12-23，`perf/font-early`）
 
 **問題（字型與圖片載入審查線找到）**

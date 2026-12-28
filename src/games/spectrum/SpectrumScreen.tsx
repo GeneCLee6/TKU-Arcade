@@ -13,7 +13,7 @@ import { lazyFrom } from '../../lib/preload.ts'
 import { useReducedMotion } from '../../lib/useMediaQuery.ts'
 import { SLANT } from '../../styles/esports.ts'
 import { color, fontSize, space } from '../../styles/tokens.ts'
-import { fetchAlsoAhead } from '../screenAhead.ts'
+import { fetchAlsoAhead, fetchAlsoUnderWay } from '../screenAhead.ts'
 import type { GameScreenProps } from '../screens.ts'
 import { AnswerCards } from './AnswerCards.tsx'
 import { AnswerForm } from './AnswerForm.tsx'
@@ -38,6 +38,8 @@ import { PhaseBar, TableSection as Section, Ticker } from '../../components/tabl
 const RoundReveal = lazyFrom(revealChunk, (module) => module.RoundReveal)
 const OrderList = lazyFrom(orderChunk, (module) => module.OrderList)
 fetchAlsoAhead('spectrum', fetchLaterParts)
+// 2026-12-28 (§34): and with the screen for a room joined under way, which may be past answering
+fetchAlsoUnderWay('spectrum', fetchLaterParts)
 
 /** If the room never answers a guess or "next", the button comes back after this */
 const ANSWER_WAIT_MS = 4000
@@ -51,9 +53,11 @@ export default function SpectrumScreen({ room, game }: GameScreenProps) {
   const reducedMotion = useReducedMotion()
   const role = roleOf(view)
   const own = ownAnswer(view)
-  // §33: a game joined under way fetches the later parts at idle; at once if the round is past that
+  // §33: a game joined under way fetches the later parts at idle; at once if the round is past that.
+  // 2026-12-28 (§34): at once means as the screen first draws, not after its first paint
   const later = view.phase === 'guessing' || view.phase === 'reveal' || view.phase === 'over'
-  useEffect(() => (later ? fetchLaterParts() : whenIdle(fetchLaterParts)), [later])
+  if (later) fetchLaterParts()
+  useEffect(() => (later ? undefined : whenIdle(fetchLaterParts)), [later])
 
   const members = Object.values(room.view.members)
   const nameOf = (seat: SeatId) =>
@@ -105,7 +109,24 @@ export default function SpectrumScreen({ room, game }: GameScreenProps) {
   const shown = view.phase === 'reveal' || view.phase === 'over'
   const animate = shown && opened !== `${view.round}:${view.phase}` && !reducedMotion
   const marks = view.answerers.length
-  const held = useHold(game.over && animate ? `${view.round}:${view.topic?.id}` : null, marks * STAGGER_MS + 900)
+  // 2026-12-28 (docs/BOARD-PERF.md §34): the last round's hold counts from the reveal being here, so
+  // that the result never comes up before the marks have risen. Until then it holds too; a reveal
+  // that cannot load lets the result come (its boundary shows nothing)
+  const [revealHere, setRevealHere] = useState(() => revealChunk.peek() !== null)
+  useEffect(() => {
+    if (revealHere || !shown) return undefined
+    let live = true
+    const here = () => {
+      if (live) setRevealHere(true)
+    }
+    revealChunk.load().then(here, here)
+    return () => {
+      live = false
+    }
+  }, [revealHere, shown])
+  const holding = game.over && animate
+  const rising = useHold(holding && revealHere ? `${view.round}:${view.topic?.id}` : null, marks * STAGGER_MS + 900)
+  const held = (holding && !revealHere) || rising
 
   const prompt = promptKey(view)
   const seatDetail = (member: RoomMember) => {
