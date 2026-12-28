@@ -36,6 +36,7 @@ import { HARBOUR_SCALE } from '../../../shared/kart/tracks/harbour.ts'
 import { harbourScene, kartScene, kartThemes, waterScene } from '../../styles/kartTokens.ts'
 import { grain, painted } from './textures.ts'
 import { buildWater } from './seaWater.ts'
+import { moving } from './still.ts'
 import type { ArtKit } from './trackArt.ts'
 
 /** Metres, from the drawn units the layout and the scenery are placed in */
@@ -472,7 +473,7 @@ export function buildHarbour(kit: ArtKit): { update(seconds: number): void } {
       forceSinglePass: true,
     }),
   )
-  const beams = new Group()
+  const beams = moving(new Group())
   for (const turn of [0, Math.PI]) {
     const beam = new Mesh(beamGeometry, beamMaterial)
     beam.rotation.y = turn

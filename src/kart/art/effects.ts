@@ -284,6 +284,10 @@ export function createKartEffects(
   const puffs: Particle[] = []
   for (let index = 0; index < PUFFS; index++) puffs.push(particle(PUFF_LIFE))
   let nextPuff = 0
+  /** Whether any puff, spark or jet may still be alive (§75): set when one is thrown, cleared once all have died */
+  let puffsLive = false
+  let sparksLive = false
+  let jetsLive = false
   let puffDue = 0
 
   // ── Sparks: small bright dots thrown out sideways and back, falling ──
@@ -488,6 +492,9 @@ export function createKartEffects(
     jets.push(jet)
   }
   let nextJet = 0
+  /** The boost style the jets' and the flames' colours were last set from (§75) */
+  let jetStyle: (typeof BOOST_FX)[keyof typeof BOOST_FX] | null = null
+  let flameStyle: (typeof BOOST_FX)[keyof typeof BOOST_FX] | null = null
   let jetDue = 0
 
   // ── The ring of light on the road when a boost fires ──
@@ -571,6 +578,7 @@ export function createKartEffects(
   ) => {
     const spark = sparks[nextSpark]!
     spark.age = 0
+    sparksLive = true
     // From the kart's frame (outward along x, back along +z) into the world's
     spark.vx = outward * frameCos - back * frameSin
     spark.vz = outward * frameSin + back * frameCos
@@ -741,6 +749,7 @@ export function createKartEffects(
         const corner = corners[nextPuff % corners.length]!
         const puff = puffs[nextPuff]!
         puff.age = 0
+        puffsLive = true
         puff.thick = smoking ? 0.45 + 0.55 * skid : 0.3
         // Out to the side the kart slides towards (the outside of the drift), and up
         const outward = -Math.sign(look.drift) * (smoking ? 1.2 + Math.random() * 2.2 : 0)
@@ -752,15 +761,21 @@ export function createKartEffects(
         puff.z = corner.z + (Math.random() - 0.5) * 0.5
         nextPuff = (nextPuff + 1) % PUFFS
       }
-      for (const puff of puffs) {
-        if (puff.age >= PUFF_LIFE) continue
-        puff.age += seconds
-        const share = Math.min(1, puff.age / PUFF_LIFE)
-        puff.x += puff.vx * seconds
-        puff.y += puff.vy * seconds
-        puff.z += puff.vz * seconds
-        puff.size = 0.9 + share * 3.6
-        puff.opacity = 0.8 * puff.thick * (1 - share) ** 1.4
+      // 2026-12-28 (docs/KART-PERF.md §75): the pools are walked only while one of them lives (most of
+      // a race, another racer's kart throws none): the same ones moved, the same ones drawn
+      if (puffsLive) {
+        puffsLive = false
+        for (const puff of puffs) {
+          if (puff.age >= PUFF_LIFE) continue
+          puff.age += seconds
+          const share = Math.min(1, puff.age / PUFF_LIFE)
+          puff.x += puff.vx * seconds
+          puff.y += puff.vy * seconds
+          puff.z += puff.vz * seconds
+          puff.size = 0.9 + share * 3.6
+          puff.opacity = 0.8 * puff.thick * (1 - share) ** 1.4
+          if (puff.age < PUFF_LIFE) puffsLive = true
+        }
       }
 
       // Sparks: thrown out of the drift's outside corner and back along the kart. Gold once the
@@ -828,14 +843,18 @@ export function createKartEffects(
           throwSpark(corner, (Math.random() - 0.5) * 5, 5 + Math.random() * 8, 0)
         }
       }
-      for (const spark of sparks) {
-        if (spark.age >= SPARK_LIFE) continue
-        spark.age += seconds
-        spark.vy -= 14 * seconds
-        spark.x += spark.vx * seconds
-        spark.z += spark.vz * seconds
-        spark.y = Math.max(0.12 + floor, spark.y + spark.vy * seconds)
-        spark.size = 0.17 * (1 - Math.min(1, spark.age / SPARK_LIFE)) + 0.04
+      if (sparksLive) {
+        sparksLive = false
+        for (const spark of sparks) {
+          if (spark.age >= SPARK_LIFE) continue
+          spark.age += seconds
+          spark.vy -= 14 * seconds
+          spark.x += spark.vx * seconds
+          spark.z += spark.vz * seconds
+          spark.y = Math.max(0.12 + floor, spark.y + spark.vy * seconds)
+          spark.size = 0.17 * (1 - Math.min(1, spark.age / SPARK_LIFE)) + 0.04
+          if (spark.age < SPARK_LIFE) sparksLive = true
+        }
       }
 
       // The ring spreads over the road and fades
@@ -865,9 +884,13 @@ export function createKartEffects(
         flash.visible = share < 1
       }
 
-      // The fire left behind the thrusters while a boost runs, in the boost's colours
-      jetColours[0]!.set(style.core)
-      jetColours[1]!.set(style.flame)
+      // The fire left behind the thrusters while a boost runs, in the boost's colours. 2026-12-28
+      // (docs/KART-PERF.md §75): written when the boost's style changes, not parsed afresh every frame
+      if (jetStyle !== style) {
+        jetColours[0]!.set(style.core)
+        jetColours[1]!.set(style.flame)
+        jetStyle = style
+      }
       if (look.boosting)
         jetDue +=
           JET_RATE *
@@ -883,6 +906,7 @@ export function createKartEffects(
         const from = toWorldInto(mouthAt, pose, tx, tz + 0.2)
         const jet = jets[nextJet]!
         jet.age = Math.random() * 0.06
+        jetsLive = true
         // Thrown back out of the kart, a little spread; the kart drives away from it
         const back = 5 + Math.random() * 7
         const spread = (Math.random() - 0.5) * 1.6
@@ -896,29 +920,39 @@ export function createKartEffects(
         jet.z = from.z
         nextJet = (nextJet + 1) % JETS
       }
-      for (const jet of jets) {
-        if (jet.age >= JET_LIFE) continue
-        jet.age += seconds
-        const share = Math.min(1, jet.age / JET_LIFE)
-        jet.x += jet.vx * seconds
-        jet.y += jet.vy * seconds
-        jet.z += jet.vz * seconds
-        jet.size = jet.base * (1 - share * 0.85)
+      if (jetsLive) {
+        jetsLive = false
+        for (const jet of jets) {
+          if (jet.age >= JET_LIFE) continue
+          jet.age += seconds
+          const share = Math.min(1, jet.age / JET_LIFE)
+          jet.x += jet.vx * seconds
+          jet.y += jet.vy * seconds
+          jet.z += jet.vz * seconds
+          jet.size = jet.base * (1 - share * 0.85)
+          if (jet.age < JET_LIFE) jetsLive = true
+        }
       }
       // This frame's particles, as many draws as there are batches: what is still alive
       smoke.begin()
-      for (const puff of puffs) {
-        if (puff.age < PUFF_LIFE) smoke.add(puff.x, puff.y, puff.z, puff.size, smokeColour, puff.opacity)
+      if (puffsLive) {
+        for (const puff of puffs) {
+          if (puff.age < PUFF_LIFE) smoke.add(puff.x, puff.y, puff.z, puff.size, smokeColour, puff.opacity)
+        }
       }
       smoke.end()
       glowing.begin()
-      for (const spark of sparks) {
-        if (spark.age < SPARK_LIFE)
-          glowing.add(spark.x, spark.y, spark.z, spark.size, sparkColours[spark.colour]!, 1)
+      if (sparksLive) {
+        for (const spark of sparks) {
+          if (spark.age < SPARK_LIFE)
+            glowing.add(spark.x, spark.y, spark.z, spark.size, sparkColours[spark.colour]!, 1)
+        }
       }
-      for (const jet of jets) {
-        if (jet.age < JET_LIFE)
-          glowing.add(jet.x, jet.y, jet.z, jet.size, jetColours[jet.colour]!, JET_OPACITY)
+      if (jetsLive) {
+        for (const jet of jets) {
+          if (jet.age < JET_LIFE)
+            glowing.add(jet.x, jet.y, jet.z, jet.size, jetColours[jet.colour]!, JET_OPACITY)
+        }
       }
       glowing.end()
 
@@ -930,9 +964,12 @@ export function createKartEffects(
         flicker += seconds
         flameUniforms.time.value = flicker % 100
         flameUniforms.lit.value = lit
-        flameUniforms.core.value.set(style.core)
-        flameUniforms.flame.value.set(style.flame)
-        flameUniforms.tip.value.set(style.tip)
+        if (flameStyle !== style) {
+          flameUniforms.core.value.set(style.core)
+          flameUniforms.flame.value.set(style.flame)
+          flameUniforms.tip.value.set(style.tip)
+          flameStyle = style
+        }
         const burst = 1 + (0.5 + 0.7 * burstPower) * (1 - burstAge / BURST_SECONDS)
         const length = FLAME_LENGTH * flameSize * style.length * burst * (0.4 + 0.6 * lit)
         const girth = FLAME_GIRTH * flameSize * style.girth * (1 + (burst - 1) * 0.4)

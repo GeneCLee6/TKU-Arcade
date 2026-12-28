@@ -1600,7 +1600,9 @@ function runSpikeLoop(
   scene
     .prewarm(
       {
-        karts: net ? net.others() : [],
+        // 2026-12-28 (docs/KART-PERF.md §75): as they stand now, kept apart: `others` writes its karts
+        // afresh each frame, and the warming reads these over several
+        karts: net ? net.others().map((one) => ({ ...one, look: { ...one.look } })) : [],
         items: net?.itemRace?.() ?? false,
         ghost:
           fixedGhost !== undefined

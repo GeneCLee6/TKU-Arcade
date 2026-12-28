@@ -56,6 +56,7 @@ import {
 } from './textures.ts'
 import { forwardId } from '../../../shared/kart/tracks/reverseId.ts'
 import { raceTrack } from '../../../shared/kart/tracks/registry.ts'
+import { freezeStill } from './still.ts'
 
 /** How much the art does: set by the quality option (quality.ts) */
 export interface ArtLevel {
@@ -1130,6 +1131,9 @@ export function* trackArtSteps(
       object.customDepthMaterial = depth
     })
   }
+
+  // 2026-12-28 (docs/KART-PERF.md §75): what never moves keeps its matrix from now on (still.ts)
+  freezeStill(group)
 
   return {
     group,
