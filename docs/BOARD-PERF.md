@@ -1565,3 +1565,23 @@ npm run perf:census -- --cache warm --games promotion,odd-word,spectrum
   - 第一組被拆掉後，第二、三組的 DOM 元素和裡面的牌都是同一個。
   - 用位置當 key 時，這個測試會失敗。
 - 原本各遊戲 Screen 測試傳的 `timers: []` 拿掉；陞官圖完整版的倒數測試改成用 provider 提供。
+- e2e（build 後的 preview）：smoke、rooms-i3、palace、tiles、holdem，12 個全過。
+- budget：大廳 100.0 kB，沒變（上限 103）；各遊戲首屏的變動都在 ±0.1 kB 以內。
+
+**前後**（宮廷，3 個電腦玩家；修正後 → 修正前 → 修正前 → 修正後，各一輪）
+
+| 量法 | 修正前 | 修正後 |
+| --- | --- | --- |
+| `perf:idle --screen fhd`：400 幀（約 7 秒）內的 script，ms | 15、14 | 15、17 |
+| `perf:idle` 手機 4×：script，ms | 134、126 | 202、146 |
+| `perf:idle` 手機 4×：style，ms | 200、117 | 186、138 |
+| `perf:board --screens fhd`：INP，ms | 80、128 | 96、88 |
+| `perf:board`：> 33 ms 的幀 | 6/579、7/553 | 3/545、3/523 |
+
+- **看不出差別**：script 時間沒有一致的下降，都在場次起伏的範圍內。手機第一輪的 202 ms 比其他三輪高，第二輪就回到 146 ms。
+- **原因**：這兩支腳本量的窗口裡，伺服器訊息不多。
+  - `perf:idle` 在電腦上 7 秒只有約 15 ms script，表示這段時間幾乎沒有 patch 進來：輪到 Ann 時，電腦玩家都在等她。
+  - `perf:board` 量的是點按，每次點按頂多連帶一則 timer 訊息。
+  - 每次省下的是「整個畫面再畫一次」，電腦上估約 2–8 ms，被場次起伏蓋過了。
+- **要量出差別**：得用旁觀者看 3 個電腦玩家連續出手的情境，數每則 timer 訊息的 render 次數。這個目前沒有腳本。
+- **確定的事**：修正後 timer 訊息不會讓 Screen 重繪，有單元測試保證；`perf:board` 的 INP 和長幀沒有變差。
