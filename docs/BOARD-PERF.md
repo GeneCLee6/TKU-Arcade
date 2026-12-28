@@ -1393,3 +1393,44 @@ B＝`svg[viewBox="0 0 340 340"] *{animation:none!important}`。停在首頁，A�
 省了約 3–7%（每個動作 0.01–0.03 ms）。和審查時估的一樣：這一段本來就不到 1 ms，比網路來回（台灣到 Cloudflare 約 40 ms）小得多，玩的人感覺不到；改它是因為不改行為、又少做事。p99 前後在雜訊範圍內（1.1–1.6 ms）。
 
 **還沒做的**：`playAction` 每個動作仍會 `structuredClone` 整份局面（讓出錯的模組改不到原本的局面）。這讓新舊局面不共用物件，所以 diff 還是要深比整個畫面。要省這一段，得改成模組保證不改輸入，不在這次範圍內。
+
+## 39. 倒數訊息不再讓遊戲畫面重繪；電腦玩家的名字沿用；表情層與牌陣的牌組只在有變時才重繪（2026-12-28，`perf/room-renders`）
+
+**問題**（重繪範圍審查找到；§36 留給還開著的 PR）
+1. **倒數訊息讓整個畫面重繪（確定）**
+   - 伺服器每一步先送 `patch`；倒數有變的話（13 款桌遊有倒數：宮廷的回應窗口、德州的出手時限、逾時動作、電腦玩家的每一步……），緊接著再送一則 `timer`。
+   - `timers` 放在 `RoomPage` 的 `parts` 裡，所以 timer 訊息一到，`parts` 就換新。整個遊戲 Screen、`GameLayout`、`RoomInPlay`、紀錄面板會用跟上一次一樣的狀態再重繪一次，大約 150–400 個元件。
+2. **電腦玩家的名字每次都產生新物件（確定）**
+   - `withBotNames` 每次都建一份新的 `members`，電腦玩家的物件也是新的。即使成員沒變，`room.view.members` 每一步都是新物件，所以任何以成員為依據的 memo 都沒辦法生效。
+3. **表情層每一步都重繪（確定）**
+   - `SocialLayer` 拿的是整個 `view`，所以每一步都重繪（表情按鈕、泡泡層），但它其實只用到成員、遊戲和狀態。
+4. **牌陣的牌組用位置當 key（確定）**
+   - 社辦牌陣桌上的牌組用位置當 key。拆掉或合併中間一組時，後面每一組和組裡的牌都會卸下再重建。正在出牌的人每重排一次，所有人的畫面都會這樣重建一次。
+
+**修法（外觀與行為都不變）**
+1. **倒數改放獨立的 context**：`timers` 移出 `parts`，改放在 `src/components/roomTimers.ts`（`RoomTimersContext`），跟 §15 處理聊天的做法一樣，由 `RoomPage` 提供。只有 4 個地方讀它：
+   - `GameLayout` 手機版的 `UrgentParts`
+   - `RoomInPlay` 的倒數和輪到誰的光圈
+   - 陞官圖完整版待決定卡片上的倒數。這裡改成卡片裡的小元件 `DecisionCountdown` 自己讀，所以 `FullScreen` 和 `DecisionPrompt` 都不會因為倒數而重繪。
+   - 沒有 provider 時（重播、各遊戲的元件測試）沒有倒數，跟重播原本的行為一樣，所以 `ReplayPage` 不用再傳 `timers: []`。
+2. **電腦玩家的名字沿用**：`withBotNames` 用 WeakMap 記住「這份 `members` 物件改好名字的結果」。patch 沒動到成員時，`members` 還是同一個物件，就直接沿用同一份結果。
+   - 每次仍會重算名字並比對：換語言、或遊戲字串剛載入時，名字會不一樣，這時就重建。
+   - 外層的 `view` 照舊每次換新。
+3. **表情層只拿要用的欄位**：`SocialLayer` 改成拿 `members`、`gameId`、`status`，並包 `memo`。
+   - `RoomPage` 傳給它的 `view.members` 是 patch 後的原物件，沒動到就不會換。
+   - `react`、`sendProfile`、`slot` 本來就是穩定的。
+4. **牌組用自己的牌當 key**：牌組改用組裡的第一張牌當 key。一張牌只會在一組裡，所以不會重複；空的組退回用位置。牌沒有進場動畫，所以外觀不變。
+
+**測試**
+- `tests/pages/RoomPage.test.tsx`「does not draw the game again for a countdown」：
+  - 連續收 3 則 timer 訊息、再收一則清空的，倒數照樣出現和消失，陞官圖 Screen 的 render 次數不變。
+  - 遊戲狀態改變時照樣重繪。
+  - 修正前這個測試會失敗。
+- `tests/lib/memberName.test.ts`：
+  - 成員沒變時，`members` 和電腦玩家的物件是同一個；
+  - 成員變了、或換語言時，會重建；
+  - 沒有電腦玩家時，原樣回傳。
+- `tests/games/tiles/TilesScreen.test.tsx`：
+  - 第一組被拆掉後，第二、三組的 DOM 元素和裡面的牌都是同一個。
+  - 用位置當 key 時，這個測試會失敗。
+- 原本各遊戲 Screen 測試傳的 `timers: []` 拿掉；陞官圖完整版的倒數測試改成用 provider 提供。
