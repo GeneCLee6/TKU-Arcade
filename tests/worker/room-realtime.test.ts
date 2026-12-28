@@ -20,7 +20,7 @@ import {
   type RoomView,
   type ServerMessage,
 } from '../../shared/protocol.ts'
-import { RoomHost } from '../../worker/room-host.ts'
+import { ACTIVITY_SAVE_MS, RoomHost } from '../../worker/room-host.ts'
 import { RelayBatcher } from '../../worker/relay-batch.ts'
 import { eachRelayed, RELAY_BATCH } from '../../shared/relayBatch.ts'
 import { bytes, driveFrames } from '../kart/raceDriver.ts'
@@ -45,9 +45,9 @@ class Client {
   send(message: unknown) {
     this.world.host.message(this.conn, JSON.stringify(message))
   }
-  frame(frame: KartFrame) {
+  frame(frame: KartFrame): boolean {
     const data = bytes(frame)
-    this.world.host.binary(
+    return this.world.host.binary(
       this.conn,
       data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer,
     )
@@ -194,6 +194,61 @@ describe('a real-time game in a room (e2-t11)', () => {
     xia.send({ t: 'start' })
     xia.frame(frame)
     expect(xia.closed).toBe(CloseCode.badMessage)
+  })
+})
+
+// 2026-12-28 (docs/KART-NETCODE.md §34): RoomDO settles (the lobby, the alarm) only after a frame
+// that may have changed the room
+describe('what a frame says it did', () => {
+  it('changed the room exactly when it moved the game on, stored or dropped something', () => {
+    const { world, ann, bob } = kartRoom(1)
+    ann.send({ t: 'action', action: { t: 'loaded' } })
+    bob.send({ t: 'action', action: { t: 'loaded' } })
+    const goAt = ann.race.goAt as number
+    world.clock = goAt
+    world.host.sweep()
+    const track = raceTrack('riverside')!
+    const annFrames = driveFrames(track, 0)
+    const bobFrames = driveFrames(track, 1, 2.4)
+    const patches = () => bob.received.filter((message) => message.t === 'patch').length
+    const answers = { changed: 0, quiet: 0 }
+    for (let i = 0; i < 3000 && !ann.view?.game?.over; i++) {
+      const a = annFrames.next().value as KartFrame
+      world.clock = goAt + (a.tick / 60) * 1000
+      for (const [who, frame] of [
+        [ann, a],
+        [bob, bobFrames.next().value as KartFrame],
+      ] as const) {
+        const before = patches()
+        const changed = who.frame(frame)
+        expect(changed).toBe(patches() > before)
+        answers[changed ? 'changed' : 'quiet']++
+      }
+    }
+    expect(ann.view?.game?.over).toBe(true)
+    expect(answers.changed).toBeGreaterThan(0)
+    expect(answers.quiet).toBeGreaterThan(answers.changed * 50)
+
+    // A clock ping changes nothing; a frame in a turn-based room drops the socket
+    const ping = new Uint8Array(CLOCK_PING_BYTES)
+    ping[0] = CLOCK_FRAME
+    expect(world.host.binary(ann.conn, ping.buffer)).toBe(false)
+    const turnBased = new World({ tictactoe: ticTacToe as unknown as AnyGameModule })
+    expect(turnBased.host.create('abcdefghij', 'tictactoe', undefined, false)).toBe(true)
+    const xia = turnBased.join('Xia')
+    turnBased.join('Ou')
+    xia.send({ t: 'start' })
+    expect(xia.frame(driveFrames(track, 0).next().value as KartFrame)).toBe(true)
+  })
+
+  it('stored the activity time when it was due, which moves the clean-up', () => {
+    // While loading, a frame is only passed on
+    const { world, ann } = kartRoom(1)
+    const frames = driveFrames(raceTrack('riverside')!, 0)
+    expect(ann.frame(frames.next().value as KartFrame)).toBe(false)
+    world.clock += ACTIVITY_SAVE_MS
+    expect(ann.frame(frames.next().value as KartFrame)).toBe(true)
+    expect(ann.frame(frames.next().value as KartFrame)).toBe(false)
   })
 })
 
