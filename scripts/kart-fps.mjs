@@ -174,6 +174,9 @@ const profileSeconds = Number(option('profile', '0'))
 const [netRtt, netJitter] = option('net', '0,0').split(',').map(Number)
 // With `--profile`: who calls these functions (comma separated), by their self time
 const callersOf = option('callers', '').split(',').filter(Boolean)
+// 2026-12-28 (docs/KART-PERF.md §73): `--profile-out file.cpuprofile` also keeps the raw profile, for
+// scripts/kart-profile-parts.mjs (the race frame's time by part: physics, bots, remotes, three.js...)
+const profileOut = option('profile-out', '')
 // 2026-11-30 (docs/KART-PERF.md §19): `--heap 15` a sampling heap profile (CDP HeapProfiler) of that
 // many race seconds from 20 s after GO: what the race allocates a second, by function; `--moments`
 // a CPU profile from the start button to 2 s after GO, cut to the load's longest frame and GO's frame
@@ -756,6 +759,7 @@ async function profileRace(page, cdp) {
   await cdp.send('Profiler.start')
   await page.waitForTimeout(profileSeconds * 1000)
   const { profile } = await cdp.send('Profiler.stop')
+  if (profileOut) writeFileSync(profileOut, JSON.stringify(profile))
   const seconds = (profile.endTime - profile.startTime) / 1e6
   const nodes = new Map(profile.nodes.map((node) => [node.id, node]))
   const parent = new Map()
