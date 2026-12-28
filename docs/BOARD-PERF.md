@@ -1159,3 +1159,38 @@ B＝`svg[viewBox="0 0 340 340"] *{animation:none!important}`。停在首頁，A�
 - 電腦上 10 ms 還感覺不太出來，但聊天熱絡時會疊上遊戲本身的那一幀。修正後，長時間玩同一間房，每則訊息的成本跟剛開房時一樣。
 - 風箏（kite）遊戲中聊天是鎖的，沒辦法灌，所以 `perf:chat` 的預設遊戲改成 `promotion,traders`。
 - e2e：rooms-i3、bluff、traders。
+
+## 32. 卡丁車與光譜的首屏：比賽／觀戰的字串與揭曉畫面移出（2026-12-23，`perf/kart-spectrum-first-screen`）
+
+**問題（首屏審查第 1、2 項）**
+- 卡丁車：`KartScreen` 靜態帶 `src/games/kart/messages.ts`，也就是比賽、觀戰、隊伍的字串，而且中英兩種語言一起（約 3.4 + 1.2 kB）。等待室本身只用到其中 12 個 key。
+- 光譜：`RoundReveal`（含 `NumberLine`）和 `OrderList` 靜態跟著 `SpectrumScreen` 進首屏，但它們要到猜題／揭曉才出現。
+
+**修法（外觀不變）**
+- 卡丁車：
+  - KartScreen 用到的 12 個 key（error.phase、error.badAction、result.won、note.time、note.out、race.loading、result.garage、result.garageClose、watch.spectating、watch.live、replay.watch、highlights.watch）從 `i18n.screen.ts`／`i18n.watch.ts` 移到 `shared/games/kart/i18n.room.{en,zh-TW}.ts`，字不變。
+  - `src/games/kart/roomStrings.ts` 用 `registerLanguageParts` 只載當下語言；`screens.ts` 載 KartScreen 時一起抓，兩者都到才畫（跟陞官圖的做法一樣）。切換語言時 `t.ts` 先載另一種再換。
+  - `KartScreen` 不再 import `messages.ts`；改由 lazy 的 `Standings.tsx`（以及原本就 import 的比賽、觀戰、重播 chunk）帶。`messages.ts` 也註冊 `i18n.room` 的兩種語言，比賽畫面裡照舊兩種都有。
+  - `check-budget.mjs` 的 `SCREEN_LANGUAGE_PARTS` 加上 KartScreen 的 `i18n.room`；`screenMessages.ts`（伺服器與 check-i18n 用的總表）也加上。
+- 光譜：
+  - `src/games/spectrum/laterParts.ts`：`revealChunk`、`orderChunk`（`preload`），畫面用 `lazyFrom`，chunk 已到就同步畫，不經 Suspense。
+  - 何時抓：在等待室由 `fetchAlsoAhead('spectrum')` 跟著畫面一起抓；畫面掛上後閒置抓（`whenIdle`）；直接開在猜題、揭曉或結算的房間立刻抓。兩者外面各包一層 `<Suspense fallback={null}>`，只在網路極慢時用到。
+  - `STAGGER_MS` 移到 `numberLine.ts`，畫面算延遲不必帶 `NumberLine`。
+
+**前後**（`npm run budget`，zh-TW，gzip）
+
+| 首屏 | 修正前（CI，da7221c4） | 修正後 |
+| --- | --- | --- |
+| 卡丁車 KartScreen | 142.9 kB（warn） | 138.4 kB |
+| 光譜 SpectrumScreen | 141.1 kB（warn） | 139.3 kB，首次繪製後 +3.9 kB |
+
+- 其他遊戲與大廳不變（大廳 100.0 kB）。
+
+**驗證**
+- 單元：
+  - `tests/games/kartRoomStrings.test.ts`：KartScreen 用到的 `games.kart.*` 都在 `i18n.room` 裡、不 import `messages.ts`；中英 key 相同；中英文都載得到、字和原本一樣。
+  - `tests/games/spectrum/laterParts.test.ts`：畫面掛上前兩個 chunk 都還沒抓，`fetchAhead('spectrum')` 後兩個都到。
+  - 測試的 `tests/setup.ts` 先載 `kart-room` 兩種語言（跟其他語言 part 一樣），RoomPage 測試切語言時不必等。
+- e2e：
+  - `kart-spike` 41 passed（逐行）、`kart-online`。
+  - `spectrum`：第 1 回合按下確認前，四個人的頁面都已抓到 `RoundReveal` 和 `OrderList`（Resource Timing），揭曉時直接畫，不會空一下。

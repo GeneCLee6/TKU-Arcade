@@ -2,6 +2,12 @@
 import type { SeatId } from '../../../shared/games/types.ts'
 import type { SpectrumAnswererView, SpectrumReveal } from '../../../shared/games/spectrum/types.ts'
 
+/**
+ * Between one mark rising and the next (NumberLine.tsx). 2026-12-23 (docs/BOARD-PERF.md §32): here, so
+ * that the screen's first chunk can time the reveal without the line's drawing
+ */
+export const STAGGER_MS = 180
+
 /** What the guesser said about one answer: the largest, the smallest, or a place in the order */
 export type GuessPick = 'max' | 'min' | number | null
 

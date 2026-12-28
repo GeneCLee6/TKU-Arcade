@@ -18,7 +18,6 @@ import { memberName } from '../../lib/memberName.ts'
 import { useMainFlag } from '../../lib/pageFlags.ts'
 import { space } from '../../styles/tokens.ts'
 import type { GameScreenProps } from '../screens.ts'
-import './messages.ts'
 import { useRaceRecorder } from './useRaceRecorder.ts'
 import { useRoomBots } from './useRoomBots.ts'
 

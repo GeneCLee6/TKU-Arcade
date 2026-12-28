@@ -148,6 +148,18 @@ test('four players play every round to the result', async ({ browser }) => {
     await largest.nth(0).click()
     await smallest.nth(1).click()
     await expect(largest.nth(0)).toHaveAttribute('aria-pressed', 'true')
+    if (round === 1) {
+      // 2026-12-23 (docs/BOARD-PERF.md §32): the reveal and the full order are chunks of their own,
+      // here on every screen before the reveal, so that it comes without a moment of nothing
+      for (const person of people) {
+        const fetched = await person.evaluate(() =>
+          ['RoundReveal', 'OrderList'].map((name) =>
+            performance.getEntriesByType('resource').some((entry) => entry.name.includes(name)),
+          ),
+        )
+        expect(fetched).toEqual([true, true])
+      }
+    }
     await confirm.click()
 
     // The reveal: every number on the line, right or wrong, chat open again

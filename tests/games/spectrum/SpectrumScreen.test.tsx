@@ -14,6 +14,7 @@ import type { RoomMember, RoomStatus } from '../../../shared/protocol.ts'
 import type { RoomParts } from '../../../src/components/GameLayout.tsx'
 import { ToastProvider } from '../../../src/components/Toast.tsx'
 import SpectrumScreen from '../../../src/games/spectrum/SpectrumScreen.tsx'
+import { orderChunk, revealChunk } from '../../../src/games/spectrum/laterParts.ts'
 import { setLanguage } from '../../../src/i18n/t.ts'
 import { MemoryRouter } from '../../../src/lib/router.tsx'
 import { stubDialog } from '../../lib/stubDialog.ts'
@@ -104,6 +105,13 @@ function show(state: SpectrumState, seat: number | null) {
 vi.setConfig({ testTimeout: 30_000 })
 
 beforeAll(() => stubDialog())
+// 2026-12-23 (docs/BOARD-PERF.md §32): the reveal and the ordering are chunks of their own, here as
+// the screen fetches them ahead: once in, they show at once, with no loading moment (the reveal's
+// tests below read them in the same render)
+beforeAll(async () => {
+  await revealChunk.load()
+  await orderChunk.load()
+})
 
 beforeEach(() => {
   setLanguage('en')

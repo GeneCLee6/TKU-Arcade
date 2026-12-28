@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import styled from 'styled-components'
 import type { SeatId } from '../../../shared/games/types.ts'
 import type { SpectrumAction, SpectrumView } from '../../../shared/games/spectrum/types.ts'
@@ -8,16 +8,18 @@ import { GameLayout } from '../../components/GameLayout.tsx'
 import { TableCaption } from '../../components/LateParts.tsx'
 import { Heading } from '../../components/roomParts.ts'
 import { useT } from '../../i18n/useT.ts'
+import { whenIdle } from '../../lib/idle.ts'
+import { lazyFrom } from '../../lib/preload.ts'
 import { useReducedMotion } from '../../lib/useMediaQuery.ts'
 import { SLANT } from '../../styles/esports.ts'
 import { color, fontSize, space } from '../../styles/tokens.ts'
+import { fetchAlsoAhead } from '../screenAhead.ts'
 import type { GameScreenProps } from '../screens.ts'
 import { AnswerCards } from './AnswerCards.tsx'
 import { AnswerForm } from './AnswerForm.tsx'
 import { AnswerProgress } from './AnswerProgress.tsx'
-import { STAGGER_MS } from './NumberLine.tsx'
-import { OrderList } from './OrderList.tsx'
-import { RoundReveal } from './RoundReveal.tsx'
+import { fetchLaterParts, orderChunk, revealChunk } from './laterParts.ts'
+import { STAGGER_MS } from './numberLine.ts'
 import { Scoreboard } from './Scoreboard.tsx'
 import { SecretNumber } from './SecretNumber.tsx'
 import {
@@ -32,6 +34,11 @@ import { TopicCard } from './TopicCard.tsx'
 import { TopicChoice } from './TopicChoice.tsx'
 import { PhaseBar, TableSection as Section, Ticker } from '../../components/table/tableKit.ts'
 
+// 2026-12-23 (docs/BOARD-PERF.md §32): the reveal and the ordering, each its own chunk (laterParts.ts)
+const RoundReveal = lazyFrom(revealChunk, (module) => module.RoundReveal)
+const OrderList = lazyFrom(orderChunk, (module) => module.OrderList)
+fetchAlsoAhead('spectrum', fetchLaterParts)
+
 /** If the room never answers a guess or "next", the button comes back after this */
 const ANSWER_WAIT_MS = 4000
 const NO_PICKS: GuessPicks = { max: null, min: null }
@@ -44,6 +51,9 @@ export default function SpectrumScreen({ room, game }: GameScreenProps) {
   const reducedMotion = useReducedMotion()
   const role = roleOf(view)
   const own = ownAnswer(view)
+  // §32: a game joined under way fetches the later parts at idle; at once if the round is past that
+  const later = view.phase === 'guessing' || view.phase === 'reveal' || view.phase === 'over'
+  useEffect(() => (later ? fetchLaterParts() : whenIdle(fetchLaterParts)), [later])
 
   const members = Object.values(room.view.members)
   const nameOf = (seat: SeatId) =>
@@ -205,18 +215,20 @@ export default function SpectrumScreen({ room, game }: GameScreenProps) {
               <Section aria-labelledby="spectrum-order-heading">
                 <Heading id="spectrum-order-heading">{t('games.spectrum.ui.answers')}</Heading>
                 <Body>{t('games.spectrum.ui.orderHint')}</Body>
-                <OrderList
-                  low={view.topic.low}
-                  high={view.topic.high}
-                  items={playing.map((answerer) => ({
-                    seat: answerer.seat,
-                    name: nameOf(answerer.seat),
-                    text: answerer.text ?? '',
-                  }))}
-                  order={order}
-                  onChange={(seats) => setOrdered({ round: view.round, seats })}
-                  disabled={asked}
-                />
+                <Suspense fallback={null}>
+                  <OrderList
+                    low={view.topic.low}
+                    high={view.topic.high}
+                    items={playing.map((answerer) => ({
+                      seat: answerer.seat,
+                      name: nameOf(answerer.seat),
+                      text: answerer.text ?? '',
+                    }))}
+                    order={order}
+                    onChange={(seats) => setOrdered({ round: view.round, seats })}
+                    disabled={asked}
+                  />
+                </Suspense>
               </Section>
             ) : (
               <>
@@ -249,7 +261,11 @@ export default function SpectrumScreen({ room, game }: GameScreenProps) {
           </>
         )}
 
-        {shown && <RoundReveal view={view} nameOf={nameOf} animate={animate} />}
+        {shown && (
+          <Suspense fallback={null}>
+            <RoundReveal view={view} nameOf={nameOf} animate={animate} />
+          </Suspense>
+        )}
 
       </Stage>
     </GameLayout>
