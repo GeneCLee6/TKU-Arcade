@@ -84,7 +84,7 @@ function prefetchPodium(): void {
 // 2026-11-22: full screen (src/lib/fullscreen.ts), its button and words a small chunk of their own
 const FullscreenButton = lazy(() => import('../components/FullscreenButton.tsx'))
 
-// 2026-12-23 (docs/BOARD-PERF.md §34): the nickname's form, only for someone who has none yet: out of
+// 2026-12-23 (docs/BOARD-PERF.md §39): the nickname's form, only for someone who has none yet: out of
 // every game's first screen. Fetched as the room's summary is (RoomEntry), and shown with the card
 // once both are here, without a loading moment of its own (lazyFrom)
 const nicknameForm = preload(() => import('../components/NicknameForm.tsx'))
@@ -142,7 +142,7 @@ function RoomEntry({ id }: { id: string }) {
   // signed-in person is not asked for a nickname first
   const accountState = useAccount()
   const name = accountState?.account?.name ?? guestName
-  // §34: someone with no nickname kept will be asked for one: its form comes alongside the summary,
+  // §39: someone with no nickname kept will be asked for one: its form comes alongside the summary,
   // and the card waits for it under the same loading line. Not through Suspense: a fallback once
   // shown holds the card back 300 ms more (React's throttle). A form that cannot load lets the card
   // try, as any lazy part does
@@ -216,7 +216,7 @@ function RoomEntry({ id }: { id: string }) {
 
   const title = gameTitle(t, lookup.summary.gameId)
   if (name === null) {
-    // §34: the heading and the card together, the form already here (formHere); the boundary only
+    // §39: the heading and the card together, the form already here (formHere); the boundary only
     // for a form that could not load
     return (
       <Suspense fallback={<p role="status">{t('common.loading')}</p>}>

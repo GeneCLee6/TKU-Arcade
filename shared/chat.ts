@@ -25,6 +25,35 @@ export type ChatMessage = {
   at: number
 }
 
+/**
+ * 2026-12-28 (shared/protocol.ts 23.): the latest message a page has, as `join` names it, so that the
+ * room sends only what came after it. Both fields, so a message of another life of the room (ids
+ * start over when a room is made again) never passes for it
+ */
+export type ChatMark = { id: number; at: number }
+
+/** A `ChatMark` off the network; null for anything else */
+export function parseChatMark(value: unknown): ChatMark | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const { id, at } = value as Record<string, unknown>
+  return Number.isSafeInteger(id) && (id as number) > 0 && Number.isSafeInteger(at) && (at as number) >= 0
+    ? { id: id as number, at: at as number }
+    : null
+}
+
+/** The page's mark after a `chat` frame: the newest message it holds then; null when it holds none */
+export function nextChatMark(
+  mark: ChatMark | null,
+  messages: readonly ChatMessage[],
+  reset: boolean,
+): ChatMark | null {
+  let latest = reset ? null : mark
+  for (const message of messages) {
+    if (latest === null || message.id > latest.id) latest = { id: message.id, at: message.at }
+  }
+  return latest
+}
+
 // Control characters (but the newline) and the bidirectional overrides that could make text
 // render as something else (U+202A–202E, U+2066–2069)
 const UNSAFE_CHAT_CHARS = /[\p{Cc}\u202A-\u202E\u2066-\u2069]/gu

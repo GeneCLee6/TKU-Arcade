@@ -125,10 +125,16 @@
 //    that does not say so (one from before) gets one message per frame, as before. Clock answers are
 //    never held back, and a socket's held frames go out before any JSON message to it, so each
 //    socket still gets everything in the order the room sent it.
+// 23. Chat on coming back (2026-12-28, docs/BOARD-PERF.md §37). `join` may carry `chatSeen`, the
+//    newest chat message the page holds (`ChatMark`: its id and time). When the room still keeps
+//    that very message, the history after `welcome` is only what came after it, in chunks and
+//    without `reset` (nothing at all when nothing did); the page's list plus those is the room's
+//    list. Otherwise, and for a page that sends none (one from before, or a first join), the whole
+//    history goes as before, its first chunk with `reset`.
 //
 // A browser of another version is refused at the upgrade with CloseCode.versionMismatch and told to
 // reload. View types are `type` aliases, not interfaces, so they stay assignable to JsonValue.
-import { normalizeChatText, type ChatMessage } from './chat.ts'
+import { normalizeChatText, parseChatMark, type ChatMark, type ChatMessage } from './chat.ts'
 import { MAX_NAME_CHARS } from './names.ts'
 import { acceptableName } from './nickname.ts'
 import { parseProfileSummary, SOCIAL_REACTION_COUNT, type ProfileSummary } from './social.ts'
@@ -468,6 +474,8 @@ export type JoinMessage = {
   token: string | null
   password?: string
   session?: string
+  /** The newest chat message this page holds (23. above); absent: send the whole history */
+  chatSeen?: ChatMark
 }
 
 /** A room password's length, in characters (e1-t16) */
@@ -851,12 +859,15 @@ function parseClientBody(value: Record<string, unknown>): ClientBody | null {
       // A malformed session is a page without one: it only loses being delivered once
       const session =
         typeof value.session === 'string' && SESSION_PATTERN.test(value.session) ? value.session : null
+      // A malformed mark is a page without one: it gets the whole history, as before (23.)
+      const chatSeen = parseChatMark(value.chatSeen)
       return {
         t: 'join',
         name,
         token: isSeatToken(value.token) ? value.token : null,
         ...(password !== null ? { password } : {}),
         ...(session !== null ? { session } : {}),
+        ...(chatSeen !== null ? { chatSeen } : {}),
       }
     }
     case 'resync':

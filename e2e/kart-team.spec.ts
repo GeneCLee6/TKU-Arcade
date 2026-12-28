@@ -90,4 +90,34 @@ test('two people on opposite sides and a computer kart race a team race', async 
   ).toHaveCount(3)
   await expect(results.getByText(/(Sunset|Estuary) · finished in/).first()).toBeVisible()
   await expect(results.getByText('Score: 10', { exact: true })).toHaveCount(1)
+
+  // 2026-12-28 (docs/BOARD-PERF.md §34): one who comes in after the race, and one who reloads its
+  // results, read them in words too: the team result's strings are the room's, and neither page
+  // has loaded a race chunk to bring them
+  // The race's strings (src/games/kart/messages.ts, with the team's) held back, as on a slow line
+  // where the chunks fetched at idle (§29: the race view, the kart lobby) have not come yet
+  const raceStrings =
+    /(\/src\/games\/kart\/messages\.ts|\/shared\/games\/kart\/i18n\.team\.ts|\/assets\/(messages|i18n\.team)-[\w-]+\.js)(\?|$)/
+  const late = async (page: Page) =>
+    page.route(raceStrings, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 10_000))
+      await route.continue().catch(() => {})
+    })
+  const cy = await newPerson(browser, { viewport })
+  await late(cy)
+  await late(bob)
+  await cy.goto(`/r/${id}`)
+  await cy.getByRole('textbox', { name: 'Nickname' }).fill('Cy')
+  await cy.getByRole('textbox', { name: 'Nickname' }).press('Enter')
+  await bob.reload()
+  for (const page of [cy, bob]) {
+    // As the panel first comes, not later: the race chunks fetched at idle (§29) bring the words
+    // too, and the next redraw would read them
+    const panel = page.getByRole('region', { name: 'Results' })
+    await panel.waitFor({ state: 'attached', timeout: 30_000 })
+    const first = await panel.textContent()
+    expect(first).not.toContain('games.kart.')
+    expect(first).toMatch(/(Sunset|Estuary) wins, \d+ to \d+/)
+    expect(first?.match(/(Sunset|Estuary) · (finished in \d:\d\d\.\d{3}|did not finish)/g)).toHaveLength(3)
+  }
 })

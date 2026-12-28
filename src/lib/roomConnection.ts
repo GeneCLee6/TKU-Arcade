@@ -1,4 +1,4 @@
-import { isChatMessage } from '../../shared/chat.ts'
+import { isChatMessage, nextChatMark, type ChatMark } from '../../shared/chat.ts'
 import { readRoomPassword } from './roomPassword.ts'
 import {
   CloseCode,
@@ -236,6 +236,7 @@ function openRoomSocket(
   session: string,
   handlers: RoomSocketHandlers,
   resume = false,
+  chatSeen: ChatMark | null = null,
 ): RoomSocket {
   const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
   // `resume`: an attempt to come back after a drop, which the site's socket limit allows for
@@ -321,6 +322,8 @@ function openRoomSocket(
       token: readSeatToken(roomId),
       ...(password !== null ? { password } : {}),
       session,
+      // Only what came after it, when the room still has it (shared/protocol.ts 23.)
+      ...(chatSeen !== null ? { chatSeen } : {}),
     }
     sendRaw(JSON.stringify(join))
     // Without it the server closes the socket as stale
@@ -478,6 +481,15 @@ export function connectRoom(roomId: string, name: string, handlers: RoomHandlers
    */
   let outbox: { message: ClientMessage; at: number; sent: boolean }[] = []
   let ended = false
+  /**
+   * 2026-12-28: the newest chat message handed to `onChat` on any socket of this connection, for the
+   * next `join` (shared/protocol.ts 23.). Per connection: the page's list starts empty with it
+   */
+  let chatSeen: ChatMark | null = null
+  const onChat: RoomHandlers['onChat'] = (messages, reset) => {
+    chatSeen = nextChatMark(chatSeen, messages, reset)
+    handlers.onChat(messages, reset)
+  }
   /** When the page was last hidden; null while it is shown */
   let hiddenAt: number | null = document.visibilityState === 'hidden' ? Date.now() : null
 
@@ -488,8 +500,9 @@ export function connectRoom(roomId: string, name: string, handlers: RoomHandlers
       roomId,
       name,
       session,
-      { ...handlers, onWelcome, onAck, onClosed },
+      { ...handlers, onChat, onWelcome, onAck, onClosed },
       lostAt !== null,
+      chatSeen,
     )
   }
 

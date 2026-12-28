@@ -294,7 +294,7 @@ describe('joining', () => {
     expect(link.getAttribute('href')).toBe(`/api/auth/start?return=%2Fr%2F${ROOM}`)
   })
 
-  // 2026-12-23 (docs/BOARD-PERF.md §34): the form is a chunk of its own, fetched with the summary;
+  // 2026-12-23 (docs/BOARD-PERF.md §39): the form is a chunk of its own, fetched with the summary;
   // the heading and the card come together, the form never a moment after them
   it('shows the room’s heading only with the nickname’s form', async () => {
     stubSummary()
