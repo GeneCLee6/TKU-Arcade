@@ -14,4 +14,11 @@ export const messages: Record<keyof typeof en, string> = {
   'games.kart.watch.live': '即時觀戰',
   'games.kart.replay.watch': '看重播',
   'games.kart.highlights.watch': '看精華',
+  'games.kart.result.redWon': '夕照隊獲勝，{red} 比 {blue}',
+  'games.kart.result.blueWon': '河口隊獲勝，{blue} 比 {red}',
+  'games.kart.result.teamDraw': '沒有人完賽：兩隊都不算贏',
+  'games.kart.note.redTime': '夕照隊 · 完賽 {time}',
+  'games.kart.note.blueTime': '河口隊 · 完賽 {time}',
+  'games.kart.note.redOut': '夕照隊 · 未完賽（{laps} 圈）',
+  'games.kart.note.blueOut': '河口隊 · 未完賽（{laps} 圈）',
 }

@@ -268,6 +268,45 @@ export interface Ground {
 }
 
 /**
+ * The plain scan's nearest segment so far (groundAt on a track without branches): its numbers kept as
+ * they are found, the ground made once at the end (2026-11-30, docs/KART-PERF.md §16: it was a new
+ * object for every nearer segment, every physics step). One for the module: a query reads it before
+ * the next begins
+ */
+const nearest = { best: Infinity, y: 0, gx: 0, gz: 0, found: -1, foundT: 0 }
+
+function startNearest(points: readonly TerrainPoint[]): void {
+  nearest.best = Infinity
+  nearest.y = points[0]?.y ?? 0
+  nearest.gx = 0
+  nearest.gz = 0
+  nearest.found = -1
+  nearest.foundT = 0
+}
+
+/** Segment `index` (to the next point, round the loop) measured against the nearest so far */
+function nearerSegment(points: readonly TerrainPoint[], count: number, index: number, x: number, z: number): void {
+  const a = points[index]!
+  const b = points[(index + 1) % count]!
+  const sx = b.x - a.x
+  const sz = b.z - a.z
+  const lengthSq = sx * sx + sz * sz
+  if (lengthSq === 0) return
+  const t = Math.max(0, Math.min(1, ((x - a.x) * sx + (z - a.z) * sz) / lengthSq))
+  const px = a.x + sx * t
+  const pz = a.z + sz * t
+  const distance = (x - px) * (x - px) + (z - pz) * (z - pz)
+  if (distance >= nearest.best) return
+  nearest.best = distance
+  const rise = (b.y - a.y) / lengthSq
+  nearest.y = a.y + (b.y - a.y) * t
+  nearest.gx = rise * sx
+  nearest.gz = rise * sz
+  nearest.found = index
+  nearest.foundT = t
+}
+
+/**
  * The ground under (x, z): the height of the nearest centre-line segment, interpolated along it,
  * and that segment's slope. The road being flat across, the slope points along the road; a banked
  * road (2026-11-22) leans across, its height there moved by how far right of the centre line the
@@ -282,35 +321,20 @@ export function groundAt(terrain: Terrain, x: number, z: number, near?: number):
   if (terrain.forks) return groundOfRoads(terrain, terrain.forks, x, z)
   const { points } = terrain
   const count = points.length
-  let best = Infinity
-  // 2026-11-30 (docs/KART-PERF.md §16): the nearest segment's numbers kept as they are found, the
-  // ground made once at the end (it was a new object for every nearer segment, every physics step):
-  // the same sums in the same order, the same ground
-  let y = points[0]?.y ?? 0
-  let gx = 0
-  let gz = 0
-  let found = -1
-  let foundT = 0
-  for (let index = 0; index < count; index++) {
-    const a = points[index]!
-    const b = points[(index + 1) % count]!
-    const sx = b.x - a.x
-    const sz = b.z - a.z
-    const lengthSq = sx * sx + sz * sz
-    if (lengthSq === 0) continue
-    const t = Math.max(0, Math.min(1, ((x - a.x) * sx + (z - a.z) * sz) / lengthSq))
-    const px = a.x + sx * t
-    const pz = a.z + sz * t
-    const distance = (x - px) * (x - px) + (z - pz) * (z - pz)
-    if (distance >= best) continue
-    best = distance
-    const rise = (b.y - a.y) / lengthSq
-    y = a.y + (b.y - a.y) * t
-    gx = rise * sx
-    gz = rise * sz
-    found = index
-    foundT = t
+  // 2026-12-28 (docs/KART-PERF.md §73): only the segments near (x, z) (segmentGrid), when that proves
+  // the answer; else all of them, as before. A segment left out is more than `reach` from every place
+  // in the cell; once one kept is nearer than `reach` less a metre, a left-out one can be neither the
+  // nearest nor tied with it, and the kept ones are measured in the full scan's order, so the first
+  // nearest is the same segment and the ground the same, bit for bit
+  const grid = segmentGrid(terrain)
+  const nearby = grid ? nearSegments(grid, x, z) : null
+  startNearest(points)
+  if (nearby) for (const index of nearby) nearerSegment(points, count, index, x, z)
+  if (!nearby || !(nearest.best <= grid!.sureNearest)) {
+    startNearest(points)
+    for (let index = 0; index < count; index++) nearerSegment(points, count, index, x, z)
   }
+  const { best, y, gx, gz, found, foundT } = nearest
   const flat: Ground = { y, gx, gz, distance: Math.sqrt(best) }
   if (!terrain.banked || found < 0) return flat
   return bankedGround(flat, points[found]!, points[(found + 1) % count]!, foundT, x, z)
@@ -354,6 +378,11 @@ interface SegmentGrid {
   readonly cells: readonly (readonly number[])[]
   /** The least depth that proves the answer: maxHalf - reach */
   readonly sure: number
+  /**
+   * For the nearest centre line (groundAt on a track without branches): the greatest squared
+   * distance that proves the answer, (reach - 1)^2, a metre spare for the grid's rounding
+   */
+  readonly sureNearest: number
 }
 
 const GRID_CELL = 32
@@ -405,7 +434,15 @@ function segmentGrid(terrain: Terrain): SegmentGrid | null {
       }
     }
   })
-  const grid: SegmentGrid = { minX, minZ, cols, rows, cells, sure: maxHalf - reach }
+  const grid: SegmentGrid = {
+    minX,
+    minZ,
+    cols,
+    rows,
+    cells,
+    sure: maxHalf - reach,
+    sureNearest: (reach - 1) * (reach - 1),
+  }
   segmentGrids.set(terrain, grid)
   return grid
 }

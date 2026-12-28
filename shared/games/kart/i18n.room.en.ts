@@ -16,4 +16,13 @@ export const messages = {
   'games.kart.watch.live': 'Watch live',
   'games.kart.replay.watch': 'Watch the replay',
   'games.kart.highlights.watch': 'Watch highlights',
+  // 2026-12-28 (docs/BOARD-PERF.md §34): the team result's, which the server sends (rules.ts) and
+  // the result panel shows to one who comes in after the race, with no race chunk to bring them
+  'games.kart.result.redWon': 'Sunset wins, {red} to {blue}',
+  'games.kart.result.blueWon': 'Estuary wins, {blue} to {red}',
+  'games.kart.result.teamDraw': 'Nobody finished: neither team wins',
+  'games.kart.note.redTime': 'Sunset · finished in {time}',
+  'games.kart.note.blueTime': 'Estuary · finished in {time}',
+  'games.kart.note.redOut': 'Sunset · did not finish ({laps} laps)',
+  'games.kart.note.blueOut': 'Estuary · did not finish ({laps} laps)',
 }
