@@ -1262,3 +1262,73 @@ B＝`svg[viewBox="0 0 340 340"] *{animation:none!important}`。停在首頁，A�
 - e2e：
   - `kart-spike` 41 passed（逐行）、`kart-online`。
   - `spectrum`：第 1 回合按下確認前，四個人的頁面都已抓到 `RoundReveal` 和 `OrderList`（Resource Timing），揭曉時直接畫，不會空一下。
+
+## 35. 字型提早抓：陞官圖毛筆字從等待室就抓、首頁字型與 entry 一起抓、卡丁車號碼等 Saira 到了重畫（2026-12-23，`perf/font-early`）
+
+**問題（字型與圖片載入審查線找到）**
+1. **陞官圖的毛筆字（霞鶩文楷 TC）**：盤面掛上才插 `<link>`。簡易版在 `PromotionBoard` 的 effect；完整版更晚，要等 `fullData`（boardFull.ts）到了，再動態 import `fullFont.ts`。字型檔（woff2）又要等 CSS 到了、盤面真的用到才抓。所以冷快取開局時，盤面先用系統字（中文是標楷體，英文是襯線體）畫一次，100–260 ms 後才換成毛筆字，字寬不同，看得到跳一下。
+2. **首頁字型（JetBrains Mono、Noto Sans TC 900、Saira）**：`loadShellFonts()` 要等 entry 的 JS 下載並執行後，才插 stylesheet，所以字型 CSS 排在 JS 後面。
+3. **卡丁車的號碼貼圖**：canvas 在畫的那一刻用什麼字，就一直是那個字。第一次進站就直接進卡丁車時，Saira 還沒到，號碼就一直是 Arial Black。
+
+**修法（外觀不變，只是字型更早到）**
+1. 陞官圖：
+   - 新的 `src/games/promotion/brushFace.ts` 負責插 stylesheet。CSS 一到就呼叫 `document.fonts.load()`，讓字型檔先下載，不等盤面用到。
+   - 兩個版本的 stylesheet 都是同一個 family 和字重，而且 `text=` 子集沒有 unicode-range。兩份同時存在時，後插入的那份會套到全部文字上，另一版的字就會缺。所以插一版時會移除另一版的 link。原本先玩完整版、再玩簡易版就會遇到這個狀況，現在也一併修掉。
+   - 簡易版：`PromotionScreen` 用 `fetchAlsoAhead('promotion', loadBoardFont)` 註冊。等待室的 `prefetchScreen` 抓完畫面 chunk 後就插字型（沿用 §20／§26 的機制，只在等待室還開著時才做）。盤面掛上時照舊呼叫一次，有就略過。
+   - 完整版：字元表寫成 `FULL_BOARD_CHARACTERS` 常數（已排序），不再從 `fullData` 推算。`FullScreen` 掛上時就插，等待室則用 `fetchAlsoAhead('promotion:full', …)` 提前插（`prefetchScreen` 依版本傳 key）。測試會用原本的算法重算一次，確認結果和常數完全一樣，所以 URL 不變。
+   - 已經在進行中的房間：`RoomPage` 對兩版都 prefetch，但 `ahead` 是 `() => false`，所以不會兩份都插。
+2. 首頁：`index.html` 加 `<link rel="preload" as="style">`，指向同一個 `SHELL_FONTS_URL`，跟 entry 平行下載。preload 不會套用樣式，所以不會擋住首次繪製。之後 `loadShellFonts()` 插的 stylesheet 直接用這份下載。preload 不加 crossorigin，跟 stylesheet 一致，否則會抓兩次。
+   - 另外加 `<noscript>` 版的 stylesheet 給沒有 JS 的情況。
+   - 沒有用 `media=print onload`，因為 CSP 的 `script-src` 沒有 `'unsafe-hashes'`，inline 的 `onload` 會被擋。`style-src` 本來就允許 `https://fonts.googleapis.com`，所以 CSP 不用改。
+3. 卡丁車：`kartParts.ts` 新增 `repaintWithFace()`。號碼照舊立刻畫，開賽不等字型。如果當下 Saira 900 italic 還沒好，就用 `document.fonts.load()` 加上 `loadingdone` 等它；到了就在同一張 canvas 上重畫，並設 `needsUpdate`，只重畫一次，之後就退訂。kart 被丟掉時（texture 的 `dispose`）也會退訂，所以離線、永遠等不到字型時，也不會累積監聽。Saira 已經好了的話（一般情況），什麼都不做。
+
+**測試**
+- `tests/games/promotion/boardFont.test.ts`：只保留最後要求的那一版 stylesheet；CSS 一到就 `fonts.load`。
+- `tests/games/promotion/fullScreen.test.ts`：常數與從資料重算的結果完全相同。
+- `tests/styles/webFonts.test.ts`：`index.html` 的 preload 就是 `SHELL_FONTS_URL`，沒有 crossorigin；noscript 裡是同一個網址；noscript 以外沒有 stylesheet。
+- `tests/kart/repaintWithFace.test.ts`：已經是 Saira 就不動；字型到了只重畫一次並退訂；stylesheet 還沒到時等它；dispose 後不留監聽。
+- e2e（build 後的 preview）：smoke、csp、promotion-fit、promotion-full、promotion-steady 全過；kart-spike 41/41。
+
+**budget（gzip）**：大廳 100.0 → 100.0 kB（上限 103）。陞官圖簡易版首屏 145.6 → 146.1 kB；完整版 145.7 → 147.2 kB（多了約 1.5 kB，是字元表常數原本在晚載的 chunk 裡）。都在 150 kB 以內。
+
+**前後**（`npm run perf:loads`，1920×1080，CPU 1×，build 後的 preview）
+- `e2e/page-loads.ts` 的改動：
+  - j-board 新增 `promotion-full`；
+  - 陞官圖會記下毛筆字什麼時候到（頁面裡每幀檢查，記第一次 loaded 的時間），和盤面出現的時間比較；
+  - `--frames` 也錄 j-board；
+  - `home` 支援 `--cache warm`。
+- 冷、熱快取各兩輪。順序：修正後 → 修正前 → 修正前 → 修正後。
+
+| 情境 | 修正前 | 修正後 |
+| --- | --- | --- |
+| 簡易版開局，毛筆字（冷） | 盤面出現後 75、84 ms 才到 | 盤面出現前 1153、1098 ms 就到 |
+| 完整版開局，毛筆字（冷） | 盤面出現後 175、203 ms 才到 | 盤面出現前 1332、1265 ms 就到 |
+| 簡易版開局，毛筆字（熱） | 盤面出現後 14、4 ms | 盤面出現前 4782、4782 ms |
+| 完整版開局，毛筆字（熱） | 盤面出現後 101、94 ms | 盤面出現前 4833、5002 ms |
+| 首頁 FCP／LCP（冷，ms） | 324、308 | 300、304 |
+| 首頁 CLS（冷） | 0.0066、0.0066 | 0.0037、0.0066 |
+| 首頁 FCP（熱，ms） | 144、144 | 152、144 |
+| 首頁 CLS（熱） | 0.0038、0.003 | 0.003、0.003 |
+
+- 毛筆字：修正前每次都是盤面先用系統字畫、之後才換字；修正後四輪都在開局前就到了。從 `--frames` 截圖看：修正前冷快取 249 ms 那幀是襯線體，之後才換成毛筆字；修正後第一幀就是毛筆字。最後的畫面前後完全相同，簡易版和完整版都是。另外，盤面縮放前有一幀比較大的盤面，修正前也有（熱快取 220 ms 那幀），不是這次造成的。
+- 首頁：FCP、LCP 在雜訊範圍內，沒有變慢。冷快取時，Saira 換字造成的 0.0028 位移，修正後兩輪中有一輪消失。本機 preview 很快，所以差異不大，真實網路下 CSS 提前下載的效果會更明顯。開局的 long task 和 CLS 前後相同。
+- 量測的頁面是英文（`locale: en-US`）。中文頁用的是同一個字型和同一套機制，只是 fallback 換成標楷體。
+
+## 37. 重連時只補新的聊天（2026-12-28，`perf/chat-resume`）
+
+**問題（伺服器訊息量審查線，第 1 項）**：頁面每次重連（網路斷一下、手機回到前景、7 秒沒回音換連線），房間都把最多 200 則聊天整包重送（`welcome` 之後分 50 則一批，第一批帶 `reset`）。狀態先到，不受影響；但後面這包聊天會占住連線，下一個動作的 patch 要排在它後面。一則約 110–150 bytes（中文 3 bytes 一字），200 則約 29 kB，上限（200 則 × 500 字）約 300 kB。1 Mbps 下一般房間約晚 0.2–0.3 秒，最差 2–3 秒。網路越差，重連越頻繁，越容易遇到。
+
+**修法（協定第 23 點，`shared/protocol.ts`）**
+- 頁面（`src/lib/roomConnection.ts`）記住這次連線收過的最新一則聊天（id 和時間，`nextChatMark`），下次 `join` 帶 `chatSeen: { id, at }`。只在同一個連線物件裡記，換房間、換暱稱會建新的連線，從頭開始，不帶。
+- 房間（`RoomHost.welcome`）在自己的 200 則裡找 id **和**時間都一樣的那一則：
+  - 找到：只送它之後的，照樣 50 則一批，不帶 `reset`；沒有新的就什麼都不送。
+  - 找不到（已經被擠出 200 則、房間重建過 id 從頭算、亂填）、沒帶（舊頁面、第一次進房）：照舊整包送，第一批帶 `reset`。
+- 為什麼結果一樣：頁面的清單是依序收到的、到 `chatSeen` 為止的訊息（`mergeChat` 只留最後 200 則），房間的清單是全部訊息的最後 200 則；前者接上「之後的」再截到 200 則，就是後者。單元測試直接比對兩種方式得到的清單。
+- 舊頁面不帶 `chatSeen`，照舊收整包；舊伺服器不認得 `chatSeen`，照舊送整包（頁面照常處理 `reset`）。不用升協定版本。
+
+**數字**：一般重連（離開期間沒人說話）從約 29 kB（200 則）降到 0；離開期間有人說了 n 則，就只送那 n 則。外觀不變：聊天面板的內容、順序、未讀數都一樣。
+
+**測試**
+- `tests/worker/room-host.test.ts`「coming back with a mark」：只補之後的（分批、沒有 `reset`）；沒有新的什麼都不送；已被擠掉、時間不符、比最新還新、格式錯、沒帶，都照舊整包加 `reset`；補送後的清單和新進房的人拿到的完全相同。
+- `tests/lib/roomConnection.test.ts`「coming back」：第一次 join 不帶；帶的是跨批、跨連線收過的最新一則；`reset` 之後從那批重算，空的 `reset` 就不帶；新的連線不帶。
+- e2e：rooms-i3、kart-online、kart-restart、connection、network（本機 dev server）。

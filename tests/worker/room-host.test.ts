@@ -1767,6 +1767,72 @@ describe('chat', () => {
     expect(texts(later).at(-1)).toBe('m119')
   })
 
+  // 2026-12-28 (shared/protocol.ts 23.): a page coming back names the newest message it holds
+  describe('coming back with a mark', () => {
+    function talked(count: number) {
+      const world = room()
+      const a = world.join('A')
+      for (let i = 0; i < count; i++) {
+        world.clock += CHAT_RATE.windowMs
+        a.send({ t: 'chat', text: `m${i}` })
+      }
+      const history = (chats(a).flatMap((m) => (m.t === 'chat' ? m.messages : [])))
+      const back = (chatSeen: unknown) => {
+        world.disconnect(a)
+        const client = world.open()
+        client.send({ t: 'join', name: 'A', token: a.token, chatSeen })
+        return client
+      }
+      return { world, a, history, back }
+    }
+    const markOf = (message: ChatMessage) => ({ id: message.id, at: message.at })
+
+    it('gets only what came after it, in chunks, without a reset', () => {
+      const { history, back } = talked(130)
+      const client = back(markOf(history[9]))
+      const frames = chats(client)
+      expect(frames.map((m) => (m.t === 'chat' ? m.messages.length : 0))).toEqual([50, 50, 20])
+      expect(frames.every((m) => m.t === 'chat' && m.reset === undefined)).toBe(true)
+      expect(texts(client)).toEqual(history.slice(10).map((message) => message.text))
+    })
+
+    it('gets nothing when nothing came after it', () => {
+      const { history, back } = talked(3)
+      const client = back(markOf(history[2]))
+      expect(chats(client)).toEqual([])
+      expect(client.view).not.toBeNull()
+    })
+
+    it('gets the whole history with a reset when the room no longer has it, or not that one', () => {
+      const { history, back } = talked(CHAT_HISTORY + 3)
+      const whole = (client: Client) => {
+        const frames = chats(client)
+        expect(frames[0]).toMatchObject({ reset: true })
+        expect(texts(client)).toEqual(history.slice(3).map((message) => message.text))
+      }
+      // Dropped from the history
+      whole(back(markOf(history[1])))
+      // The id, of another life of the room
+      whole(back({ id: history[100].id, at: history[100].at + 1 }))
+      // Past the newest
+      whole(back({ id: history.at(-1)!.id + 1, at: 0 }))
+      // Malformed: as a page from before
+      whole(back({ id: 'x', at: 1 }))
+      whole(back(undefined))
+    })
+
+    it('gives the same list as the whole history would', () => {
+      const { world, history, back } = talked(70)
+      const mark = markOf(history[40])
+      const held = history.slice(0, 41)
+      const after = back(mark)
+      const fresh = world.join('Fresh')
+      expect([...held, ...chats(after).flatMap((m) => (m.t === 'chat' ? m.messages : []))]).toEqual(
+        chats(fresh).flatMap((m) => (m.t === 'chat' ? m.messages : [])),
+      )
+    })
+  })
+
   it('keeps the latest ones, in storage too, and ids go on through a restart', () => {
     const world = room()
     const a = world.join('A')
