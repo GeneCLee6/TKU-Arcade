@@ -946,6 +946,26 @@ describe('chat', () => {
     expect(screenDraws.count).toBeGreaterThan(draws)
   })
 
+  // 2026-12-28 (components/roomTimers.ts, docs/BOARD-PERF.md §39): the room sends a countdown in a
+  // message of its own after the move; it draws the countdown, not the game's screen a second time
+  it('does not draw the game again for a countdown', async () => {
+    await joined()
+    serverSays(statusPatch(1, 'playing'))
+    await vi.waitFor(() => expect(screenDraws.count).toBeGreaterThan(0))
+    await act(async () => {})
+    const draws = screenDraws.count
+    for (const remainingMs of [5_000, 4_000, 3_000]) {
+      serverSays(JSON.stringify({ t: 'timer', timers: [{ id: `turn-${remainingMs}`, remainingMs, totalMs: 30_000 }] }))
+      expect(screen.getByRole('timer')).toHaveTextContent(new RegExp(`^${remainingMs / 1000}s`))
+    }
+    serverSays(JSON.stringify({ t: 'timer', timers: [] }))
+    expect(screen.queryByRole('timer')).toBeNull()
+    expect(screenDraws.count).toBe(draws)
+    // A change to the game still draws it
+    serverSays(statusPatch(2, 'ended'))
+    expect(screenDraws.count).toBeGreaterThan(draws)
+  })
+
   // 2026-12-23 (components/roomChat.ts): in the race room's waiting room a message draws the Chat
   // button's count and the panel, not the waiting room
   it('does not draw the race waiting room again for a message', async () => {

@@ -59,7 +59,6 @@ function parts(you: string, seats: number, status: RoomStatus = 'playing'): Room
       coverable: [],
     },
     you,
-    timers: [],
     onSit: vi.fn(),
     onCover: vi.fn(),
     onKick: vi.fn(),
@@ -71,16 +70,24 @@ function parts(you: string, seats: number, status: RoomStatus = 'playing'): Room
   }
 }
 
-function show(state: TilesState, seat: number | null) {
+function screenOf(state: TilesState, seat: number | null) {
   const room = parts(seat === null ? 'Zoe' : NAMES[seat], state.players.length, tiles.isOver(state) ? 'ended' : 'playing')
   const game = projection(state, seat)
-  render(
-    <MemoryRouter>
-      <ToastProvider>
-        <TilesScreen room={{ ...room, view: { ...room.view, game } }} game={game} />
-      </ToastProvider>
-    </MemoryRouter>,
-  )
+  return {
+    room,
+    element: (
+      <MemoryRouter>
+        <ToastProvider>
+          <TilesScreen room={{ ...room, view: { ...room.view, game } }} game={game} />
+        </ToastProvider>
+      </MemoryRouter>
+    ),
+  }
+}
+
+function show(state: TilesState, seat: number | null) {
+  const { room, element } = screenOf(state, seat)
+  render(element)
   return room
 }
 
@@ -256,5 +263,29 @@ describe('between rounds', () => {
     expect(within(rows[1]).getByRole('img', { name: 'Wildcard' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Next round' }))
     expect(room.act).toHaveBeenLastCalledWith({ type: 'next' })
+  })
+})
+
+// 2026-12-28 (docs/BOARD-PERF.md §39): the table's sets keyed by a tile of their own
+describe('the table, rearranged', () => {
+  it('keeps the sets that did not change as they were, when one before them goes', () => {
+    const runs = [
+      [T(0, 1), T(0, 2), T(0, 3)],
+      [T(1, 4), T(1, 5), T(1, 6)],
+      [T(2, 7), T(2, 8), T(2, 9)],
+    ]
+    const state = setUp({ racks: [[T(3, 2)], [T(3, 3)]], table: runs, melded: [true, true] })
+    const { element } = screenOf(state, 1)
+    const { rerender } = render(element)
+    const sets = () => screen.getAllByTestId('table-set')
+    const [, second, third] = sets()
+    const tile = third.querySelector('[data-tile]')
+    // Seat 0 takes the first set apart, and the room shows the others its draft
+    const draft = { ...state, draft: [runs[1], runs[2]] }
+    rerender(screenOf(draft, 1).element)
+    expect(sets()).toHaveLength(2)
+    expect(sets()[0]).toBe(second)
+    expect(sets()[1]).toBe(third)
+    expect(third.querySelector('[data-tile]')).toBe(tile)
   })
 })

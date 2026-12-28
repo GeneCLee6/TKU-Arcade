@@ -28,15 +28,30 @@ export function memberName(member: Pick<RoomMember, 'name' | 'bot'>, gameId: str
 }
 
 /**
+ * 2026-12-28 (docs/BOARD-PERF.md §39): the named members kept by the room's members they came from. A
+ * patch leaves the members as they were unless it touched them (shared/patch.ts), so a move of the
+ * game, or a countdown, finds the same named members here rather than new ones: whatever is drawn
+ * from them can tell that nothing changed. The names are checked again (a language changed, the
+ * game's strings came in) and the members named anew when one differs
+ */
+const named = new WeakMap<RoomView['members'], RoomView['members']>()
+
+/**
  * The room as a game's screen gets it: computer members named as people read them, since the
  * screens show `member.name` as it is. People's names are left as they are
  */
 export function withBotNames(view: RoomView): RoomView {
   const members = Object.values(view.members)
   if (!members.some((member) => member.bot)) return view
-  const named: RoomView['members'] = {}
-  for (const member of members) {
-    named[member.id] = member.bot ? { ...member, name: memberName(member, view.room.gameId) } : member
+  const gameId = view.room.gameId
+  const kept = named.get(view.members)
+  if (kept && members.every((member) => !member.bot || kept[member.id]?.name === memberName(member, gameId))) {
+    return { ...view, members: kept }
   }
-  return { ...view, members: named }
+  const fresh: RoomView['members'] = {}
+  for (const member of members) {
+    fresh[member.id] = member.bot ? { ...member, name: memberName(member, gameId) } : member
+  }
+  named.set(view.members, fresh)
+  return { ...view, members: fresh }
 }

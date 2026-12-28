@@ -215,7 +215,6 @@ export default function FullScreen({ room, game }: GameScreenProps) {
     setAsked(true)
     room.act(action)
   }
-  const decisionTimer = room.timers.find((timer) => timer.id.startsWith('decide-')) ?? null
 
   const showSeat = (cell: string) => {
     toggleCell(cell)
@@ -471,7 +470,6 @@ export default function FullScreen({ room, game }: GameScreenProps) {
                   mine={myDecision}
                   name={nameOf(pending.seat)}
                   money={moneyOf(players[pending.seat])}
-                  timer={decisionTimer}
                   waiting={asked}
                   onAnswer={answer}
                   layout={layout}

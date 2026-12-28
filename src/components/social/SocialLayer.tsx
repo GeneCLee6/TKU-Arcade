@@ -10,7 +10,7 @@
 //   unless they hid it on "My profile".
 //
 // Its parts are exported for a screen that wants them in its own panel (the fixed-screen shell).
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import styled, { css, keyframes } from 'styled-components'
 import type { RoomMember, RoomView } from '../../../shared/protocol.ts'
@@ -43,8 +43,14 @@ import { playSocial } from './sound.ts'
 
 const PlayerCard = lazy(() => import('./PlayerCard.tsx'))
 
+/**
+ * 2026-12-28 (docs/BOARD-PERF.md §39): the room's members, game and status, not its whole view: with
+ * the view, every move of the game drew the layer again (its emote button and bubbles)
+ */
 export interface SocialLayerProps {
-  view: RoomView
+  members: RoomView['members']
+  gameId: string
+  status: RoomView['room']['status']
   you: string
   reactions: readonly FloatingReaction[]
   onReact(reaction: number): void
@@ -57,9 +63,18 @@ export interface SocialLayerProps {
   slot?: HTMLElement | null
 }
 
-export default function SocialLayer({ view, you, reactions, onReact, onSendProfile, slot }: SocialLayerProps) {
-  const kart = view.room.gameId === 'kart'
-  const racing = kart && view.room.status === 'playing'
+export default memo(function SocialLayer({
+  members,
+  gameId,
+  status,
+  you,
+  reactions,
+  onReact,
+  onSendProfile,
+  slot,
+}: SocialLayerProps) {
+  const kart = gameId === 'kart'
+  const racing = kart && status === 'playing'
   const raceShown = useRaceEmotesShown()
   const quiet = racing && !raceShown
   const [card, setCard] = useState<string | null>(null)
@@ -71,13 +86,13 @@ export default function SocialLayer({ view, you, reactions, onReact, onSendProfi
       }),
     [],
   )
-  useProfileSync(view.members[you], view.room.status, onSendProfile)
+  useProfileSync(members[you], status, onSendProfile)
   useReactionSounds(quiet ? NONE : reactions)
   const nameOf = (member: string) => {
-    const one = view.members[member]
-    return one ? memberName(one, view.room.gameId) : ''
+    const one = members[member]
+    return one ? memberName(one, gameId) : ''
   }
-  const cardMember = card === null ? undefined : view.members[card]
+  const cardMember = card === null ? undefined : members[card]
   return (
     // Kept usable when a screen makes the rest of the page inert (the race room's waiting room,
     // Promotion's focus mode: src/lib/inertOthers.ts)
@@ -89,7 +104,7 @@ export default function SocialLayer({ view, you, reactions, onReact, onSendProfi
       )}
       <Bubbles
         reactions={quiet ? NONE : reactions}
-        members={view.members}
+        members={members}
         nameOf={nameOf}
         racing={racing}
       />
@@ -108,7 +123,7 @@ export default function SocialLayer({ view, you, reactions, onReact, onSendProfi
       )}
     </Root>
   )
-}
+})
 
 const NONE: readonly FloatingReaction[] = []
 
