@@ -585,7 +585,7 @@ export function buildKartModel(
             paintMark(context, size, body, colours.accent)
             if (detailLevel !== 'off') wearDecal(context, size, size, body.length * 31)
           })
-    // 2026-12-23 (docs/BOARD-PERF.md §32): in Saira once it is in, if it was not when this was drawn
+    // 2026-12-23 (docs/BOARD-PERF.md §35): in Saira once it is in, if it was not when this was drawn
     if (kind === 'number') repaintWithFace(map, NUMBER_FACE, 'Saira', DRIVER_NUMBERS[driverId], number)
     textures.push(map)
     const material = own(

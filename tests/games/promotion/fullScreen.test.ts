@@ -212,7 +212,7 @@ describe('the full board’s words', () => {
     for (const char of '良柔歸宿品級考授捐') expect(chars).toContain(char)
   })
 
-  // 2026-12-23 (docs/BOARD-PERF.md §32): written out in fullFont.ts, worked out here as it was before
+  // 2026-12-23 (docs/BOARD-PERF.md §35): written out in fullFont.ts, worked out here as it was before
   // (both boards' cell names, the drawn plaques, seals, glyphs and grades, the Latin), so that the
   // font's address stays the same and follows the board's data
   it('writes out exactly the characters the board’s data has, sorted, each once', () => {

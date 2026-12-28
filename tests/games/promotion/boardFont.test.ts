@@ -32,7 +32,7 @@ describe('the board font', () => {
     expect(href.searchParams.get('text')).toBe(boardCharacters())
   })
 
-  // 2026-12-23 (docs/BOARD-PERF.md §32): the two boards' stylesheets declare the same family and
+  // 2026-12-23 (docs/BOARD-PERF.md §35): the two boards' stylesheets declare the same family and
   // weight without a unicode-range, so only the board about to be drawn keeps its own
   it('keeps only the stylesheet of the board asked for last', () => {
     loadBoardFont()

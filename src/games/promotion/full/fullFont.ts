@@ -2,7 +2,7 @@
 // board (boardFont.ts, docs/ASSETS.md), asked for only the characters the full board draws: the names
 // of both boards' cells, the plaques, seals, grades and the six results. A request of its own, as the
 // simple board's does not have these characters.
-// 2026-12-23 (docs/BOARD-PERF.md §32): the characters written out here, sorted, rather than worked out
+// 2026-12-23 (docs/BOARD-PERF.md §35): the characters written out here, sorted, rather than worked out
 // from the board's data, so that the font is asked for with the screen (and from the waiting room),
 // not once the board's data and the Chinese table have arrived. tests/games/promotion/fullScreen.test.ts
 // works them out from the data and checks that they are these, so the address stays the one it was

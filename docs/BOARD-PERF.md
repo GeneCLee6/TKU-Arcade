@@ -1160,7 +1160,110 @@ B＝`svg[viewBox="0 0 340 340"] *{animation:none!important}`。停在首頁，A�
 - 風箏（kite）遊戲中聊天是鎖的，沒辦法灌，所以 `perf:chat` 的預設遊戲改成 `promotion,traders`。
 - e2e：rooms-i3、bluff、traders。
 
-## 32. 字型提早抓：陞官圖毛筆字從等待室就抓、首頁字型與 entry 一起抓、卡丁車號碼等 Saira 到了重畫（2026-12-23，`perf/font-early`）
+## 32. 閒置時的 CPU：卡丁車等待室的火花改成合成器移動，外觀不變（2026-12-23～28，`perf/idle-cpu`）
+
+**問題**：網站開著什麼都不做時，背景還在跑多少東西？
+
+**先讀程式碼：閒置時仍在跑的東西**
+- 定時器：
+  - 房間與大廳清單的 heartbeat，15 秒一次。這是連線要用的，不改。
+  - 卡丁車音樂時鐘 `musicPlayer` 每 100 ms 一次，只在卡丁車等待室與結算有選單音樂時才跑。聲音關掉時時鐘照走（才能接回同一小節），但不產生聲音。
+  - `serverClock` 的 ping，以及等待室的 `OnlineView` 一秒一次。
+  - 倒數、骰子閃爍、比賽中的讀數只在那個時刻跑，閒置時不跑。
+- rAF 迴圈：
+  - 卡丁車等待室的 3D 舞台 `lobbyStage`：桌機每 33 ms 畫一次，手機 18 fps。分頁隱藏或卡片看不見時不畫。
+  - 其他迴圈（Drawer、Confetti、結算數字、反應泡泡等）跑完動畫就停，閒置時不跑。
+- 無限 CSS 動畫：
+  - 主要按鈕的光澤（3.6 s）、首頁主視覺的漂浮與掃光（SVG）、公開房間的 Live 閃爍。
+  - 卡丁車等待室：掃光 7 s、火花上升 24 s、準備／開始鈕的脈動 1.6 s。
+  - 升官圖：目前格的脈動與路線的流動（§25.3 已知）。
+- 背景分頁：rAF 由瀏覽器停掉，`lobbyStage` 也自己檢查 `document.hidden`，CSS 動畫不畫，定時器被瀏覽器節流到一秒一次以下。
+
+**量法**
+- build 後的站，headed Chromium 加 §25 的 GPU 參數，WebGL 回報 Intel UHD 770。視窗 1920×1080，英文。
+- 每個畫面進入後等 5 秒，再閒置 60 秒。量的是：
+  - 主執行緒忙碌：CDP `Performance.getMetrics` 的 TaskDuration，換算成 ms/s。
+  - GPU 程序的 CPU 時間：Windows 的程序 CPU 時間，ms/s。
+  - 內顯 3D 使用率：`GPU Engine(pid_<GPU 程序>_*engtype_3D)` 計數器，每秒一次取平均。
+- 「背景」是把視窗縮到最小。在 headed 模式下另開一個分頁蓋過去，頁面仍回報 `visible`，所以不能這樣量。
+- 暫用腳本 `e2e/tmp-idle.ts`，沒有 commit。
+
+**修正前（main，12-23）**
+
+| 畫面 | 前景：主執行緒 | 前景：GPU 程序 | 前景：3D | 背景：主執行緒 | 背景：GPU 程序 | 背景：3D |
+|---|---|---|---|---|---|---|
+| 大廳（首頁） | 18.8 | 191.9 | 9.3 % | 3.4 | 11.5 | 0.0 % |
+| 等待室（桌遊） | 0.5 | 0.0 | 0.0 % | 0.1 | 0.0 | 0.0 % |
+| 卡丁車等待室 | 170.4 | 613.8 | 64.8 % | 3.9 | 13.3 | 0.7 % |
+| 桌遊閒置（升官圖，對手回合） | 7.2 | 139.8 | 3.8 % | 2.0 | 8.1 | 0.0 % |
+
+- 主執行緒與 GPU 程序的單位都是 ms/s。
+- 結算畫面沒有量到：腳本玩到結算這一步逾時，之後機器排隊，就沒有再補。結算的無限動畫只有分數列的光澤（transform，由合成器處理）。
+- **背景分頁已經幾乎不花資源**：每個畫面的主執行緒都在 5 ms/s 以下，3D 在 1 % 以下。沒有在背景沒停的迴圈，所以背景這邊不用修。
+
+**找原因：把 CSS 動畫全部關掉（只用來診斷）**
+- 大廳：18.8 → 1.2 ms/s，3D 9.3 → 0.0 %。首頁閒置的花費幾乎都在 CSS 動畫。
+- 卡丁車等待室：170.4 → 54.4 ms/s，3D 64.8 → 8.5 %。剩下的是 3D 舞台本身。
+- 卡丁車等待室的火花用的是 `background-position` 動畫，每一幀都要重畫一整片和螢幕一樣大的背景。
+
+**修法（外觀不變）**
+- 火花原本是 `Lights::after` 上的兩層 radial-gradient，動畫改 `background-position`。
+- 現在拆成兩個 `SparkLayer`，各放一種火花。每層的高度是螢幕高再加一段上升距離（480／320 px），動畫改成 `transform: translateY` 往上移。
+- 點、顏色、格距、速度（24 s）、透明度 0.45、上下疊放順序、reduced-motion 時不動，都和原本一樣。
+- 格子會重複，所以接回起點時看不出接縫。`transform` 只由合成器處理，不必每幀重畫。
+
+**前後**
+- 同一次拿鎖、前景，先量修正後，再量修正前：
+
+| | 主執行緒 | GPU 程序 | 3D |
+|---|---|---|---|
+| 修正前 | 179.1 | 646.1 | 64.5 % |
+| 修正後 | 161.6 | 392.4 | 46.1 % |
+
+- 另一次單獨量修正後：149.6／349.2 ms/s，3D 41.9 %；背景：4.8／14.1 ms/s，3D 0.2 %。
+- 外觀比對：`e2e/tmp-spark.ts`（暫用）只留下光層，藏起掃光，用 Web Animations 把所有動畫停在同一個時間點（0、6、13 秒），修正前後各截一張。三個時間點各有 376–435 個像素不同（全畫面 1,024,000 個），每個色版最多差 2／255。這是兩層各自合成造成的進位差，肉眼看不出。
+
+**會改外觀的部分，留給擁有者決定（沒有改）**
+1. 卡丁車等待室 3D 舞台（CSS 全關後還剩約 54 ms/s、3D 8.5 %）：沒有人操作一段時間後降到 15 fps，或停掉車手的閒置動作。
+2. 卡丁車等待室的準備／開始鈕脈動：動畫的是 `filter: drop-shadow`，每幀要重畫。可以改成用一層光暈的透明度做，看起來接近但不完全一樣。
+3. 首頁主視覺：漂浮與掃光動畫做在 SVG 的 `<g>` 上，Chrome 不會把它交給合成器，每幀重畫整張圖。可以只動幾秒就停，或者改用 HTML 圖層重做（外觀可以做到一樣，但改動較大，要逐像素比對）。主要按鈕的光澤與 Live 閃爍成本很小。
+4. 升官圖的路線流動與目前格脈動：見 §25.3。
+## 33. 卡丁車與光譜的首屏：比賽／觀戰的字串與揭曉畫面移出（2026-12-23，`perf/kart-spectrum-first-screen`）
+
+**問題（首屏審查第 1、2 項）**
+- 卡丁車：`KartScreen` 靜態帶 `src/games/kart/messages.ts`，也就是比賽、觀戰、隊伍的字串，而且中英兩種語言一起（約 3.4 + 1.2 kB）。等待室本身只用到其中 12 個 key。
+- 光譜：`RoundReveal`（含 `NumberLine`）和 `OrderList` 靜態跟著 `SpectrumScreen` 進首屏，但它們要到猜題／揭曉才出現。
+
+**修法（外觀不變）**
+- 卡丁車：
+  - KartScreen 用到的 12 個 key（error.phase、error.badAction、result.won、note.time、note.out、race.loading、result.garage、result.garageClose、watch.spectating、watch.live、replay.watch、highlights.watch）從 `i18n.screen.ts`／`i18n.watch.ts` 移到 `shared/games/kart/i18n.room.{en,zh-TW}.ts`，字不變。
+  - `src/games/kart/roomStrings.ts` 用 `registerLanguageParts` 只載當下語言；`screens.ts` 載 KartScreen 時一起抓，兩者都到才畫（跟陞官圖的做法一樣）。切換語言時 `t.ts` 先載另一種再換。
+  - `KartScreen` 不再 import `messages.ts`；改由 lazy 的 `Standings.tsx`（以及原本就 import 的比賽、觀戰、重播 chunk）帶。`messages.ts` 也註冊 `i18n.room` 的兩種語言，比賽畫面裡照舊兩種都有。
+  - `check-budget.mjs` 的 `SCREEN_LANGUAGE_PARTS` 加上 KartScreen 的 `i18n.room`；`screenMessages.ts`（伺服器與 check-i18n 用的總表）也加上。
+- 光譜：
+  - `src/games/spectrum/laterParts.ts`：`revealChunk`、`orderChunk`（`preload`），畫面用 `lazyFrom`，chunk 已到就同步畫，不經 Suspense。
+  - 何時抓：在等待室由 `fetchAlsoAhead('spectrum')` 跟著畫面一起抓；畫面掛上後閒置抓（`whenIdle`）；直接開在猜題、揭曉或結算的房間立刻抓。兩者外面各包一層 `<Suspense fallback={null}>`，只在網路極慢時用到。
+  - `STAGGER_MS` 移到 `numberLine.ts`，畫面算延遲不必帶 `NumberLine`。
+
+**前後**（`npm run budget`，zh-TW，gzip）
+
+| 首屏 | 修正前（CI，da7221c4） | 修正後 |
+| --- | --- | --- |
+| 卡丁車 KartScreen | 142.9 kB（warn） | 138.4 kB |
+| 光譜 SpectrumScreen | 141.1 kB（warn） | 139.3 kB，首次繪製後 +3.9 kB |
+
+- 其他遊戲與大廳不變（大廳 100.0 kB）。
+
+**驗證**
+- 單元：
+  - `tests/games/kartRoomStrings.test.ts`：KartScreen 用到的 `games.kart.*` 都在 `i18n.room` 裡、不 import `messages.ts`；中英 key 相同；中英文都載得到、字和原本一樣。
+  - `tests/games/spectrum/laterParts.test.ts`：畫面掛上前兩個 chunk 都還沒抓，`fetchAhead('spectrum')` 後兩個都到。
+  - 測試的 `tests/setup.ts` 先載 `kart-room` 兩種語言（跟其他語言 part 一樣），RoomPage 測試切語言時不必等。
+- e2e：
+  - `kart-spike` 41 passed（逐行）、`kart-online`。
+  - `spectrum`：第 1 回合按下確認前，四個人的頁面都已抓到 `RoundReveal` 和 `OrderList`（Resource Timing），揭曉時直接畫，不會空一下。
+
+## 35. 字型提早抓：陞官圖毛筆字從等待室就抓、首頁字型與 entry 一起抓、卡丁車號碼等 Saira 到了重畫（2026-12-23，`perf/font-early`）
 
 **問題（字型與圖片載入審查線找到）**
 1. **陞官圖的毛筆字（霞鶩文楷 TC）**：盤面掛上才插 `<link>`。簡易版在 `PromotionBoard` 的 effect；完整版更晚，要等 `fullData`（boardFull.ts）到了，再動態 import `fullFont.ts`。字型檔（woff2）又要等 CSS 到了、盤面真的用到才抓。所以冷快取開局時，盤面先用系統字（中文是標楷體，英文是襯線體）畫一次，100–260 ms 後才換成毛筆字，字寬不同，看得到跳一下。

@@ -1,6 +1,6 @@
 // The promotion boards' brush face (docs/ASSETS.md): LXGW WenKai TC (SIL OFL 1.1) from Google Fonts,
 // one stylesheet per board with only the characters it draws (boardFont.ts, full/fullFont.ts).
-// 2026-12-23 (docs/BOARD-PERF.md §32): asked for from the waiting room as well as by the board, and
+// 2026-12-23 (docs/BOARD-PERF.md §35): asked for from the waiting room as well as by the board, and
 // its file fetched then (a face is fetched only once something asks for it), so that a board
 // starting from the waiting room is drawn in it at once, not in the system's kai first.
 

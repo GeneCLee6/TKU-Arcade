@@ -4,7 +4,9 @@ import type { Translate } from '../../i18n/t.ts'
 import { useT } from '../../i18n/useT.ts'
 import { displayType, monoType, SLANT } from '../../styles/esports.ts'
 import { color, fontSize, seatColor, space } from '../../styles/tokens.ts'
-import { LANE_GAP, lanes, lineOrder, position, type NumberLineMark } from './numberLine.ts'
+import { LANE_GAP, lanes, lineOrder, position, STAGGER_MS, type NumberLineMark } from './numberLine.ts'
+
+export { STAGGER_MS }
 
 const TICKS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 /** Room under the line for the tick numbers */
@@ -13,8 +15,6 @@ const LINE_Y = 32
 const LANE_PX = 136
 /** A mark's tallest: the answer on two lines, the name, the verdict and the number */
 const MARK_PX = 128
-/** Between one mark rising and the next */
-export const STAGGER_MS = 180
 
 interface NumberLineProps {
   /** What 1 means */

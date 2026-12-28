@@ -30,7 +30,7 @@ describe('the shell fonts', () => {
     expect(font.displayZh).toMatch(/^'Noto Sans TC'/)
   })
 
-  // 2026-12-23 (docs/BOARD-PERF.md §32): index.html fetches the same stylesheet early, without applying it
+  // 2026-12-23 (docs/BOARD-PERF.md §35): index.html fetches the same stylesheet early, without applying it
   it('are fetched early by index.html, the same address, and applied by script or noscript only', () => {
     const page = new DOMParser().parseFromString(indexHtml, 'text/html')
     const preload = page.head.querySelector<HTMLLinkElement>('link[rel="preload"][as="style"]')

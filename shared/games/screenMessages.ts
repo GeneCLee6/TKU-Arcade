@@ -5,6 +5,7 @@ import { bluffScreenMessages } from './bluff/i18n.screen.ts'
 import { lanternScreenMessages } from './lantern/i18n.screen.ts'
 import { clueClashScreenMessages } from './clue-clash/i18n.screen.ts'
 import { kartScreenMessages } from './kart/i18n.screen.ts'
+import { kartRoomMessages } from './kart/i18n.room.ts'
 import { kartTeamMessages } from './kart/i18n.team.ts'
 import { kartLobbyMessages } from './kart/i18n.lobby.ts'
 import { kartWatchMessages } from './kart/i18n.watch.ts'
@@ -55,6 +56,7 @@ export const SCREEN_MESSAGES: GameMessages = {
     ...holdemScreenMessages.en,
     ...miseryScreenMessages.en,
     ...kartScreenMessages.en,
+    ...kartRoomMessages.en,
     ...kartWatchMessages.en,
     ...kartBroadcastMessages.en,
     ...kartReplayFileMessages.en,
@@ -86,6 +88,7 @@ export const SCREEN_MESSAGES: GameMessages = {
     ...holdemScreenMessages['zh-TW'],
     ...miseryScreenMessages['zh-TW'],
     ...kartScreenMessages['zh-TW'],
+    ...kartRoomMessages['zh-TW'],
     ...kartWatchMessages['zh-TW'],
     ...kartBroadcastMessages['zh-TW'],
     ...kartReplayFileMessages['zh-TW'],

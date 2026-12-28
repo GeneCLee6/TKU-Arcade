@@ -36,7 +36,7 @@ import { MIN_ZOOM, MAX_ZOOM, useBoardZoom } from './useBoardZoom.ts'
 import { useImmersive } from './useImmersive.ts'
 import { useRollPlayback } from './useRollPlayback.ts'
 
-// 2026-12-23 (docs/BOARD-PERF.md §32): the board's brush face, asked for from the waiting room with this
+// 2026-12-23 (docs/BOARD-PERF.md §35): the board's brush face, asked for from the waiting room with this
 // screen's code, so that the board is drawn in it at once (screens.ts prefetchScreen)
 fetchAlsoAhead('promotion', loadBoardFont)
 

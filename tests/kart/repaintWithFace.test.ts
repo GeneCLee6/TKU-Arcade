@@ -1,4 +1,4 @@
-// 2026-12-23 (docs/BOARD-PERF.md §32): a racing number drawn before Saira had come is drawn again
+// 2026-12-23 (docs/BOARD-PERF.md §35): a racing number drawn before Saira had come is drawn again
 // once it is in; one drawn in it already is left alone, and nothing waits for the face
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EventDispatcher, type CanvasTexture } from 'three'

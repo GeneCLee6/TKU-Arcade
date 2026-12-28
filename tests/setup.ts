@@ -22,6 +22,7 @@ if (typeof document !== 'undefined') {
   const { boardChunk } = await import('../src/games/promotion/boardChunk.ts')
   const { inertChunk } = await import('../src/games/promotion/useImmersive.ts')
   const { loadDetailStrings } = await import('../src/games/promotion/detailStrings.ts')
+  const { loadKartRoomStrings } = await import('../src/games/kart/roomStrings.ts')
   await Promise.all([
     lateParts.resultPanelChunk.load(),
     lateParts.chatPanelChunk.load(),
@@ -31,6 +32,7 @@ if (typeof document !== 'undefined') {
     boardChunk.load(),
     inertChunk.load(),
     loadDetailStrings(),
+    loadKartRoomStrings(),
     lateParts.captionChunk.load(),
     lateParts.coverChunk.load(),
   ])

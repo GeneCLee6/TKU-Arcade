@@ -16,7 +16,7 @@
 // `--cache cold` (default: a fresh profile, no service worker) or `warm` (the same journey made once
 // in the same profile first, the service worker in control). Each says when each "loading" layer came
 // and went, from the step; `--frames <dir>` keeps j-invite's and j-kart's screencast frames there
-// (2026-12-23, §32: and j-board's; j-board:promotion-full the full edition)
+// (2026-12-23, §35: and j-board's; j-board:promotion-full the full edition)
 import { writeFileSync } from 'node:fs'
 import { chromium, type Browser, type Page } from '@playwright/test'
 
@@ -123,7 +123,7 @@ function measure() {
     for (const key of layers) note(key, true)
     for (const [key, on] of state) if (on && (key.startsWith('status ') || key.startsWith('kart-loading')) && !layers.has(key)) note(key, false)
     note('top bar', document.querySelector('header') !== null)
-    // §32: when the promotion boards' brush face first was in
+    // §35: when the promotion boards' brush face first was in
     const brush = w as unknown as { __brushAt?: number }
     if (brush.__brushAt === undefined && [...document.fonts].some((one) => /LXGW/.test(one.family) && one.status === 'loaded')) brush.__brushAt = performance.now()
     requestAnimationFrame(look)
@@ -204,7 +204,7 @@ async function rowOf(page: Page, scene: string, run: number, from = 0): Promise<
 async function home(browser: Browser, run: number, query: string, scene: string): Promise<Row> {
   const { context, page: first } = await fresh(browser)
   let page = first
-  // 2026-12-23 (§32): `--cache warm`, the page seen once in the same profile first, the service
+  // 2026-12-23 (§35): `--cache warm`, the page seen once in the same profile first, the service
   // worker in control
   if (cache === 'warm') {
     await first.goto(`${base}/${query}`)
@@ -403,7 +403,7 @@ async function waitingRoom(page: Page, gameId: string, options?: Record<string, 
 }
 
 /**
- * The waiting room's Start game to the board (`board`: the board's own element). 2026-12-23 (§32):
+ * The waiting room's Start game to the board (`board`: the board's own element). 2026-12-23 (§35):
  * `promotion-full`, the full edition; for promotion, `brush`: whether the boards' brush face was in
  * when the board came, else when it came, ms after the board (till then the board draws in the
  * system's kai); `--frames` keeps a screencast of the step

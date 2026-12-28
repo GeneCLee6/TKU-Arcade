@@ -35,7 +35,7 @@ import { useTurnPlayback } from './useTurnPlayback.ts'
 import { fetchAlsoAhead } from '../../screenAhead.ts'
 import { loadFullBoardFont } from './fullFont.ts'
 
-// 2026-12-23 (docs/BOARD-PERF.md §32): the full board's brush face, asked for from the waiting room
+// 2026-12-23 (docs/BOARD-PERF.md §35): the full board's brush face, asked for from the waiting room
 // with this screen's code (screens.ts prefetchScreen)
 fetchAlsoAhead('promotion:full', loadFullBoardFont)
 
@@ -81,7 +81,7 @@ export default function FullScreen({ room, game }: GameScreenProps) {
   const reducedMotion = useReducedMotion()
   const data = useFullData()
   const board = data ? data.fullBoard(state.rulesVersion) : null
-  // 2026-12-23 (docs/BOARD-PERF.md §32): at once, not once the board's data is here (fullFont.ts)
+  // 2026-12-23 (docs/BOARD-PERF.md §35): at once, not once the board's data is here (fullFont.ts)
   useEffect(loadFullBoardFont, [])
   const zoom = useBoardZoom()
   const { viewport, attach, show, zoom: zoomLevel } = zoom

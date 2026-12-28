@@ -8,6 +8,7 @@ import { fetchAhead } from './screenAhead.ts'
 import { loadDetailStrings } from './promotion/detailStrings.ts'
 import { loadFullStrings } from './promotion/full/fullStrings.ts'
 import { loadScreenStrings } from './screenStrings.ts'
+import { loadKartRoomStrings } from './kart/roomStrings.ts'
 
 export interface GameScreenProps {
   /** The room around the game: a screen puts its board inside `GameLayout` and hands this on */
@@ -20,7 +21,7 @@ type GameScreen = LazyExoticComponent<ComponentType<GameScreenProps>>
 type ScreenModule = Promise<{ default: ComponentType<GameScreenProps> }>
 
 // A screen and its words in the page's language, fetched side by side (screenStrings.ts): the screen
-// shows with them, never before. The kart registers its own
+// shows with them, never before. The kart and promotion load their own the same way
 const withStrings = (gameId: string, load: () => ScreenModule) =>
   preload(() => {
     const strings = loadScreenStrings(gameId)
@@ -52,7 +53,11 @@ const CHUNKS: Record<string, ScreenChunk> = {
   palace: withStrings('palace', () => import('./palace/PalaceScreen.tsx')),
   holdem: withStrings('holdem', () => import('./holdem/HoldemScreen.tsx')),
   misery: withStrings('misery', () => import('./misery/MiseryScreen.tsx')),
-  kart: preload(() => import('./kart/KartScreen.tsx')),
+  // 2026-12-23 (docs/BOARD-PERF.md §33): the race room's own words, one language at a time too
+  kart: preload(() => {
+    const strings = loadKartRoomStrings()
+    return import('./kart/KartScreen.tsx').then((module) => strings.then(() => module))
+  }),
 }
 
 const screenOf = (chunk: ScreenChunk): GameScreen => lazyFrom(chunk, (module) => module.default)
@@ -81,7 +86,7 @@ export function prefetchScreen(gameId: string, edition?: string, ahead: () => bo
     ?.load()
     // 2026-12-23 (docs/BOARD-PERF.md §26): only if still wanted once the screen is here (the waiting
     // room still up; never for a game already under way, whose screen fetches what it shows)
-    // 2026-12-23 (§32): by edition, where a game has two screens (promotion's brush faces)
+    // 2026-12-23 (§35): by edition, where a game has two screens (promotion's brush faces)
     .then(() => ahead() && fetchAhead(chunk === promotionFull ? 'promotion:full' : gameId))
     .catch(() => {})
 }

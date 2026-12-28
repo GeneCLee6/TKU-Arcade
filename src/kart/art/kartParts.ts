@@ -556,7 +556,7 @@ export function decalTexture(
 }
 
 /**
- * 2026-12-23 (docs/BOARD-PERF.md §32): a canvas draws in the face there is when it draws, and keeps
+ * 2026-12-23 (docs/BOARD-PERF.md §35): a canvas draws in the face there is when it draws, and keeps
  * it: a racing number painted before Saira had come (a first visit, the kart's own pages) stayed in
  * Arial Black. Drawn at once all the same, then again once `family` is in, `texture` sent anew; nothing
  * waits for it. `face`: what to ask for (`document.fonts.load`); `family` as the stylesheet names it

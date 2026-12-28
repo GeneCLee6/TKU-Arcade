@@ -3,6 +3,8 @@ import type { KartView } from '../../../shared/games/kart/types.ts'
 import { isTeamId, pointsForPlace, TEAM_NAMES } from '../../../shared/kart/team.ts'
 import { useT } from '../../i18n/useT.ts'
 import { raceTime } from './raceTime.ts'
+// 2026-12-23 (docs/BOARD-PERF.md §33): its words come with it (the race's), not with the room's screen
+import './messages.ts'
 import { monoType } from '../../styles/esports.ts'
 import { digits, ticker } from '../../kart/ui/broadcast.ts'
 import { color, fontSize, space } from '../../styles/tokens.ts'
