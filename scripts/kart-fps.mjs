@@ -23,6 +23,8 @@
 //   podium   a one-lap race, then the podium after it (its own renderer), counted while it shows
 //   lobby    a race room's waiting room with eight racers (the host and seven computer karts; needs
 //            the Worker: `npm run preview`), counted on the host's page, then with the tab hidden
+//   room-long (2026-12-23, docs/KART-PERF.md §72) a race room, host and guest, rematch after rematch
+//            for `--minutes 20`, the guest's network worse from `--lossy-from 5` (measureRoomLong)
 //   soak     `--races 5` one-lap races in a row (podium, results, "again"), the JS heap (after a
 //            collection) and the GPU memory after each: what grows from one race to the next is not
 //            freed
@@ -77,7 +79,8 @@
 // ways between that are measured. The page's gaps are always the wall's
 // Those other counts take frames from the page's own requestAnimationFrame, draw calls from the
 // wrapped WebGL, and JS time from the DevTools protocol (`Performance.getMetrics`, ScriptDuration)
-import { writeFileSync } from 'node:fs'
+import { execSync } from 'node:child_process'
+import { appendFileSync, writeFileSync } from 'node:fs'
 import { chromium } from '@playwright/test'
 import { countReact, printApart, printTrace, reactCounter, startTrace, takeApart, traceRace } from './kart-trace.mjs'
 
@@ -539,7 +542,7 @@ async function newPage(screenName, quality) {
     const settings = { ...(rate !== 'auto' ? { frameRate: rate } : {}), ...(fixed ? { autoQuality: false } : {}) }
     if (Object.keys(settings).length > 0) localStorage.setItem('tku-arcade.kart.settings', JSON.stringify(settings))
     if (jank) window.__kartJank = true
-  }, [quality, sceneName === 'jank' || sceneName === 'entry' || sceneName === 'small' || sceneName === 'chain' || sceneName === 'modes' || sceneName === 'long', frameRate, fixedQuality, bodyOption])
+  }, [quality, sceneName === 'jank' || sceneName === 'entry' || sceneName === 'small' || sceneName === 'chain' || sceneName === 'modes' || sceneName === 'long' || sceneName === 'room-long', frameRate, fixedQuality, bodyOption])
   if (feelOption) await context.addInitScript((feel) => sessionStorage.setItem('tku-arcade.kart.feel', feel), feelOption)
   const page = await context.newPage()
   // A page that fails mid-run says so (a race that stops early is otherwise a short, odd row)
@@ -2338,6 +2341,270 @@ async function measureLong(screenName, quality) {
   await context.close()
 }
 
+/**
+ * 2026-12-23 (docs/KART-PERF.md §72): runs in the guest's page of `--scene room-long`: its WebSockets
+ * wrapped as `slowSocket` does, but switchable while the page stays open (`window.__net`: `rtt` ms
+ * round trip, `jitter`, and `loss` the share of messages each way that come later by a TCP
+ * retransmission, 200 to 300 ms, holding back the ones behind them; a WebSocket never loses one),
+ * and `window.__pingMs()` the round trip of one `ping` to the room's `pong`, as the page sees them
+ */
+function switchableSocket() {
+  const Native = window.WebSocket
+  const net = (window.__net = { rtt: 0, jitter: 0, loss: 0, retransmitted: 0 })
+  let pong = null
+  const later = () => {
+    let last = 0
+    return (run) => {
+      const now = performance.now()
+      if (net.rtt === 0 && net.jitter === 0 && net.loss === 0 && last <= now) return run()
+      let delay = net.rtt / 2 + Math.random() * net.jitter
+      if (net.loss > 0 && Math.random() < net.loss) {
+        delay += 200 + Math.random() * 100
+        net.retransmitted++
+      }
+      const at = Math.max(last, now + delay)
+      last = at
+      setTimeout(run, at - now)
+    }
+  }
+  class Switchable extends Native {
+    constructor(...args) {
+      super(...args)
+      window.__roomSocket = this
+      const out = later()
+      const into = later()
+      const send = this.send.bind(this)
+      this.send = (data) => {
+        if (this.readyState !== 1) return send(data)
+        out(() => {
+          if (this.readyState === 1) send(data)
+        })
+      }
+      let handler = null
+      super.onmessage = (event) =>
+        into(() => {
+          if (event.data === 'pong' && pong) pong()
+          handler?.call(this, event)
+        })
+      Object.defineProperty(this, 'onmessage', {
+        get: () => handler,
+        set: (value) => {
+          handler = value
+        },
+      })
+    }
+  }
+  window.WebSocket = Switchable
+  window.__pingMs = () =>
+    new Promise((resolve) => {
+      const socket = window.__roomSocket
+      if (!socket || socket.readyState !== 1) return resolve(null)
+      const from = performance.now()
+      const timer = setTimeout(() => {
+        pong = null
+        resolve(null)
+      }, 5000)
+      pong = () => {
+        pong = null
+        clearTimeout(timer)
+        resolve(Math.round(performance.now() - from))
+      }
+      socket.send('ping')
+    })
+}
+
+/**
+ * 2026-12-23 (docs/KART-PERF.md §72): a race room played for a long time. A host (640×360, low, as
+ * §47's) and a guest (`--screens`, `--qualities`) in one room with computer karts, `--race-laps` (3)
+ * races one after another by the host's "Rematch", for `--minutes` (20) and `--races` (8) at least.
+ * From race `--lossy-from` (5) on, the guest's network is 100 ms round trip (CDP
+ * Network.emulateNetworkConditions; checked by a ping: if the WebSocket did not slow down, the page's
+ * own wrapper adds it instead) and 2 % of its messages each way retransmitted (`switchableSocket`).
+ * Each race: both pages' frames over 33 and 50 ms while racing, the others' jumps by §61's causes,
+ * the socket messages, and from "Rematch" to GO on each screen. Every 5 minutes, on both pages: the JS
+ * heap after two collections, the DOM's nodes, what WebGL holds; and the local Worker's process
+ * memory (workerd, where the room's Durable Object runs)
+ */
+async function measureRoomLong(screenName, quality) {
+  const { context, page, cdp, screen } = await newPage(screenName, quality)
+  await context.addInitScript(longCounter)
+  await context.addInitScript(switchableSocket)
+  const minutes = Number(option('minutes', '20'))
+  const atLeast = Number(option('races', '8'))
+  const lossyFrom = Number(option('lossy-from', '5'))
+  const laps = option('race-laps', '3')
+  const track = tracks[0]
+  const diag = args.includes('--diag')
+  const snapAt = option('snap', '').split(',').filter(Boolean).map(Number)
+  hostContext = await browser.newContext({ viewport: { width: 640, height: 360 }, locale: 'en-US' })
+  await hostContext.addInitScript(() => {
+    localStorage.setItem('tku-arcade.kart.quality', 'low')
+    localStorage.setItem('tku-arcade.language', 'en')
+    window.__kartJank = true
+  })
+  await hostContext.addInitScript(countWebGL)
+  await hostContext.addInitScript(countSockets)
+  await hostContext.addInitScript(longCounter)
+  const host = await hostContext.newPage()
+  host.on('pageerror', (error) => console.log(`  host page error: ${error.message}`))
+  const hostCdp = await hostContext.newCDPSession(host)
+  await hostCdp.send('Performance.enable')
+  const started = Date.now()
+  const elapsed = () => (Date.now() - started) / 60_000
+  const response = await host.request.post(`${base}/api/rooms`, {
+    data: { gameId: 'kart', options: { track, laps: Number(laps), mode: 'items' } },
+  })
+  const { id } = await response.json()
+  for (const [who, name] of [[host, 'Ann'], [page, 'Bob']]) {
+    await who.goto(`${base}/r/${id}?autopilot`)
+    await who.getByRole('textbox', { name: 'Nickname' }).fill(name)
+    await who.getByRole('textbox', { name: 'Nickname' }).press('Enter')
+    await who.getByTestId('kart-lobby').waitFor({ timeout: 60_000 })
+  }
+  for (let count = 3; count <= Number(bots) + 1; count++) {
+    await host.getByTestId('kart-lobby-add-bot').click()
+    await host.getByTestId('kart-lobby-count').filter({ hasText: `${count}/8` }).waitFor()
+  }
+  await page.getByTestId('kart-lobby-ready').click()
+  await host.getByTestId('kart-lobby-waiting').filter({ hasText: 'Everyone is ready' }).waitFor()
+  const pages = [['guest', page, cdp], ['host', host, hostCdp]]
+  for (const [, who] of pages) await who.evaluate(() => (window.__longFrom = performance.now()))
+  const markBefore = () => Promise.all(pages.map(([, who]) => who.evaluate(() => (window.__kartSpikeBefore = window.__kartSpike ?? null))))
+  const goOn = (who) =>
+    who.waitForFunction(() => window.__kartSpike && window.__kartSpike !== window.__kartSpikeBefore && window.__kartSpike.jank?.go != null, undefined, { timeout: 120_000, polling: 50 })
+  /** From the click to GO on each screen, ms */
+  const newRace = async (click) => {
+    await markBefore()
+    const from = Date.now()
+    await click()
+    await Promise.all(pages.map(([, who]) => goOn(who)))
+    const [guestGo, hostGo] = [await goEpoch(page), await goEpoch(host)]
+    return { guest: guestGo === null ? null : Math.round(guestGo - from), host: hostGo === null ? null : Math.round(hostGo - from) }
+  }
+  // Every 5 minutes, both pages, five seconds into a race
+  const holds = []
+  const workerdMB = () => {
+    try {
+      const out = execSync('powershell -NoProfile -c "Get-Process workerd -ErrorAction SilentlyContinue | ForEach-Object { [math]::Round($_.WorkingSet64/1MB,1) }"', { encoding: 'utf8' })
+      return out.split(/\s+/).filter(Boolean).map(Number)
+    } catch {
+      return []
+    }
+  }
+  const hold = async (n) => {
+    const row = { at: Number(elapsed().toFixed(2)), wall: new Date().toISOString(), workerdMB: workerdMB() }
+    for (const [name, who, session] of pages) {
+      await who.evaluate(() => (window.__holding = true)).catch(() => {})
+      for (let i = 0; i < 2; i++) {
+        await session.send('HeapProfiler.collectGarbage')
+        await who.waitForTimeout(250)
+      }
+      await who.waitForTimeout(500)
+      await who.evaluate(() => (window.__holding = false)).catch(() => {})
+      // (`--snap 2,7`: the guest's heap snapshot before those races' numbers, to a file beside `--json`)
+      if (name === 'guest' && snapAt.includes(n) && jsonOut) {
+        const file = jsonOut.replace(/\.json$/, '') + `-snap-${n}.heapsnapshot`
+        writeFileSync(file, '')
+        const chunk = ({ chunk }) => appendFileSync(file, chunk)
+        session.on('HeapProfiler.addHeapSnapshotChunk', chunk)
+        await session.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false })
+        session.off('HeapProfiler.addHeapSnapshotChunk', chunk)
+        console.log(`  heap snapshot of race ${n}: ${file}`)
+      }
+      const { metrics } = await session.send('Performance.getMetrics')
+      const value = (key) => metrics.find((one) => one.name === key)?.value ?? 0
+      const inPage = await who.evaluate(() => ({ gl: window.__webgl(), render: window.__kartSpike?.render ?? null })).catch(() => ({ gl: {}, render: null }))
+      // (`--diag`: the listeners on the window and the document, by event)
+      let on = undefined
+      if (diag) {
+        on = {}
+        for (const target of ['window', 'document']) {
+          const { result } = await session.send('Runtime.evaluate', { expression: target })
+          const { listeners } = await session.send('DOMDebugger.getEventListeners', { objectId: result.objectId })
+          on[target] = Object.fromEntries(Object.entries(listeners.reduce((by, one) => ((by[one.type] = (by[one.type] ?? 0) + 1), by), {})).sort())
+        }
+      }
+      row[name] = {
+        on,
+        heapMB: MB(value('JSHeapUsedSize')), nodes: value('Nodes'), listeners: value('JSEventListeners'),
+        glMB: MB(inPage.gl.bytes ?? 0), contexts: inPage.gl.contexts, programs: inPage.render?.programs,
+        textures: inPage.render?.textures, geometries: inPage.render?.geometries,
+      }
+    }
+    holds.push(row)
+    console.log(`  holds at ${row.at} min (${row.wall}): ${JSON.stringify(row)}`)
+  }
+  const inRace = () => page.waitForFunction(() => window.__kartSpike?.jank?.phase === 'racing' && window.__kartSpike.jank.race > 5, undefined, { timeout: 180_000, polling: 500 })
+  let nextHold = 0
+  /** One finished race's numbers on a page, read before the next replaces them */
+  const raceOf = (who) =>
+    who.evaluate(() => {
+      const net = window.__kartSpike?.jank?.net
+      return {
+        jumpCauses: net?.jumpCauses ?? [],
+        drawnJumps: net?.drawnJumps ?? [],
+        sockets: { ...window.__socketCount },
+        minutes: window.__longMinutes.map((row) => (row ? { frames: row.frames, ms: row.ms, over33: row.over33, over50: row.over50 } : null)),
+      }
+    })
+  const lastOf = { guest: null, host: null }
+  const races = []
+  let rematch = await newRace(() => host.getByRole('button', { name: 'Start game' }).click())
+  for (let n = 1; ; n++) {
+    const lossy = n >= lossyFrom
+    let ping = null
+    if (lossy && n === lossyFrom) {
+      await cdp.send('Network.enable')
+      await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 100, downloadThroughput: -1, uploadThroughput: -1 })
+      const pings = []
+      for (let i = 0; i < 5; i++) pings.push(await page.evaluate(() => window.__pingMs()))
+      // (CDP's latency on the WebSocket, or not: then the page's wrapper adds the round trip)
+      const cdpSlows = pings.filter((ms) => ms !== null).sort((a, b) => a - b)[2] >= 80
+      await page.evaluate((rtt) => Object.assign(window.__net, { rtt, loss: 0.02 }), cdpSlows ? 0 : 100)
+      const after = []
+      for (let i = 0; i < 5; i++) after.push(await page.evaluate(() => window.__pingMs()))
+      ping = { cdpOnly: pings, cdpSlowsSocket: cdpSlows, withWrapper: after }
+      console.log(`  network from race ${n}: ping with CDP latency alone ${JSON.stringify(pings)} ms; CDP slows the WebSocket: ${cdpSlows}; with the loss (and the wrapper's round trip if not) ${JSON.stringify(after)} ms`)
+    }
+    if (diag || elapsed() >= nextHold) {
+      await inRace().catch(() => {})
+      await hold(n).catch((error) => console.log(`  hold failed: ${error.message}`))
+      nextHold += 5
+    }
+    await host.getByRole('button', { name: 'Rematch' }).waitFor({ timeout: 600_000 })
+    await page.getByText('Race over').waitFor({ timeout: 60_000 }).catch(() => {})
+    const one = { race: n, lossy, endAt: Number(elapsed().toFixed(2)), rematchToGoMs: rematch, ping }
+    for (const [name, who] of pages) {
+      const got = await raceOf(who)
+      const before = lastOf[name]
+      lastOf[name] = got
+      const rowsIn = got.minutes.map((row, i) => (row ? { ...row, before: before?.minutes[i] ?? null } : null)).filter(Boolean)
+      // (This race's frames: the minute buckets less what the races before had put in them)
+      const sum = (key) => rowsIn.reduce((total, row) => total + row[key] - (row.before?.[key] ?? 0), 0)
+      one[name] = {
+        racingMin: Number((sum('ms') / 60_000).toFixed(2)), over33: sum('over33'), over50: sum('over50'),
+        jumps: got.jumpCauses.length, jumpCauses: byCause(got.jumpCauses), drawnJumps: got.drawnJumps.length, drawnCauses: byCause(got.drawnJumps),
+        messages: got.sockets.messages - (before?.sockets.messages ?? 0),
+      }
+    }
+    one.retransmitted = await page.evaluate(() => window.__net.retransmitted)
+    races.push(one)
+    rows.push({ scene: 'room-long', screen: screen.label, quality, ...one })
+    console.log(`  race ${n}${lossy ? ' (100 ms, 2 %)' : ''} over at ${one.endAt} min: ${JSON.stringify(one)}`)
+    if (elapsed() >= minutes && n >= atLeast) break
+    rematch = await newRace(() => host.getByRole('button', { name: 'Rematch' }).click())
+  }
+  // (The last holds too in a race, five seconds into one more, as §57's)
+  const last = await newRace(() => host.getByRole('button', { name: 'Rematch' }).click())
+  console.log(`  one more rematch to GO: ${JSON.stringify(last)} ms`)
+  await inRace().catch(() => {})
+  await hold().catch((error) => console.log(`  hold failed: ${error.message}`))
+  rows.push({ scene: 'room-long', holds })
+  console.log(`  ${races.length} races in ${elapsed().toFixed(1)} min; started ${new Date(started).toISOString()}`)
+  await hostContext.close()
+  await context.close()
+}
+
 /** §43: races in a row on one page, and the ways from one to the next */
 async function measureChain(screenName, quality) {
   const { context, page, cdp, screen } = await newPage(screenName, quality)
@@ -2490,6 +2757,7 @@ for (const screenName of screens) {
     else if (sceneName === 'soak') await soak(screenName, quality)
     else if (sceneName === 'chain') await measureChain(screenName, quality)
     else if (sceneName === 'long') await measureLong(screenName, quality)
+    else if (sceneName === 'room-long') await measureRoomLong(screenName, quality)
     else if (sceneName === 'modes') await measureModes(screenName, quality)
     else {
       for (const track of tracks) {

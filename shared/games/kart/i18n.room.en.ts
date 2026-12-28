@@ -1,6 +1,6 @@
 // The race room's own words in English, the source: what its screen shows before a race view or the
 // live view comes (the loading line, the standings' buttons, the results and the room's errors).
-// 2026-12-23 (docs/BOARD-PERF.md §32): out of the race screen's and the watch's tables, in the page's
+// 2026-12-23 (docs/BOARD-PERF.md §33): out of the race screen's and the watch's tables, in the page's
 // language only, with the screen's chunk (src/games/kart/roomStrings.ts); the race and the watching
 // chunks register them in both languages with the rest (src/games/kart/messages.ts, i18n.room.ts)
 export const messages = {

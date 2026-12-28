@@ -84,7 +84,7 @@ if (!manifest[languageFile(SITE_LANGUAGE, 'en')]) console.log('skip languages: n
 const SCREEN_LANGUAGE_PARTS = {
   'src/games/promotion/full/FullScreen.tsx': ['shared/games/promotion/i18n.full'],
   'src/games/promotion/PromotionScreen.tsx': ['shared/games/promotion/i18n.detail'],
-  // 2026-12-23 (docs/BOARD-PERF.md §32): the race room's own words (src/games/kart/roomStrings.ts)
+  // 2026-12-23 (docs/BOARD-PERF.md §33): the race room's own words (src/games/kart/roomStrings.ts)
   'src/games/kart/KartScreen.tsx': ['shared/games/kart/i18n.room'],
 }
 // And every game screen whose own words come one language at a time (src/games/screenStrings.ts,

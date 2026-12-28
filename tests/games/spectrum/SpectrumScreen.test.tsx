@@ -105,7 +105,7 @@ function show(state: SpectrumState, seat: number | null) {
 vi.setConfig({ testTimeout: 30_000 })
 
 beforeAll(() => stubDialog())
-// 2026-12-23 (docs/BOARD-PERF.md §32): the reveal and the ordering are chunks of their own, here as
+// 2026-12-23 (docs/BOARD-PERF.md §33): the reveal and the ordering are chunks of their own, here as
 // the screen fetches them ahead: once in, they show at once, with no loading moment (the reveal's
 // tests below read them in the same render)
 beforeAll(async () => {

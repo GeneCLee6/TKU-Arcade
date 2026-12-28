@@ -86,6 +86,7 @@
 - 卡丁車開局那一頓修掉（2026-12-23，`KART-PERF.md` §67.2）：`startSpikeLoop` 先等一幀再建場景第一段（`runStepsNextFrame`）；`supportsWebGL2`／`softwareRenderer` 合成一次探測、每頁一次，等待室閒置時先問。載入畫面前不再有 > 50 ms 的 task（5 場都沒有，改前 5 場有 2 場），載入畫面在 75–100 ms 出現。`watchLoop` 改了會讓重播載入多 60 ms，所以沒改。
 - 卡丁車輸入兩項修正（2026-12-23，`KART-PERF.md` §69）：暫停中或選單開著時按下的鍵會記住，恢復後立刻生效（不再等連發約 500 ms），輸入欄位的鍵照舊不收；手把每個 rAF 都讀，按鈕按下時記點按，快速點按不再漏掉。手感與物理 golden 不變。
 - 今天合併後的整體回歸檢查（2026-12-23，`KART-PERF.md` §71、`BOARD-PERF.md` §30，只改文件）：卡丁車 16 張賽道、各模式、snappy 試驗，桌遊 INP、點格子、聊天、進站冷熱，沒有一項變差，不用 bisect。開場偶爾一幀 66.7 ms，舊版也有。記憶體不足時停過一次，系統時間跳過的那段不採用。
+- 多人房連續 rematch 長時間測試（2026-12-28，`KART-PERF.md` §72）：房主＋客人＋6 台電腦車，20.7 分鐘 9 場，後 5 場客人來回 100 ms＋2 % 重送（CDP 延遲對 WebSocket 無效，改在頁面裡包）。不會越玩越卡，rematch 不會變慢，顯示卡記憶體、DOM、監聽、workerd 都沒有累積。heap 每場約 0.5 MB 慢慢增加：修掉 three.js 共用 Sprite geometry 留住每一場 renderer 的問題（約每場 55 KB，`releaseSharedTextures`）。其餘找不到變大的容器，要再量 1 小時的單段才能確定。
 - 開房連點兩下只建一間；進房、等待室、開局改成預取，載入層消失（2026-12-23，`BOARD-PERF.md` §20）：`creating` 維持到真的換頁；首頁閒置時預取房間，`RoomEntry` 並行預取等待室，等待室閒置時預取遊戲畫面（卡丁車含 `RaceView`）。另外用 `lazyFrom` 避開 React lazy 的 300 ms fallback。開房（冷）590 → 235 ms，開局 430 → 150 ms，卡丁車到載入畫面 580 → 150 ms。大廳 102.9／103 kB。
 - 「和電腦玩」的預留高度改用容器寬度判斷（2026-12-23，`BOARD-PERF.md` §21）：`@container` 依預留區塊自己的寬度決定排數，Windows 傳統捲軸下斷點上方那段不再少一列。高度數字與手機收合不變，大廳 102.9／103 kB。
 - 打開房間連結：載入時先畫頂列，等待室的寬度先留好（2026-12-23，`BOARD-PERF.md` §22）：路由 fallback 先畫 `TopBar`；房間載入中與加入中先套上等待室的寬度。熱快取 CLS 0.2238 → 0.0384（剩下的是語音按鈕），頂列 355 → 46 ms 出現，冷快取 450 → 170 ms。
@@ -95,7 +96,8 @@
 - 冷快取卡丁車開賽的版面位移（2026-12-23，`BOARD-PERF.md` §28）：比賽、觀戰、頒獎台是蓋滿螢幕的 fixed 層，底下的 `<main>` 在它們進來時從 1280 縮回 480 px，看不見但算進 CLS（0.2623）。`KartScreen` 一直舉起 `wide`／`body`。j-kart 冷 6 場 CLS 全 0（修正前 3/6 是 0.2623），外觀一致。`perf:loads --frames` 也截 j-kart。
 - service worker 被擋時不丟錯（2026-12-23）：Playwright 的 `serviceWorkers: 'block'` 讓 `register()` resolve 成 undefined，`installApp.ts` 讀 `registration.waiting` 丟 pageerror（動畫線量測時看到，真瀏覽器不會）。沒有 registration 就直接 return，加單元測試。
 - 卡丁車賽後的預取（2026-12-23，`BOARD-PERF.md` §29，#287 審查）：結算時有座位的人（觀眾坐下後也算）閒置時抓 RaceView，「再來一場」不再等這個人抓 three.js；頒獎台在比賽結束時直接抓，結束後才打開連結的人也先抓；結算時閒置抓等待室（卡丁車連 KartLobby）。
-- 卡丁車與光譜的首屏（2026-12-23，`BOARD-PERF.md` §32）：卡丁車等待室只載 12 個房間字串、只載當下語言，比賽／觀戰字串跟著 lazy chunk；光譜的揭曉畫面與完整排序改成等待室預取的 chunk，揭曉時直接畫。卡丁車 142.9 → 138.4 kB、光譜 141.1 → 139.3 kB，都不再 warn。
+- 閒置時的 CPU（2026-12-28，`BOARD-PERF.md` §32）：背景分頁每個畫面都已經幾乎不花資源（主執行緒 ≤ 5 ms/s、3D ≤ 1 %），不用修。卡丁車等待室的火花從 `background-position` 改成 `transform`，外觀不變，前景 GPU 程序 646 → 392 ms/s、3D 64.5 → 46.1 %。會改外觀的四項（3D 舞台降幀、按鈕脈動、首頁 SVG 動畫、升官圖流動）留給擁有者決定。
+- 卡丁車與光譜的首屏（2026-12-23，`BOARD-PERF.md` §33）：卡丁車等待室只載 12 個房間字串、只載當下語言，比賽／觀戰字串跟著 lazy chunk；光譜的揭曉畫面與完整排序改成等待室預取的 chunk，揭曉時直接畫。卡丁車 142.9 → 138.4 kB、光譜 141.1 → 139.3 kB，都不再 warn。
 - 畫布縮放後補量的單元測試（2026-12-23）：`Scene.ts` 的 `retime` 原樣抽成 `resolution.ts` 的 `resizedSince`／`retimed`，測 20 % 門檻、連續縮放累乘、沒量過的小畫布放大後在比賽中補量、補量那一幀不計入；行為不變。
 - 桌遊房間三項修正（2026-12-22）：有人坐著但離線時「再來一局」擋下（`seat_offline`，按鈕旁寫出在等誰，不把人移出座位）；重連時一定收到一次 `timer`（空的也送）、客戶端收到 welcome 先清倒數；輪間空檔（社辦牌陣、山葵、祕卷的回合結束倒數，詞橋 setup）不再對房主誤報「無法繼續」（`room-turn.ts` 的 `coverableSeats`）。
 

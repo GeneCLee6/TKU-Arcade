@@ -53,7 +53,7 @@ const CHUNKS: Record<string, ScreenChunk> = {
   palace: withStrings('palace', () => import('./palace/PalaceScreen.tsx')),
   holdem: withStrings('holdem', () => import('./holdem/HoldemScreen.tsx')),
   misery: withStrings('misery', () => import('./misery/MiseryScreen.tsx')),
-  // 2026-12-23 (docs/BOARD-PERF.md §32): the race room's own words, one language at a time too
+  // 2026-12-23 (docs/BOARD-PERF.md §33): the race room's own words, one language at a time too
   kart: preload(() => {
     const strings = loadKartRoomStrings()
     return import('./kart/KartScreen.tsx').then((module) => strings.then(() => module))

@@ -34,7 +34,7 @@ import { TopicCard } from './TopicCard.tsx'
 import { TopicChoice } from './TopicChoice.tsx'
 import { PhaseBar, TableSection as Section, Ticker } from '../../components/table/tableKit.ts'
 
-// 2026-12-23 (docs/BOARD-PERF.md §32): the reveal and the ordering, each its own chunk (laterParts.ts)
+// 2026-12-23 (docs/BOARD-PERF.md §33): the reveal and the ordering, each its own chunk (laterParts.ts)
 const RoundReveal = lazyFrom(revealChunk, (module) => module.RoundReveal)
 const OrderList = lazyFrom(orderChunk, (module) => module.OrderList)
 fetchAlsoAhead('spectrum', fetchLaterParts)
@@ -51,7 +51,7 @@ export default function SpectrumScreen({ room, game }: GameScreenProps) {
   const reducedMotion = useReducedMotion()
   const role = roleOf(view)
   const own = ownAnswer(view)
-  // §32: a game joined under way fetches the later parts at idle; at once if the round is past that
+  // §33: a game joined under way fetches the later parts at idle; at once if the round is past that
   const later = view.phase === 'guessing' || view.phase === 'reveal' || view.phase === 'over'
   useEffect(() => (later ? fetchLaterParts() : whenIdle(fetchLaterParts)), [later])
 

@@ -8,7 +8,7 @@ import { kartWatchMessages } from '../../../shared/games/kart/i18n.watch.ts'
 import { registerMessages } from '../../i18n/t.ts'
 
 registerMessages(kartScreenMessages)
-// 2026-12-23 (docs/BOARD-PERF.md §32): the room's own few, which its screen loads in one language
+// 2026-12-23 (docs/BOARD-PERF.md §33): the room's own few, which its screen loads in one language
 // (roomStrings.ts), here in both with the rest for the race, the watching and the replays
 registerMessages(kartRoomMessages)
 registerMessages(kartWatchMessages)

@@ -1,4 +1,4 @@
-// 2026-12-23 (docs/BOARD-PERF.md §32): the race room's screen waits for its own few words only, in the
+// 2026-12-23 (docs/BOARD-PERF.md §33): the race room's screen waits for its own few words only, in the
 // page's language (src/games/kart/roomStrings.ts); the race's and the watching's come with their chunks
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'

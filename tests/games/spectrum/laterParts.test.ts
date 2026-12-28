@@ -1,4 +1,4 @@
-// 2026-12-23 (docs/BOARD-PERF.md §32): spectrum's reveal and ordering, out of the screen's first chunk,
+// 2026-12-23 (docs/BOARD-PERF.md §33): spectrum's reveal and ordering, out of the screen's first chunk,
 // come ahead with the screen from the waiting room (screenAhead.ts), so that the reveal shows at once
 import { describe, expect, it, vi } from 'vitest'
 

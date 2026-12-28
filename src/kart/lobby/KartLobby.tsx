@@ -281,7 +281,12 @@ export default function KartLobby({
   return (
     <Stage ref={root} data-room-columns="" data-kart-lobby="" data-testid="kart-lobby">
       <LobbyBackdrop seed={trackId} theme={theme} road={track?.road} />
-      <Lights aria-hidden="true" />
+      <Lights aria-hidden="true">
+        <Sparks>
+          <SparkLayer $dot={color.magenta} $mix={60} $size={1} $tileX={160} $tileY={160} $travel={320} />
+          <SparkLayer $dot={color.accent} $mix={70} $size={1.5} $tileX={220} $tileY={240} $travel={480} />
+        </Sparks>
+      </Lights>
 
       <TopBar>
         <Leave to="/" onClick={onLeave}>
@@ -838,10 +843,21 @@ const sweep = keyframes`
   100% { transform: translateX(440%) skewX(-18deg); opacity: 0; }
 `
 
-const drift = keyframes`
-  from { background-position: 0 0, 0 0; }
-  to { background-position: 0 -480px, 0 -320px; }
-`
+// 2026-12-23 (docs/BOARD-PERF.md §32): the sparks rise by moving their layer, not their background:
+// a background-position animation repainted the whole screen every frame (3D engine 65 % at rest),
+// a transform is the compositor's alone. The same dots, the same speed, the same tiles
+const drifts = new Map<number, ReturnType<typeof keyframes>>()
+const drift = (travel: number) => {
+  let made = drifts.get(travel)
+  if (!made) {
+    made = keyframes`
+      from { transform: translateY(0); }
+      to { transform: translateY(-${travel}px); }
+    `
+    drifts.set(travel, made)
+  }
+  return made
+}
 
 /** The whole screen: under the toasts (10) and the update prompt (11), over the page (TopBar 5) */
 const Stage = styled.div`
@@ -900,26 +916,41 @@ const Lights = styled.div`
     animation: ${sweep} 7s ease-in-out infinite;
   }
 
-  &::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background-image:
-      radial-gradient(circle, color-mix(in srgb, ${color.accent} 70%, transparent) 1.5px, transparent 2px),
-      radial-gradient(circle, color-mix(in srgb, ${color.magenta} 60%, transparent) 1px, transparent 1.5px);
-    background-size: 220px 240px, 160px 160px;
-    opacity: 0.45;
-    animation: ${drift} 24s linear infinite;
-  }
-
   @media (prefers-reduced-motion: reduce) {
     &::before {
       display: none;
     }
+  }
+`
 
-    &::after {
-      animation: none;
-    }
+/** The sparks over the backdrop, both sizes together at the same faintness */
+const Sparks = styled.div`
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0.45;
+`
+
+/**
+ * One size of spark: a tile of one dot, the layer as tall as the screen and one rise more, moved up
+ * by that rise in 24 s and over again (the tiles repeat, so the loop does not show)
+ */
+const SparkLayer = styled.div<{ $dot: string; $mix: number; $size: number; $tileX: number; $tileY: number; $travel: number }>`
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: calc(100% + ${(p) => p.$travel}px);
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, ${(p) => p.$dot} ${(p) => p.$mix}%, transparent) ${(p) => p.$size}px,
+    transparent ${(p) => p.$size + 0.5}px
+  );
+  background-size: ${(p) => p.$tileX}px ${(p) => p.$tileY}px;
+  animation: ${(p) => drift(p.$travel)} 24s linear infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
   }
 `
 
