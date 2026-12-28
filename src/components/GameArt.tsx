@@ -300,8 +300,14 @@ const drift = keyframes`
   }
 `
 
+// 2026-12-28 (docs/BOARD-PERF.md §36, owner: "do as you suggest"): the arena moves for one round of
+// its float and sweep and then stands, back at the frame it began with, and plays again the next time
+// the home page comes up. An SVG group's animation is not the compositor's: running forever it had the
+// whole picture painted again every frame (§32: the home page's cost at rest, 3D 9.3 %).
+// Each emblem starts `i` seconds into its float (its delay) and runs until the float's 6 s are up for
+// all of them (its count, HeroArena), held there: where it was at the start
 const Floating = styled.g`
-  animation: ${drift} 6s ease-in-out infinite;
+  animation: ${drift} 6s ease-in-out forwards;
 
   @media (prefers-reduced-motion: reduce) {
     animation: none;
@@ -318,8 +324,10 @@ const sweep = keyframes`
   }
 `
 
+// §36: one pass, held at its end, past the frame's right edge (without the hold it would come back as
+// the rect's own skewed strip at the left)
 const Sweep = styled.rect`
-  animation: ${sweep} 7s ease-in-out infinite;
+  animation: ${sweep} 7s ease-in-out forwards;
 
   @media (prefers-reduced-motion: reduce) {
     display: none;
@@ -362,7 +370,7 @@ export function HeroArena({ glyph }: { glyph: string }) {
       {HERO_SPOTS.map(([x, y], i) => {
         const id = HERO_GAMES[i]
         return (
-          <Floating key={id} style={{ animationDelay: `${-i}s` }}>
+          <Floating key={id} style={{ animationDelay: `${-i}s`, animationIterationCount: 1 + i / 6 }}>
             <g transform={`translate(${x} ${y}) scale(2)`}>
               <path d={HEX} style={{ fill: gameHue(id) }} />
             </g>

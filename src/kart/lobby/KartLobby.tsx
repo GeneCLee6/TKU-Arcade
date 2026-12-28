@@ -245,6 +245,12 @@ export default function KartLobby({
   const track = useLobbyTrack(trackId)
   const look = useRoomLook(members, you, onSetLook, trackId)
   const { stage } = useLobbyStage()
+  // 2026-12-28 (docs/BOARD-PERF.md §36): the 3D slows down in a quiet room; whatever changes in it
+  // (someone comes or goes, sits, picks, gets ready, the host's options, the start) brings it back
+  const roomKey = useMemo(() => JSON.stringify([room, members]), [room, members])
+  useEffect(() => {
+    stage?.wake()
+  }, [stage, roomKey])
   const [open, setOpen] = useState<Panel | null>(null)
   const [managing, setManaging] = useState<string | null>(null)
   const [level, setLevel] = useState<BotLevel>('normal')

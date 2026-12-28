@@ -45,3 +45,21 @@ export function isDue(frame: number, slot: number, busy: boolean, stride: number
   const every = Math.max(1, Math.round(stride))
   return (frame + slot) % every === 0
 }
+
+// 2026-12-28 (docs/BOARD-PERF.md §36, owner: "do as you suggest"): nobody has touched the keyboard,
+// the mouse, the screen or a gamepad for half a minute and nothing in the room has changed: the
+// pictures go on at 15 frames a second, and at their own rate again at the next input or change. A
+// waiting room left open was the site's busiest screen at rest (§32: the 3D alone about 54 ms of the
+// main thread a second, 8.5 % of the 3D engine)
+
+/** Quiet this long, ms, and the pictures slow down */
+export const IDLE_AFTER_MS = 30_000
+
+/** A frame at most this often while quiet, ms */
+export const IDLE_FRAME_MS = 1000 / 15
+
+/** How often a frame is drawn at most, ms: a computer or a phone, quiet for `quietMs` */
+export function frameMs(slow: boolean, quietMs: number): number {
+  const busy = slow ? FRAME_MS.slow : FRAME_MS.fast
+  return quietMs >= IDLE_AFTER_MS ? Math.max(busy, IDLE_FRAME_MS) : busy
+}
