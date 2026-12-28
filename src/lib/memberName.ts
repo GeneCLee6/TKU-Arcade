@@ -28,7 +28,7 @@ export function memberName(member: Pick<RoomMember, 'name' | 'bot'>, gameId: str
 }
 
 /**
- * 2026-12-28 (docs/BOARD-PERF.md §39): the named members kept by the room's members they came from. A
+ * 2026-12-28 (docs/BOARD-PERF.md §40): the named members kept by the room's members they came from. A
  * patch leaves the members as they were unless it touched them (shared/patch.ts), so a move of the
  * game, or a countdown, finds the same named members here rather than new ones: whatever is drawn
  * from them can tell that nothing changed. The names are checked again (a language changed, the

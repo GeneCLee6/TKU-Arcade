@@ -3251,3 +3251,102 @@ main `3c677702`，2026-12-23 22:21 開跑，開跑時可用記憶體 3980 MB。�
 - heap 每場約 0.5 MB 慢慢增加。找到並修掉一個會留住每一場 renderer 的共用 geometry，約每場 55 KB。
 - 剩下的增加，snapshot 裡找不到隨場次變大的容器，主要是編譯好的程式碼和量測自己的紀錄。20 分鐘多了約 3 MB，沒有影響到幀。
 - 要確認會不會停下來，需要更長的單段（例如 1 小時）。這次受「每段 10 分鐘」的規定限制，沒有量。
+
+## 73. 比賽中每幀的 JS：最熱的函式，沒岔路的賽道問地面高度也用格子（2026-12-28，`perf/race-frame-js`）
+
+§68 量到比賽中幀裡的 JS 約 194–231 ms/s。這一輪先找出現在最熱的是哪些函式，再修不改手感、不改外觀的部分。
+
+### 73.1 量法
+
+- 情境：最新 main，1920×1080@1，高畫質，UHD 770，河濱對 7 台電腦車，2 圈道具賽。指令是 `kart-fps.mjs --scene jank --screens fhd --qualities high --laps 2`。
+- profile：`--profile 30` 錄 GO 後 20 秒起的 30 秒（CDP `Profiler`，每 200 µs 取樣一次），build 用 `--minify false`。修正前與修正後各錄 3 次。
+- 新增兩個量測工具：
+  - `kart-fps.mjs --profile-out a.cpuprofile`：把原始 profile 存下來。
+  - `scripts/kart-profile-parts.mjs a.cpuprofile ...`：把每個取樣歸到一個來源，依序找堆疊裡第一個符合的。例如電腦車自己的物理算在「電腦車」，renderer 底下的矩陣算在「three.js render」。印出每個來源的 ms/s、self time 前 25 名的函式和它們的來源，以及每個來源裡最忙的函式。
+- 幀的數字（幀裡的 JS、回收次數、超過 33 ms 的幀）用正式的壓縮 build 量，修正前後交錯，不錄 profile。
+
+### 73.2 修正前：時間花在哪裡（ms/s，3 次）
+
+| 來源 | 1 | 2 | 3 |
+|---|---|---|---|
+| three.js render（`renderer.render` 底下全部） | 99.6 | 98.1 | 96.8 |
+| (program)（V8 與瀏覽器原生，沒有 JS 堆疊） | 26.4 | 28.8 | 30.1 |
+| 電腦車（AI 與它們的物理） | 20.5 | 16.9 | 15.9 |
+| 幀裡其他（`spikeLoop` 的 frame、名牌、`RaceView` 的 others 等） | 14.2 | 13.9 | 13.1 |
+| 別人的車（模型、車燈、特效） | 10.7 | 10.0 | 11.5 |
+| 自己的車的模型與鏡頭 | 7.0 | 6.3 | 5.7 |
+| HUD／React（含 `useCloseCountdown`、小地圖） | 4.0 | 4.4 | 4.5 |
+| remotes（別人的車的位置） | 3.6 | 4.2 | 5.5 |
+| 聲音 | 3.2 | 3.8 | 5.0 |
+| 回收（GC） | 2.2 | 0.8 | 0.9 |
+| 道具與被打中的特效 | 2.1 | 1.8 | 1.2 |
+| 量測自己（`performance.memory`） | 2.0 | 2.0 | 2.5 |
+| 粒子、速度線、自己的特效 | 1.9 | 2.2 | 1.4 |
+| 物理（自己的車） | 1.5 | 1.2 | 1.3 |
+| **合計（不含 idle）** | 200.9 | 195.9 | 197.1 |
+
+Self time 前 20 名（修正前 3 次的範圍，ms/s）：
+
+| # | 函式 | ms/s | 來源 |
+|---|---|---|---|
+| 1 | (program) | 26–30 | V8／原生 |
+| 2 | `groundAt` | **8.7–11.4** | 物理：電腦車 7、別人的車畫高度 1–2、自己的車 0.5 |
+| 3 | `updateMatrixWorld` | 7.6–10.1 | three.js render |
+| 4 | `setProgram` | 7.9–8.5 | three.js render |
+| 5 | `projectObject` | 5.6–7.1 | three.js render |
+| 6 | `update`（three.js 的 `WebGLObjects`） | 3.8–5.3 | three.js render |
+| 7 | `update`（Scene.js：每台車的特效） | 4.7–5.1 | 別人的車 |
+| 8 | `refreshUniformsCommon` | 4.6–5.1 | three.js render |
+| 9 | `renderBufferDirect` | 3.9–4.1 | three.js render |
+| 10 | `bindVertexArray`（原生） | 3.4–5.1 | three.js render |
+| 11 | `bufferSubData`（原生） | 2.7–4.2 | three.js render |
+| 12 | `getBindingState` | 2.9–3.3 | three.js render |
+| 13 | `setValue`（uniform） | 2.4–3.3 | three.js render |
+| 14 | `frame`（spikeLoop） | 3.0–3.7 | 幀裡其他 |
+| 15 | `intersectsObject`（視錐剔除） | 0–2.8 | three.js render |
+| 16 | `needsUpdate` | 2.3–2.6 | three.js render |
+| 17 | `upload`（uniform） | 2.3–2.6 | three.js render |
+| 18 | `multiplyMatrices` | 2.2–2.5 | three.js render |
+| 19 | `uniformMatrix4fv`（原生） | 2.1–2.8 | three.js render |
+| 20 | `get memory` | 2.0–2.5 | 量測自己 |
+
+讀法：
+- 一半是 three.js 畫圖的 CPU 端：每幀約 180 筆 draw 的 uniform、狀態和矩陣，分散在幾十個函式，沒有單一熱點。§17、§21 已經做過少畫幾筆、少換 shader。
+- 我們自己的程式碼裡，單一最熱的是 `groundAt`。React、HUD、聲音、GC 都只有幾 ms/s。每秒配置約 14 MB，回收每場 38–41 次，沒有一次落在長幀，回收本身 1–2 ms/s，所以減少配置的收益很小，這輪沒做。
+- `groundAt` 熱的原因：沒有岔路的賽道（河濱等）每次問地面高度，都把整條中心線的每一段量一遍（§26.4 第 2 項留下的）。電腦車每一步問好幾次（物理落地、`settleTerrain`、看別的車），別人的車畫高度時也問。
+
+### 73.3 改了什麼（物理逐位元相同）
+
+- `shared/kart/terrain.ts` 的 `groundAt`：沒有岔路的賽道，也用 §26 那個每 32 m 一格的索引（`segmentGrid`），只量這格列出的段，順序和全掃相同。
+- 判斷：被略過的段離這格的每一點都超過 `reach`。只要量到的最近距離 ≤ `reach − 1 m`（多留 1 m 給格子的進位），被略過的段就不可能更近或一樣近；量的順序和全掃相同，所以選到的是同一段、同樣的算式，結果逐位元相同。否則（離路超過約 19 m、在格子外）照舊全掃。
+- 掃描的暫存改成模組層的一個物件（`nearest`），每次查詢不配置新的 closure。
+- 測試 `tests/kart/groundGrid.test.ts`：
+  - 所有沒岔路、有地形的內建賽道（含反向，16 張），每張 6 000 個點：路上、路邊 30 m 內、整個範圍外推 200 m。高度提示有給、有不給。立體交叉的區域另外由 `levels.ts` 決定，沒有改動，所以排除。
+  - 新的 `groundAt` 和舊的全掃（照抄，含傾斜）的 JSON 完全相同。
+  - 把門檻改成無限大（永遠相信格子）時，16 張全部失敗，證明這個測試抓得到差異。
+- `flatGolden`、`branchGolden` 和整個 `tests/kart`、`tests/shared` 都通過（146 個檔、2275 個測試）。
+
+### 73.4 前後
+
+**profile（ms/s，修正前 3 次 → 修正後 3 次）**
+- `groundAt` 的 self time：11.4／8.7／9.4 → **0.6／0.4／0.6**。
+- 電腦車這一項：20.5／16.9／15.9 → 10.3／15.2／18.1。
+- 合計：200.9／195.9／197.1 → 192.9／220.8／220.6。後兩次錄的時候機器比較忙：three.js render 本身也從 97–100 變成 111–118，而這部分程式沒有改動。所以合計看不出差別。
+
+**幀（壓縮 build，交錯量：前、後、後、前、前、後）**
+
+| | 幀裡的 JS（ms/s） | 全部 JS（ms/s） | 比賽中回收 | > 33 ms 的幀 | > 50 ms |
+|---|---|---|---|---|---|
+| 修正前 | 190、220、203 | 232、264、246 | 39、38、41 | 2、33、23 | 0、0、1 |
+| 修正後 | 200、250、216 | 237、290、253 | 38、38、39 | 6、70、33 | 0、0、0 |
+
+- 這段時間另外三條線在排隊用機器。同一個版本兩次之間，幀裡的 JS 可以差到 50 ms/s，超過 33 ms 的幀差到 30 個以上。`groundAt` 省下的約 9–10 ms/s 被這個雜訊蓋過，幀的數字看不出差別。
+- 修正後超過 33 ms 的幀那一場（70 個）的 > 50 ms 是 0。修正前也有 33 個的場次，跟這次改動沒有關係。
+- **確定的**：`groundAt` 這一項從約 10 ms/s 降到 0.5 ms/s，三次錄都一樣，結果逐位元相同。CPU 4× 的手機上電腦車的物理佔比更高，省下的比例應該更大，但這次沒有量。
+
+### 73.5 還剩什麼
+
+1. three.js 的 `updateMatrixWorld`（8–10 ms/s）：場景大約 450 個物件每幀都重算矩陣。靜態佈景可以設 `matrixAutoUpdate = false`，但要先逐一確認每個佈景模組有哪些東西會動（§16.1 沒做的那項）。
+2. `setProgram`、uniform、狀態切換（合計約 30 ms/s）：每筆 draw 換材質時重送 uniform。要共用材質或再合併 draw，外觀要逐像素比對。
+3. 別人的車的特效 `update`（約 5 ms/s）、`RaceView` 的 `others` 每幀為每台車做新物件（約 2 ms/s，加上配置）。
+4. 量測自己的 `performance.memory`（2 ms/s）只在 `kart-fps` 量的時候才有，玩家不會付這個成本。

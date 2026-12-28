@@ -272,7 +272,7 @@ const Price = styled.span`
 `
 
 /**
- * The decision's own countdown, the room's `decide-` timer. 2026-12-28 (docs/BOARD-PERF.md §39): read
+ * The decision's own countdown, the room's `decide-` timer. 2026-12-28 (docs/BOARD-PERF.md §40): read
  * here from the room's countdowns (roomTimers.ts), so that a countdown arriving draws only this
  */
 function DecisionCountdown({ label }: { label: string }) {

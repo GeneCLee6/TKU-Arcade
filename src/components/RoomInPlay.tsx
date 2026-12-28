@@ -73,7 +73,7 @@ export function RoomInPlay({
   resultElsewhere,
 }: RoomInPlayProps) {
   const t = useT()
-  // 2026-12-28 (§39): from the room's own context, not the parts (roomTimers.ts)
+  // 2026-12-28 (§40): from the room's own context, not the parts (roomTimers.ts)
   const timers = useRoomTimers()
   const { status, minPlayers } = view.room
   const members = Object.values(view.members)

@@ -44,7 +44,7 @@ import { playSocial } from './sound.ts'
 const PlayerCard = lazy(() => import('./PlayerCard.tsx'))
 
 /**
- * 2026-12-28 (docs/BOARD-PERF.md §39): the room's members, game and status, not its whole view: with
+ * 2026-12-28 (docs/BOARD-PERF.md §40): the room's members, game and status, not its whole view: with
  * the view, every move of the game drew the layer again (its emote button and bubbles)
  */
 export interface SocialLayerProps {

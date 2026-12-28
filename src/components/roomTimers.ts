@@ -1,4 +1,4 @@
-// 2026-12-28 (docs/BOARD-PERF.md §39): the room's running countdowns, beside the room's parts
+// 2026-12-28 (docs/BOARD-PERF.md §40): the room's running countdowns, beside the room's parts
 // (GameLayout's `RoomParts`) rather than in them, as the chat is (roomChat.ts). The room sends a
 // countdown in a message of its own right after the move that started it: in the parts, that message
 // made them anew and the game's whole screen drew a second time for the same move. Here only what

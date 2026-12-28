@@ -284,7 +284,7 @@ describe('joining', () => {
     stubSummary()
     renderRoom()
     await summaryLoaded()
-    expect(screen.getByLabelText('Nickname')).toBeInTheDocument()
+    expect(await screen.findByLabelText('Nickname')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Sign in with Overtrick' })).not.toBeInTheDocument()
     cleanup()
     resetAccountForTests({ configured: true, account: null })
@@ -292,6 +292,15 @@ describe('joining', () => {
     await summaryLoaded()
     const link = screen.getByRole('link', { name: 'Sign in with Overtrick' })
     expect(link.getAttribute('href')).toBe(`/api/auth/start?return=%2Fr%2F${ROOM}`)
+  })
+
+  // 2026-12-23 (docs/BOARD-PERF.md §39): the form is a chunk of its own, fetched with the summary;
+  // the heading and the card come together, the form never a moment after them
+  it('shows the room’s heading only with the nickname’s form', async () => {
+    stubSummary()
+    renderRoom()
+    await screen.findByRole('heading', { level: 1 })
+    expect(screen.getByLabelText('Nickname')).toBeInTheDocument()
   })
 
   it('shows the server’s name, keeps the typed one, and saves the token', async () => {
@@ -946,7 +955,7 @@ describe('chat', () => {
     expect(screenDraws.count).toBeGreaterThan(draws)
   })
 
-  // 2026-12-28 (components/roomTimers.ts, docs/BOARD-PERF.md §39): the room sends a countdown in a
+  // 2026-12-28 (components/roomTimers.ts, docs/BOARD-PERF.md §40): the room sends a countdown in a
   // message of its own after the move; it draws the countdown, not the game's screen a second time
   it('does not draw the game again for a countdown', async () => {
     await joined()

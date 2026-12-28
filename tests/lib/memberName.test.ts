@@ -1,4 +1,4 @@
-// 2026-12-28 (docs/BOARD-PERF.md §39): the screens' members, computer ones named, kept from one view
+// 2026-12-28 (docs/BOARD-PERF.md §40): the screens' members, computer ones named, kept from one view
 // to the next while the room's members are the same object (a patch that did not touch them)
 import { afterEach, describe, expect, it } from 'vitest'
 import type { RoomMember, RoomView } from '../../shared/protocol.ts'

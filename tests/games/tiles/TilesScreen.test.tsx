@@ -266,7 +266,7 @@ describe('between rounds', () => {
   })
 })
 
-// 2026-12-28 (docs/BOARD-PERF.md §39): the table's sets keyed by a tile of their own
+// 2026-12-28 (docs/BOARD-PERF.md §40): the table's sets keyed by a tile of their own
 describe('the table, rearranged', () => {
   it('keeps the sets that did not change as they were, when one before them goes', () => {
     const runs = [
