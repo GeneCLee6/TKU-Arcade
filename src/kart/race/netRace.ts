@@ -65,6 +65,7 @@ import {
 } from '../../../shared/kart/karts.ts'
 import type { KartBody } from '../bodies.ts'
 import type { OtherKart } from '../Scene.ts'
+import type { KartLook } from '../art/kartModel.ts'
 import type { TagLabel, TagRect } from '../art/nameTags.ts'
 import { skidStrength } from '../feelFx.ts'
 import {
@@ -79,6 +80,11 @@ import { createRemotes, type RemotePose } from './remotes.ts'
 import { gestureAt } from '../driverGestures.ts'
 import { raceEpochNow, raceNow } from './raceClock.ts'
 import { jankItem, jankKeep, jankNet } from '../jank.ts'
+
+/** Another racer's kart as `others` hands it on, written afresh each frame (§75) */
+type DrawnKart = { -readonly [K in keyof Omit<OtherKart, 'look'>]: Omit<OtherKart, 'look'>[K] } & {
+  look: { -readonly [K in keyof KartLook]: KartLook[K] }
+}
 
 /**
  * Clock pings: quick ones until the clock is settled (2026-11-23, shared/kart/net.ts's
@@ -264,6 +270,9 @@ export function createRaceNet(options: RaceNetOptions): RaceNet {
   let steps = 0
   let seq = 0
   let poses: RemotePose[] = []
+  // 2026-12-28 (docs/KART-PERF.md §75): the karts `others` draws, one object each for the race
+  const drawnBySeat = new Map<number, DrawnKart>()
+  const drawnKarts: DrawnKart[] = []
   let tagListener: ((tags: readonly NameTag[]) => void) | null = null
   let own = { crossings: 0, nextGate: 0, x: 0, z: 0 }
   // e10-t05: the kart and driver in one byte; the room holds the frame to this kart's top speed
@@ -702,12 +711,10 @@ export function createRaceNet(options: RaceNetOptions): RaceNet {
     place: () => orderOf(options.view().racers).indexOf(seat) + 1,
     others() {
       const view = options.view()
-      const outfitOf = (seat: number) => {
-        const outfit = options.lookOf?.(seat)?.outfit
-        return outfit ? { outfit } : {}
-      }
       poses = onGrid(remotes.poses(raceNow() / 1000), view)
-      debug.others = poses.filter((pose) => !pose.stale).length
+      let fresh = 0
+      for (const pose of poses) if (!pose.stale) fresh++
+      debug.others = fresh
       const at = roughNow()
       // 2026-11-30 (docs/KART-NETCODE.md §27): while measuring, how far behind its now each is drawn
       const measure = jankNet()
@@ -730,7 +737,12 @@ export function createRaceNet(options: RaceNetOptions): RaceNet {
       // §4.47: the drivers wave in the fly round, look round on the grid, cheer across the line
       const goAt = options.goAt()
       const toGo = goAt === null ? null : (goAt - at) / 1000
-      return poses.map((pose): OtherKart => {
+      // 2026-12-28 (docs/KART-PERF.md §75): each kart drawn is one object for the race, written
+      // afresh every frame, in one list: read there and then by the scene (Scene.ts's `others`), never
+      // kept. What a kart is not (no team boost, no gesture, no outfit) is undefined, as left out was
+      drawnKarts.length = poses.length
+      for (let index = 0; index < poses.length; index++) {
+        const pose = poses[index]!
         const { kart, driver } = loadoutOfByte(pose.frame.body)
         const finishMs = view.racers.find((racer) => racer.seat === pose.seat)?.finishMs ?? null
         const gesture = gestureAt({
@@ -749,37 +761,49 @@ export function createRaceNet(options: RaceNetOptions): RaceNet {
             )
           : undefined
         if (y !== undefined) heights.set(pose.seat, y)
-        return {
-          id: pose.seat,
-          x: pose.x,
-          z: pose.z,
-          ...(y !== undefined ? { y } : {}),
-          heading: pose.heading,
-          // A track with jumps (2026-11-17): in the air only when its frame says so
-          airborne: pose.frame.airborne === true,
-          body: kart,
-          driver,
-          // 2026-11-23 (shared/kart/outfits.ts): what they wear, as the room was told (not in a frame)
-          ...outfitOf(pose.seat),
-          look: {
-            speed: forward,
-            steer: pose.frame.steer,
-            drift: pose.frame.driftDirection,
-            boosting: pose.frame.boosting,
-            // (boostFx.ts: a team boost, blue; any other is worked out from how long it runs)
-            ...(pose.frame.boosting && burning?.has(pose.seat)
-              ? { boostKind: 'team' as const }
-              : {}),
-            // How hard its tyres slide (2026-11-17, feelFx.ts): its skid marks and smoke
-            skid: skidStrength(
-              Math.atan2(side, forward),
-              Math.hypot(pose.vx, pose.vz),
-              pose.frame.drifting || pose.frame.skidding,
-            ),
-            ...(gesture ? { gesture } : {}),
-          },
+        let drawn = drawnBySeat.get(pose.seat)
+        if (!drawn) {
+          drawn = {
+            id: pose.seat,
+            x: 0,
+            z: 0,
+            y: undefined,
+            heading: 0,
+            airborne: false,
+            body: kart,
+            driver,
+            outfit: undefined,
+            look: { speed: 0, steer: 0, drift: 0, boosting: false, boostKind: undefined, skid: 0, gesture: undefined },
+          }
+          drawnBySeat.set(pose.seat, drawn)
         }
-      })
+        drawn.x = pose.x
+        drawn.z = pose.z
+        drawn.y = y
+        drawn.heading = pose.heading
+        // A track with jumps (2026-11-17): in the air only when its frame says so
+        drawn.airborne = pose.frame.airborne === true
+        drawn.body = kart
+        drawn.driver = driver
+        // 2026-11-23 (shared/kart/outfits.ts): what they wear, as the room was told (not in a frame)
+        drawn.outfit = options.lookOf?.(pose.seat)?.outfit || undefined
+        const look = drawn.look
+        look.speed = forward
+        look.steer = pose.frame.steer
+        look.drift = pose.frame.driftDirection
+        look.boosting = pose.frame.boosting
+        // (boostFx.ts: a team boost, blue; any other is worked out from how long it runs)
+        look.boostKind = pose.frame.boosting && burning?.has(pose.seat) ? 'team' : undefined
+        // How hard its tyres slide (2026-11-17, feelFx.ts): its skid marks and smoke
+        look.skid = skidStrength(
+          Math.atan2(side, forward),
+          Math.hypot(pose.vx, pose.vz),
+          pose.frame.drifting || pose.frame.skidding,
+        )
+        look.gesture = gesture || undefined
+        drawnKarts[index] = drawn
+      }
+      return drawnKarts
     },
     adjust,
     itemRace: () => options.view().mode === 'items',

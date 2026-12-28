@@ -23,6 +23,7 @@ import { localScene } from '../../styles/kartTokens.ts'
 import type { LocalPlan } from './localPlan.ts'
 import { createPuffs } from './puffs.ts'
 import { painted } from './textures.ts'
+import { moving } from './still.ts'
 import type { ArtKit } from './trackArt.ts'
 
 export interface LocalArt {
@@ -365,7 +366,7 @@ function buildNightTown(kit: ArtKit, plan: LocalPlan): LocalArt {
       own(new MeshBasicMaterial({ color: localScene.neons[index]! })),
     )
     hoop.position.set(ring.x, ring.size + 2.2, ring.z)
-    group.add(hoop)
+    group.add(moving(hoop))
     return hoop
   })
   return {

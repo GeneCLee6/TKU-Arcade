@@ -27,6 +27,7 @@ import { createRng } from '../../../shared/games/rng.ts'
 import { roadClearance, roadDistances, scatter } from '../../../shared/kart/scenery.ts'
 import { roadDirection, trackBounds } from '../../../shared/kart/track.ts'
 import { kartFestival } from '../../styles/kartTokens.ts'
+import { moving } from './still.ts'
 import type { ArtKit } from './trackArt.ts'
 
 export interface FestivalOptions {
@@ -300,7 +301,7 @@ export function* festivalSteps(kit: ArtKit, options: FestivalOptions): Steps<Fes
     hub.rotation.x = Math.PI / 2
     const spokeGeometry = keep(new BoxGeometry(0.4, radius * 2, 0.4))
     const spokeMaterial = standard(kartFestival.wheel)
-    const turning = new Group()
+    const turning = moving(new Group())
     turning.add(rim, hub)
     for (let spoke = 0; spoke < 8; spoke++) {
       const bar = new Mesh(spokeGeometry, spokeMaterial)
@@ -312,7 +313,7 @@ export function* festivalSteps(kit: ArtKit, options: FestivalOptions): Steps<Fes
       const box3 = new Mesh(cabinGeometry, standard(pick(kartFestival.cabins, cabin)))
       const angle = (cabin / 16) * Math.PI * 2
       box3.position.set(Math.cos(angle) * radius, Math.sin(angle) * radius - 2, 0)
-      turning.add(box3)
+      turning.add(moving(box3))
       cabins.push(box3)
     }
     turning.position.y = radius + 6
@@ -360,7 +361,7 @@ export function* festivalSteps(kit: ArtKit, options: FestivalOptions): Steps<Fes
     const y = 60 + (index % 4) * 18
     balloon.position.set(x, y, z)
     group.add(balloon)
-    balloons.push({ mesh: balloon, x, z, y, drift: 0.6 + (index % 3) * 0.3, phase: index })
+    balloons.push({ mesh: moving(balloon), x, z, y, drift: 0.6 + (index % 3) * 0.3, phase: index })
   }
 
   // A far skyline: towers on the horizon, clear of the sea and the river
