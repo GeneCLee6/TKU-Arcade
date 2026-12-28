@@ -1,12 +1,6 @@
 // The race screen's strings (e9-t03, e9-t07, e9-t08): registered by its lazy chunk, so not in
 // anyone's first load; screenMessages.ts lists them for check-i18n. `en` is the source.
 const en = {
-  'games.kart.error.phase': 'Not now: the race is past that.',
-  'games.kart.error.badAction': 'That is not something a racer can do.',
-  'games.kart.result.won': 'Race over',
-  'games.kart.note.time': 'Finished in {time}',
-  'games.kart.note.out': 'Did not finish ({laps} laps)',
-  'games.kart.race.loading': 'Loading the track…',
   'games.kart.race.waiting': 'Waiting for everyone on the grid ({ready} of {total})',
   'games.kart.race.ready': 'Get ready',
   'games.kart.race.position': 'Position',
@@ -73,17 +67,9 @@ const en = {
   'games.kart.item.youRally': 'Rally! The team gets a lift',
   'games.kart.item.hitRally': '{name} raised the rally flag: a lift!',
   'games.kart.item.fogged': 'Sea fog',
-  'games.kart.result.garage': 'Change kart or driver',
-  'games.kart.result.garageClose': 'Done',
 }
 
 const zhTW: Record<keyof typeof en, string> = {
-  'games.kart.error.phase': '現在不行：比賽已經過了這一步。',
-  'games.kart.error.badAction': '賽車手不能這樣做。',
-  'games.kart.result.won': '比賽結束',
-  'games.kart.note.time': '完賽 {time}',
-  'games.kart.note.out': '未完賽（{laps} 圈）',
-  'games.kart.race.loading': '賽道載入中…',
   'games.kart.race.waiting': '等大家到起跑格（{ready}／{total}）',
   'games.kart.race.ready': '準備',
   'games.kart.race.position': '名次',
@@ -147,8 +133,6 @@ const zhTW: Record<keyof typeof en, string> = {
   'games.kart.item.youRally': '加油旗！全隊加速',
   'games.kart.item.hitRally': '{name} 舉起加油旗：加速！',
   'games.kart.item.fogged': '海霧',
-  'games.kart.result.garage': '換車或換角色',
-  'games.kart.result.garageClose': '選好了',
 }
 
 export const kartScreenMessages = { en, 'zh-TW': zhTW }

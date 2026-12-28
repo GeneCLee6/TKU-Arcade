@@ -1,8 +1,6 @@
 // Watching a race live and its replay (e9-t10): registered with the race screen's strings
 // (src/games/kart/messages.ts); screenMessages.ts lists them for check-i18n. `en` is the source.
 const en = {
-  'games.kart.watch.spectating': 'A race is on. Watch it live, or follow the standings here.',
-  'games.kart.watch.live': 'Watch live',
   'games.kart.watch.others': 'Watch the others',
   'games.kart.watch.close': 'Close',
   'games.kart.watch.following': 'Watching {name}',
@@ -15,7 +13,6 @@ const en = {
   'games.kart.watch.item': 'Item held',
   'games.kart.watch.keys': '← → or LB RB: change kart · V or Y: view',
   'games.kart.watch.controls': 'Watching controls',
-  'games.kart.replay.watch': 'Watch the replay',
   'games.kart.replay.title': 'Replay',
   'games.kart.replay.play': 'Play',
   'games.kart.replay.pause': 'Pause',
@@ -33,15 +30,12 @@ const en = {
   'games.kart.broadcast.clean': 'Hide interface',
   'games.kart.broadcast.cleanHint': 'Press H or tap to show the interface',
   'games.kart.broadcast.keys': 'B: broadcast · H: hide interface',
-  'games.kart.highlights.watch': 'Watch highlights',
   'games.kart.highlights.done': 'That was the highlights',
   'games.kart.highlights.again': 'Watch them again',
   'games.kart.highlights.full': 'Watch the whole race',
 }
 
 const zhTW: Record<keyof typeof en, string> = {
-  'games.kart.watch.spectating': '比賽進行中。可以即時觀戰，或在這裡看名次。',
-  'games.kart.watch.live': '即時觀戰',
   'games.kart.watch.others': '看其他人跑',
   'games.kart.watch.close': '關閉',
   'games.kart.watch.following': '正在看 {name}',
@@ -54,7 +48,6 @@ const zhTW: Record<keyof typeof en, string> = {
   'games.kart.watch.item': '手上的道具',
   'games.kart.watch.keys': '← → 或 LB RB：換車 · V 或 Y：換視角',
   'games.kart.watch.controls': '觀戰操作',
-  'games.kart.replay.watch': '看重播',
   'games.kart.replay.title': '重播',
   'games.kart.replay.play': '播放',
   'games.kart.replay.pause': '暫停',
@@ -71,7 +64,6 @@ const zhTW: Record<keyof typeof en, string> = {
   'games.kart.broadcast.clean': '隱藏介面',
   'games.kart.broadcast.cleanHint': '按 H 或點一下畫面，顯示介面',
   'games.kart.broadcast.keys': 'B：轉播 · H：隱藏介面',
-  'games.kart.highlights.watch': '看精華',
   'games.kart.highlights.done': '精華播完了',
   'games.kart.highlights.again': '再看一次',
   'games.kart.highlights.full': '看完整比賽',
