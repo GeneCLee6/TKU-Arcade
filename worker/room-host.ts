@@ -1,5 +1,5 @@
 import type { Account } from '../shared/account.ts'
-import { CHAT_CHUNK, CHAT_HISTORY, ChatRateLimit, type ChatMessage } from '../shared/chat.ts'
+import { CHAT_CHUNK, CHAT_HISTORY, ChatRateLimit, type ChatMark, type ChatMessage } from '../shared/chat.ts'
 import type { ReplayStep } from '../shared/games/match.ts'
 import { PROFILE_MIN_MS, REACTION_RATE, type ProfileSummary } from '../shared/social.ts'
 import { keepHidden, parseOptions } from '../shared/games/options.ts'
@@ -693,6 +693,7 @@ export class RoomHost {
           message.password ?? null,
           message.session ?? null,
           prep.passwordOk === true,
+          message.chatSeen ?? null,
         )
       }
       return
@@ -1131,6 +1132,7 @@ export class RoomHost {
     password: string | null = null,
     session: string | null = null,
     passwordOk = false,
+    chatSeen: ChatMark | null = null,
   ): void {
     // Who the session says this is (e1-t13): the name `join` sent is only a guest's
     const account = connection.account
@@ -1167,7 +1169,7 @@ export class RoomHost {
         }
         this.saveMembers()
       })
-      this.welcome(conn, known, session)
+      this.welcome(conn, known, session, chatSeen)
       // Another page (a reload, a second tab): the old one ran the computer karts, not this one, and
       // a page never picks them up halfway (shared/protocol.ts 14.). The same page carries on
       if (known.id === this.room?.hostId && !samePage && (replaced || graceRunning)) {
@@ -1231,7 +1233,7 @@ export class RoomHost {
         this.deps.storage.saveRoom(room)
       }
     })
-    this.welcome(conn, member, session)
+    this.welcome(conn, member, session, chatSeen)
     // As if the host had pressed start, with the same checks (a paused game stays in the waiting
     // room, where the refusal says why and the host can start it by hand later)
     if (startNow && this.requireRoom().status === 'waiting') this.beginFromSeats(conn, this.requireRoom())
@@ -2209,7 +2211,12 @@ export class RoomHost {
    * `session` (shared/protocol.ts 20.): the page's; the same as before, `ack` says how far the room
    * got with it, and a new one starts over at 0
    */
-  private welcome(conn: string, member: MemberRecord, session: string | null = null): void {
+  private welcome(
+    conn: string,
+    member: MemberRecord,
+    session: string | null = null,
+    chatSeen: ChatMark | null = null,
+  ): void {
     let ack: number | undefined
     if (session !== null) {
       const handled = this.acks.get(member.id)
@@ -2232,7 +2239,19 @@ export class RoomHost {
     })
     // Always, empty too (as `resync`): someone coming back must drop a countdown that ended meanwhile
     this.deps.sockets.send(conn, { t: 'timer', timers: this.timers() })
-    // Always the first chunk, with `reset`: someone coming back must drop what they have
+    // 2026-12-28 (shared/protocol.ts 23.): a page that holds a message the room still keeps gets
+    // only what came after it, without `reset`: what it holds is already the rest of the room's list
+    const seen =
+      chatSeen === null
+        ? -1
+        : this.chat.findIndex((message) => message.id === chatSeen.id && message.at === chatSeen.at)
+    if (seen >= 0) {
+      for (let from = seen + 1; from < this.chat.length; from += CHAT_CHUNK) {
+        this.deps.sockets.send(conn, { t: 'chat', messages: this.chat.slice(from, from + CHAT_CHUNK) })
+      }
+      return
+    }
+    // Otherwise always the first chunk, with `reset`: someone coming back must drop what they have
     for (let from = 0; from === 0 || from < this.chat.length; from += CHAT_CHUNK) {
       const messages = this.chat.slice(from, from + CHAT_CHUNK)
       this.deps.sockets.send(

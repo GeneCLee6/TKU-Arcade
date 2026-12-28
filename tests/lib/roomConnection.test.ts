@@ -1169,6 +1169,69 @@ describe('chat', () => {
     socket.receive(chat({ messages: [MESSAGE] }))
     expect(h.onChat).not.toHaveBeenCalled()
   })
+
+  // 2026-12-28 (shared/protocol.ts 23.): the next socket's join names the newest message held
+  describe('coming back', () => {
+    const LATER = { id: 4, from: 'm1', name: 'Al', text: 'later', at: 9 }
+    const joinOf = (socket: FakeWebSocket) =>
+      JSON.parse(socket.sent.find((data) => data.includes('"join"')) as string) as Record<string, unknown>
+
+    function reconnect() {
+      vi.useFakeTimers()
+      const h = handlers()
+      connectAndTrack(ROOM, h)
+      const socket = FakeWebSocket.last
+      socket.open()
+      socket.receive(welcome({}))
+      return {
+        h,
+        socket,
+        next: () => {
+          FakeWebSocket.last.serverClose(1006)
+          vi.advanceTimersByTime(0)
+          FakeWebSocket.last.open()
+          return FakeWebSocket.last
+        },
+      }
+    }
+
+    it('sends no mark on the first join, nor after a socket that heard no message', () => {
+      const { socket, next } = reconnect()
+      expect(joinOf(socket)).not.toHaveProperty('chatSeen')
+      socket.receive(chat({ messages: [], reset: true }))
+      expect(joinOf(next())).not.toHaveProperty('chatSeen')
+    })
+
+    it('names the newest message heard, across chunks and sockets', () => {
+      const { socket, next } = reconnect()
+      socket.receive(chat({ messages: [MESSAGE], reset: true }))
+      socket.receive(chat({ messages: [LATER] }))
+      const second = next()
+      expect(joinOf(second).chatSeen).toEqual({ id: 4, at: 9 })
+      second.receive(welcome({}))
+      second.receive(chat({ messages: [{ ...LATER, id: 6, at: 12 }] }))
+      expect(joinOf(next()).chatSeen).toEqual({ id: 6, at: 12 })
+    })
+
+    it('starts over from a reset: an empty one leaves no mark', () => {
+      const { socket, next } = reconnect()
+      socket.receive(chat({ messages: [LATER] }))
+      socket.receive(chat({ messages: [MESSAGE], reset: true }))
+      const second = next()
+      expect(joinOf(second).chatSeen).toEqual({ id: 1, at: 5 })
+      second.receive(welcome({}))
+      second.receive(chat({ messages: [], reset: true }))
+      expect(joinOf(next())).not.toHaveProperty('chatSeen')
+    })
+
+    it('starts a new connection without one', () => {
+      const { socket } = reconnect()
+      socket.receive(chat({ messages: [LATER] }))
+      connectAndTrack(ROOM, handlers())
+      FakeWebSocket.last.open()
+      expect(joinOf(FakeWebSocket.last)).not.toHaveProperty('chatSeen')
+    })
+  })
 })
 
 // 2026-11-23 (shared/protocol.ts 20., docs/NETWORK.md §5): with a room that acknowledges, what is
