@@ -1,5 +1,5 @@
 import type { Account } from '../shared/account.ts'
-import { CHAT_CHUNK, CHAT_HISTORY, ChatRateLimit, type ChatMessage } from '../shared/chat.ts'
+import { CHAT_CHUNK, CHAT_HISTORY, ChatRateLimit, type ChatMark, type ChatMessage } from '../shared/chat.ts'
 import type { ReplayStep } from '../shared/games/match.ts'
 import { PROFILE_MIN_MS, REACTION_RATE, type ProfileSummary } from '../shared/social.ts'
 import { keepHidden, parseOptions } from '../shared/games/options.ts'
@@ -8,12 +8,11 @@ import { createRng } from '../shared/games/rng.ts'
 import {
   botLegal,
   type AnyGameModule,
-  type GameProjection,
   type OptionValues,
   type RealtimeMemory,
   type Viewer,
 } from '../shared/games/types.ts'
-import { diff, type JsonValue } from '../shared/patch.ts'
+import { diff, type JsonValue, type PatchOp } from '../shared/patch.ts'
 import {
   CLOCK_ANSWER_BYTES,
   CLOCK_FRAME,
@@ -60,6 +59,7 @@ import {
   nextTimerAt,
   playAction,
   projectFor,
+  viewProjection,
   spendTimer,
   timerInfos,
   type ActionOutcome,
@@ -693,6 +693,7 @@ export class RoomHost {
           message.password ?? null,
           message.session ?? null,
           prep.passwordOk === true,
+          message.chatSeen ?? null,
         )
       }
       return
@@ -812,32 +813,39 @@ export class RoomHost {
    * on to every other joined socket with the seat in front. Frames still in flight when the race
    * ends, or from someone without a seat in it, are ignored; in a room whose game is not real-time,
    * a binary frame is a protocol error as before.
+   *
+   * 2026-12-28: answers whether the room may have changed (an action, a socket dropped, something
+   * stored), for RoomDO to tell the lobby and set the alarm; a frame only passed on changes nothing
+   * either of them reads
    */
-  binary(conn: string, data: ArrayBuffer): void {
+  binary(conn: string, data: ArrayBuffer): boolean {
     const connection = this.conns.get(conn)
     const room = this.room
-    if (!connection || !room) return
+    if (!connection || !room) return false
     // A clock ping, from anyone who has joined: answered with the server's time
     const bytes = new Uint8Array(data)
     if (bytes.byteLength === CLOCK_PING_BYTES && bytes[0] === CLOCK_FRAME) {
-      if (connection.member === null || !this.deps.sockets.sendBinary) return
+      if (connection.member === null || !this.deps.sockets.sendBinary) return false
       const answer = new Uint8Array(CLOCK_ANSWER_BYTES)
       answer.set(bytes)
       new DataView(answer.buffer).setFloat64(CLOCK_PING_BYTES, this.deps.now(), true)
       this.deps.sockets.sendBinary(conn, answer)
-      return
+      return false
     }
     const game = this.game
     const module = game ? this.deps.games(game.gameId) : null
-    if (!game || !module?.realtime) return this.badFrame(conn)
+    if (!game || !module?.realtime) {
+      this.badFrame(conn)
+      return true
+    }
     const now = this.deps.now()
     connection.lastSeen = now
-    if (connection.member !== null) this.noteActive()
+    const saved = connection.member !== null && this.noteActive()
     const member = connection.member === null ? undefined : this.members.get(connection.member)
     // The host's frame for a computer seat (shared/protocol.ts 14.): judged as that seat's, and
     // passed on to the host too, whose race draws the computer karts from them like anyone's
     const proxied = bytes[0] === PROXY_FRAME
-    if (proxied && bytes.byteLength <= PROXY_HEADER_BYTES) return
+    if (proxied && bytes.byteLength <= PROXY_HEADER_BYTES) return saved
     const wanted = bytes[1] ?? -1
     const seat = proxied
       ? member && this.isBotSeatFor(member, wanted)
@@ -845,7 +853,7 @@ export class RoomHost {
         : null
       : (member?.seat ?? null)
     if (room.status !== 'playing' || seat === null || !game.seats.some((one) => one.id === seat)) {
-      return
+      return saved
     }
     const payload = proxied ? bytes.subarray(PROXY_HEADER_BYTES) : bytes
     let answer: { relay: Uint8Array | null; actions: JsonValue[] }
@@ -853,7 +861,7 @@ export class RoomHost {
       answer = module.realtime.frame(game.match.state, this.memoryFor(game), seat, payload, now)
     } catch (error) {
       console.error(`game ${game.gameId}: realtime frame threw`, error)
-      return
+      return saved
     }
     const relay = this.deps.sockets.relayBinary ?? this.deps.sockets.sendBinary
     if (answer.relay && relay) {
@@ -865,6 +873,7 @@ export class RoomHost {
       }
     }
     for (const action of answer.actions) this.systemAction(action, now)
+    return saved || answer.actions.length > 0
   }
 
   /** Whether `member` may move `seat` for the computer: the host, for a computer member's seat */
@@ -1084,13 +1093,15 @@ export class RoomHost {
   }
 
   /** A member sent something: `activeAt` moves on, written only when it is ACTIVITY_SAVE_MS behind */
-  private noteActive(): void {
+  /** True when it stored a new time (which moves the clean-up, `cleanupAt`) */
+  private noteActive(): boolean {
     const room = this.room
-    if (!room) return
+    if (!room) return false
     const now = this.deps.now()
-    if (room.activeAt !== undefined && now - room.activeAt < ACTIVITY_SAVE_MS) return
+    if (room.activeAt !== undefined && now - room.activeAt < ACTIVITY_SAVE_MS) return false
     room.activeAt = now
     this.deps.storage.saveRoom(room)
+    return true
   }
 
   /** `isBanned` already ignores them: this only keeps them from staying in storage */
@@ -1121,6 +1132,7 @@ export class RoomHost {
     password: string | null = null,
     session: string | null = null,
     passwordOk = false,
+    chatSeen: ChatMark | null = null,
   ): void {
     // Who the session says this is (e1-t13): the name `join` sent is only a guest's
     const account = connection.account
@@ -1157,7 +1169,7 @@ export class RoomHost {
         }
         this.saveMembers()
       })
-      this.welcome(conn, known, session)
+      this.welcome(conn, known, session, chatSeen)
       // Another page (a reload, a second tab): the old one ran the computer karts, not this one, and
       // a page never picks them up halfway (shared/protocol.ts 14.). The same page carries on
       if (known.id === this.room?.hostId && !samePage && (replaced || graceRunning)) {
@@ -1221,7 +1233,7 @@ export class RoomHost {
         this.deps.storage.saveRoom(room)
       }
     })
-    this.welcome(conn, member, session)
+    this.welcome(conn, member, session, chatSeen)
     // As if the host had pressed start, with the same checks (a paused game stays in the waiting
     // room, where the refusal says why and the host can start it by hand later)
     if (startNow && this.requireRoom().status === 'waiting') this.beginFromSeats(conn, this.requireRoom())
@@ -2102,15 +2114,19 @@ export class RoomHost {
     this.deps.storage.saveRev(this.rev)
     this.settleBots()
     const viewAfter = this.viewBuilder()
+    // 2026-12-28: members who see the same view before and after (spectators, a seat's second
+    // look) share one diff; `viewBuilder` gives each viewer one object
+    const diffs = new Map<RoomView, Map<RoomView, PatchOp[]>>()
     for (const [conn, previous] of before) {
       const member = this.conns.get(conn)?.member
       const record = member == null ? undefined : this.members.get(member)
       if (!record) continue
-      this.deps.sockets.send(conn, {
-        t: 'patch',
-        rev: this.rev,
-        ops: diff(previous as JsonValue, viewAfter(record) as JsonValue),
-      })
+      const next = viewAfter(record)
+      let fromPrevious = diffs.get(previous)
+      if (!fromPrevious) diffs.set(previous, (fromPrevious = new Map()))
+      let ops = fromPrevious.get(next)
+      if (!ops) fromPrevious.set(next, (ops = diff(previous as JsonValue, next as JsonValue)))
+      this.deps.sockets.send(conn, { t: 'patch', rev: this.rev, ops })
     }
     if (this.timersKey() !== timersBefore) {
       const timers = this.timers()
@@ -2133,6 +2149,8 @@ export class RoomHost {
   /**
    * Builds members' views of the room as it is now. Only the game part differs between viewers, and
    * only here does a viewer's game come from: `projectFor`, for the viewer this member's seat says.
+   * 2026-12-28: one object per viewer (members who see the same get the same one), its game the one
+   * the state already projected to (`viewProjection`); nobody changes them
    */
   private viewBuilder(): (member: MemberRecord) => RoomView {
     const room = this.requireRoom()
@@ -2167,21 +2185,25 @@ export class RoomHost {
       }
     }
     const game = this.game
-    const projections = new Map<Viewer, GameProjection | null>()
+    if (!game) {
+      const view: RoomView = { room: shared, members, game: null, coverable }
+      return () => view
+    }
+    const module = this.deps.games(game.gameId)
+    const views = new Map<Viewer, RoomView>()
     return (member) => {
-      if (!game) return { room: shared, members, game: null, coverable }
       // Someone who took a free seat after the game has no seat in it, also one left by someone who
       // was (`StoredGame.holders`: a kick, `leave`, a seat given up)
       const inGame =
         game.seats.some((seat) => seat.id === member.seat) &&
         (game.holders === undefined || game.holders[String(member.seat)] === member.id)
       const viewer: Viewer = inGame ? (member.seat as number) : 'spectator'
-      let projection = projections.get(viewer)
-      if (projection === undefined) {
-        projection = projectFor(this.deps.games(game.gameId), game, viewer)
-        projections.set(viewer, projection)
+      let view = views.get(viewer)
+      if (view === undefined) {
+        view = { room: shared, members, game: viewProjection(module, game, viewer), coverable }
+        views.set(viewer, view)
       }
-      return { room: shared, members, game: projection, coverable }
+      return view
     }
   }
 
@@ -2189,7 +2211,12 @@ export class RoomHost {
    * `session` (shared/protocol.ts 20.): the page's; the same as before, `ack` says how far the room
    * got with it, and a new one starts over at 0
    */
-  private welcome(conn: string, member: MemberRecord, session: string | null = null): void {
+  private welcome(
+    conn: string,
+    member: MemberRecord,
+    session: string | null = null,
+    chatSeen: ChatMark | null = null,
+  ): void {
     let ack: number | undefined
     if (session !== null) {
       const handled = this.acks.get(member.id)
@@ -2212,7 +2239,19 @@ export class RoomHost {
     })
     // Always, empty too (as `resync`): someone coming back must drop a countdown that ended meanwhile
     this.deps.sockets.send(conn, { t: 'timer', timers: this.timers() })
-    // Always the first chunk, with `reset`: someone coming back must drop what they have
+    // 2026-12-28 (shared/protocol.ts 23.): a page that holds a message the room still keeps gets
+    // only what came after it, without `reset`: what it holds is already the rest of the room's list
+    const seen =
+      chatSeen === null
+        ? -1
+        : this.chat.findIndex((message) => message.id === chatSeen.id && message.at === chatSeen.at)
+    if (seen >= 0) {
+      for (let from = seen + 1; from < this.chat.length; from += CHAT_CHUNK) {
+        this.deps.sockets.send(conn, { t: 'chat', messages: this.chat.slice(from, from + CHAT_CHUNK) })
+      }
+      return
+    }
+    // Otherwise always the first chunk, with `reset`: someone coming back must drop what they have
     for (let from = 0; from === 0 || from < this.chat.length; from += CHAT_CHUNK) {
       const messages = this.chat.slice(from, from + CHAT_CHUNK)
       this.deps.sockets.send(

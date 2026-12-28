@@ -1,8 +1,9 @@
-// The team race's strings (2026-11-18, shared/kart/team.ts): the waiting room's sides, the race's
-// team HUD and the team result. Registered by the race screen's chunk and by the waiting room's
-// team picker (its own lazy chunk), so not in anyone's first load; screenMessages.ts lists them for
-// check-i18n. The team names, the team gauge and the blue boost (High Tide) are names of our own,
-// settled by the owner on 2026-11-22 (docs/KART-WORLD.md). `en` is the source.
+// The team race's strings (2026-11-18, shared/kart/team.ts): the waiting room's sides and the race's
+// team HUD. The team result's words are the room's since 2026-12-28 (i18n.room.en.ts: the result
+// panel shows them with no race chunk loaded). Registered by the race screen's chunk and by the
+// waiting room's team picker (its own lazy chunk), so not in anyone's first load; screenMessages.ts
+// lists them for check-i18n. The team names, the team gauge and the blue boost (High Tide) are
+// names of our own, settled by the owner on 2026-11-22 (docs/KART-WORLD.md). `en` is the source.
 const en = {
   'games.kart.team.red': 'Sunset',
   'games.kart.team.blue': 'Estuary',
@@ -26,13 +27,6 @@ const en = {
   'games.kart.team.gauges': 'Team gauges',
   'games.kart.team.gaugeOf': '{team} team gauge',
   'games.kart.team.points': '{points} pts',
-  'games.kart.result.redWon': 'Sunset wins, {red} to {blue}',
-  'games.kart.result.blueWon': 'Estuary wins, {blue} to {red}',
-  'games.kart.result.teamDraw': 'Nobody finished: neither team wins',
-  'games.kart.note.redTime': 'Sunset · finished in {time}',
-  'games.kart.note.blueTime': 'Estuary · finished in {time}',
-  'games.kart.note.redOut': 'Sunset · did not finish ({laps} laps)',
-  'games.kart.note.blueOut': 'Estuary · did not finish ({laps} laps)',
 }
 
 const zhTW: Record<keyof typeof en, string> = {
@@ -57,13 +51,6 @@ const zhTW: Record<keyof typeof en, string> = {
   'games.kart.team.gauges': '兩隊的同舟條',
   'games.kart.team.gaugeOf': '{team}的同舟條',
   'games.kart.team.points': '{points} 分',
-  'games.kart.result.redWon': '夕照隊獲勝，{red} 比 {blue}',
-  'games.kart.result.blueWon': '河口隊獲勝，{blue} 比 {red}',
-  'games.kart.result.teamDraw': '沒有人完賽：兩隊都不算贏',
-  'games.kart.note.redTime': '夕照隊 · 完賽 {time}',
-  'games.kart.note.blueTime': '河口隊 · 完賽 {time}',
-  'games.kart.note.redOut': '夕照隊 · 未完賽（{laps} 圈）',
-  'games.kart.note.blueOut': '河口隊 · 未完賽（{laps} 圈）',
 }
 
 export const kartTeamMessages = { en, 'zh-TW': zhTW }

@@ -1263,6 +1263,41 @@ B＝`svg[viewBox="0 0 340 340"] *{animation:none!important}`。停在首頁，A�
   - `kart-spike` 41 passed（逐行）、`kart-online`。
   - `spectrum`：第 1 回合按下確認前，四個人的頁面都已抓到 `RoundReveal` 和 `OrderList`（Resource Timing），揭曉時直接畫，不會空一下。
 
+## 34. #298 的退步修正：團隊賽的結算字串，與光譜最後一回合的揭曉（2026-12-28，`fix/kart-room-result-strings`）
+
+**問題（確定，桌遊動畫線審查時在正式站發現）**
+- 卡丁車（#298，§33 之後）：
+  - 團隊賽結束後才進房，或在結算畫面重新整理時，結算面板一直顯示 key 字串，例如 `games.kart.result.redWon`、`games.kart.note.blueTime`。
+  - 原因：伺服器（`shared/games/kart/rules.ts` 的 `teamResult`）送出的 7 個 key 在 `i18n.team.ts` 裡。#298 之前 KartScreen 靜態帶 `messages.ts`，所以一定有。#298 之後只有比賽、觀戰、Standings 等 lazy chunk 會載 `messages.ts`，而遊戲結束時這些 chunk 都不會載。
+  - 7 個 key：`result.redWon`、`result.blueWon`、`result.teamDraw`，以及 `note.redTime`、`note.blueTime`、`note.redOut`、`note.blueOut`。
+- 光譜（§33）：
+  - 中途進房時，揭曉與排序要等 effect 才開始抓（畫面第一次 paint 之後）。
+  - 最後一回合的 `useHold` 從遊戲結束那一刻開始倒數。如果 `RoundReveal` 還沒到，倒數照跑，結算面板可能比揭曉動畫早出現。
+
+**修法（外觀不變）**
+- 卡丁車：
+  - 這 7 個 key 從 `i18n.team.ts` 移到 `i18n.room.{en,zh-TW}.ts`，字不變。
+  - `rules.ts` 送出的其他 key（`error.phase`、`error.badAction`、`result.won`、`note.time`、`note.out`）本來就在房間字串裡。
+  - 伺服器其他地方送出的 `games.kart.*` 只有 bot 名稱與選項，都在 `i18n.ts`（eager）。
+- 光譜：
+  - 畫面在猜題、揭曉、結算階段時，render 當下就開始抓，不等 effect。
+  - 進行中的房間，`prefetchScreen` 抓到畫面 chunk 時，也一起抓揭曉與排序（新的 `fetchAlsoUnderWay`）。卡丁車的比賽畫面照舊不抓（§26）。
+  - 最後一回合的保留改成等 `RoundReveal` 到了才開始倒數，等待期間結算也維持保留。載入失敗就放行，不會卡住。
+
+**測試**
+- `tests/games/kartRoomStrings.test.ts`：
+  - 掃 `rules.ts` 的 key，包括字面字串，以及用隊名組出來的 key（`games.kart.note.${side}Time`，對每一隊展開）。
+  - 確認每個 key 都在房間字串裡；中英文的 key 本來就逐一相同。
+- `tests/games/prefetchScreen.test.ts`：進行中的光譜會抓揭曉與排序；卡丁車照舊不抓比賽畫面。
+- `tests/games/spectrum/revealHold.test.tsx`：
+  - 揭曉 chunk 擋住 2 秒，期間結算不出現。
+  - 放行後揭曉出現，結算等標記升完才出現。
+- e2e `kart-team`：
+  - 團隊賽結束後，新的人才進房，另一位在結算時重新整理。
+  - 兩頁都把比賽字串（`messages.ts`、`i18n.team.ts`，build 後是 `messages-*`、`i18n.team-*` chunk）延後 10 秒，模擬慢網路下閒置預取（§29 的比賽畫面、卡丁車等待室）還沒到的情況。
+  - 結算面板一出現就讀文字：要有「… wins, x to y」和 3 行「隊名 · …」，不能有 `games.kart.`。
+  - 修正前（只還原 src／shared，測試不變）會失敗，面板讀到 `games.kart.result.blueWon#1PPepper (CPU)WinnerScore: 10games.kart.note.blueTime…`。修正後通過。
+  - 沒有延後時，修正前也會通過：本機閒置很快就到，字串在面板出現前就註冊好了。所以正式站才會在慢的時候出現這個問題，而且之後沒有東西觸發重畫，key 就一直留著。
 ## 35. 字型提早抓：陞官圖毛筆字從等待室就抓、首頁字型與 entry 一起抓、卡丁車號碼等 Saira 到了重畫（2026-12-23，`perf/font-early`）
 
 **問題（字型與圖片載入審查線找到）**
@@ -1313,3 +1348,48 @@ B＝`svg[viewBox="0 0 340 340"] *{animation:none!important}`。停在首頁，A�
 - 毛筆字：修正前每次都是盤面先用系統字畫、之後才換字；修正後四輪都在開局前就到了。從 `--frames` 截圖看：修正前冷快取 249 ms 那幀是襯線體，之後才換成毛筆字；修正後第一幀就是毛筆字。最後的畫面前後完全相同，簡易版和完整版都是。另外，盤面縮放前有一幀比較大的盤面，修正前也有（熱快取 220 ms 那幀），不是這次造成的。
 - 首頁：FCP、LCP 在雜訊範圍內，沒有變慢。冷快取時，Saira 換字造成的 0.0028 位移，修正後兩輪中有一輪消失。本機 preview 很快，所以差異不大，真實網路下 CSS 提前下載的效果會更明顯。開局的 long task 和 CLS 前後相同。
 - 量測的頁面是英文（`locale: en-US`）。中文頁用的是同一個字型和同一套機制，只是 fallback 換成標楷體。
+
+## 37. 重連時只補新的聊天（2026-12-28，`perf/chat-resume`）
+
+**問題（伺服器訊息量審查線，第 1 項）**：頁面每次重連（網路斷一下、手機回到前景、7 秒沒回音換連線），房間都把最多 200 則聊天整包重送（`welcome` 之後分 50 則一批，第一批帶 `reset`）。狀態先到，不受影響；但後面這包聊天會占住連線，下一個動作的 patch 要排在它後面。一則約 110–150 bytes（中文 3 bytes 一字），200 則約 29 kB，上限（200 則 × 500 字）約 300 kB。1 Mbps 下一般房間約晚 0.2–0.3 秒，最差 2–3 秒。網路越差，重連越頻繁，越容易遇到。
+
+**修法（協定第 23 點，`shared/protocol.ts`）**
+- 頁面（`src/lib/roomConnection.ts`）記住這次連線收過的最新一則聊天（id 和時間，`nextChatMark`），下次 `join` 帶 `chatSeen: { id, at }`。只在同一個連線物件裡記，換房間、換暱稱會建新的連線，從頭開始，不帶。
+- 房間（`RoomHost.welcome`）在自己的 200 則裡找 id **和**時間都一樣的那一則：
+  - 找到：只送它之後的，照樣 50 則一批，不帶 `reset`；沒有新的就什麼都不送。
+  - 找不到（已經被擠出 200 則、房間重建過 id 從頭算、亂填）、沒帶（舊頁面、第一次進房）：照舊整包送，第一批帶 `reset`。
+- 為什麼結果一樣：頁面的清單是依序收到的、到 `chatSeen` 為止的訊息（`mergeChat` 只留最後 200 則），房間的清單是全部訊息的最後 200 則；前者接上「之後的」再截到 200 則，就是後者。單元測試直接比對兩種方式得到的清單。
+- 舊頁面不帶 `chatSeen`，照舊收整包；舊伺服器不認得 `chatSeen`，照舊送整包（頁面照常處理 `reset`）。不用升協定版本。
+
+**數字**：一般重連（離開期間沒人說話）從約 29 kB（200 則）降到 0；離開期間有人說了 n 則，就只送那 n 則。外觀不變：聊天面板的內容、順序、未讀數都一樣。
+
+**測試**
+- `tests/worker/room-host.test.ts`「coming back with a mark」：只補之後的（分批、沒有 `reset`）；沒有新的什麼都不送；已被擠掉、時間不符、比最新還新、格式錯、沒帶，都照舊整包加 `reset`；補送後的清單和新進房的人拿到的完全相同。
+- `tests/lib/roomConnection.test.ts`「coming back」：第一次 join 不帶；帶的是跨批、跨連線收過的最新一則；`reset` 之後從那批重算，空的 `reset` 就不帶；新的連線不帶。
+- e2e：rooms-i3、kart-online、kart-restart、connection、network（本機 dev server）。
+
+## 38. 房間每個動作少做重複的事；重播建一次就留著（2026-12-28，`perf/server-rework`）
+
+**問題（伺服器訊息量審查線，第 3、4 項）**
+- 每個動作，房間在 `playAction` 裡先替每個座位和旁觀者各投影一次畫面（`projectAll`，確認沒有誰的畫面會出錯），算完就丟；接著 `change()` 在改之前、改之後又各投影一次，然後每條連線各自做一次 diff。看到同一份畫面的人（旁觀者們）每人各算一次。
+- 重播（`GET /api/rooms/<id>/replay`）每次請求都從頭重跑整局、重做每一步的 diff。結果畫面上幾個人一起按「重播」，房間就建幾次。
+
+**修法（送出的內容逐字不變）**
+1. `worker/room-turn.ts`：`projectAll` 投影出來的結果，以「狀態物件」為鍵記在 `WeakMap`。房間送出的畫面改用 `viewProjection`，同一個狀態、同一個觀看者直接拿記下的，不再重算。狀態一旦做出來就不會再改（`playAction` 交給模組的是複本），所以同一個狀態的投影永遠一樣；狀態不用了，記錄跟著被回收。電腦玩家拿的畫面照舊每次重新投影（`projectFor`），因為它拿到後可能會改。
+2. `RoomHost.viewBuilder`：同一個觀看者回傳同一個畫面物件；`change()` 依「改前畫面、改後畫面」兩個物件分組，diff 只算一次，大家拿同一份 ops。
+3. `RoomDO.replay`：建好的 JSON 字串留在記憶體，鍵是遊戲、seed、步數、選項和當時的名字（名字是請求當下的，所以也要算進去）。格式不變；建失敗不記，下次照舊重試。只在記憶體，DO 休眠就沒了，下次再建。
+
+**逐字相同的證明**：`tests/worker/room-patches-golden.test.ts` 把 16 款桌遊各玩一整局（4 人或規則允許的人數、能加就加一台電腦玩家、一位旁觀者、中途聊天、表情、後來的人加入、一人斷線再回來、計時器跑完），把房間送給每條連線的每一則訊息依序做指紋（FNV-1a、則數、總字數）。指紋是在 main `94158db1` 上跑同一份測試取得的，改完後 16 款全部相同（總共約 12,000 則、430 萬字）。
+
+另外改了一個既有測試：「存著的局面畫不出來時，只給沒有遊戲的畫面」原本是在同一個程序裡讓模組的 `view` 中途開始丟錯。現在同一個狀態的投影會留著，所以改成先 `hibernate()`（等於部署後從 storage 讀回來），再讓新加入的人看；這才是它要模擬的情況（部署換了模組），行為照舊。
+
+**前後（`scripts/room-cpu.ts`，6 人＋2 旁觀者，隨機合法動作玩 30 局，量從訊息進來到最後一則 patch 的 JSON 做好；同一台機器、同一段時間，改前、改後交錯各 3 輪）**
+
+| 遊戲 | 動作數 | 平均 ms（改前 → 改後，3 輪） | p50 ms | p90 ms |
+| --- | ---: | --- | --- | --- |
+| 朝堂暗鬥（palace） | 1463 | 0.455／0.451／0.463 → 0.423／0.426／0.447 | 0.41–0.42 → 0.37–0.40 | 0.64–0.67 → 0.57–0.62 |
+| 德州撲克（holdem） | 1827 | 0.505／0.499／0.510 → 0.478／0.489／0.500 | 0.43–0.44 → 0.40–0.42 | 0.87–0.90 → 0.82–0.88 |
+
+省了約 3–7%（每個動作 0.01–0.03 ms）。和審查時估的一樣：這一段本來就不到 1 ms，比網路來回（台灣到 Cloudflare 約 40 ms）小得多，玩的人感覺不到；改它是因為不改行為、又少做事。p99 前後在雜訊範圍內（1.1–1.6 ms）。
+
+**還沒做的**：`playAction` 每個動作仍會 `structuredClone` 整份局面（讓出錯的模組改不到原本的局面）。這讓新舊局面不共用物件，所以 diff 還是要深比整個畫面。要省這一段，得改成模組保證不改輸入，不在這次範圍內。

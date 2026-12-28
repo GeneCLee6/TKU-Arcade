@@ -29,6 +29,14 @@ vi.mock('../../src/games/kart/KartScreen.tsx', async () => {
   return screen('kart')()
 })
 
+// Spectrum's asks for its reveal and ordering, ahead and under way, as SpectrumScreen.tsx does
+vi.mock('../../src/games/spectrum/SpectrumScreen.tsx', async () => {
+  const { fetchAlsoAhead, fetchAlsoUnderWay } = await import('../../src/games/screenAhead.ts')
+  fetchAlsoAhead('spectrum', () => asked.add('later-parts'))
+  fetchAlsoUnderWay('spectrum', () => asked.add('later-parts'))
+  return screen('spectrum')()
+})
+
 const { prefetchScreen } = await import('../../src/games/screens.ts')
 
 beforeEach(() => asked.clear())
@@ -60,6 +68,15 @@ describe('prefetchScreen', () => {
     expect(asked.has('race-view')).toBe(false)
     prefetchScreen('kart', undefined, () => true)
     await vi.waitFor(() => expect(asked.has('race-view')).toBe(true))
+  })
+
+  // 2026-12-28 (docs/BOARD-PERF.md §34): a spectrum game joined under way may be at its reveal
+  it('fetches what a screen shows at once under way, and still not the kart’s race view', async () => {
+    prefetchScreen('spectrum', undefined, () => false)
+    await vi.waitFor(() => expect(asked.has('later-parts')).toBe(true))
+    prefetchScreen('kart', undefined, () => false)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(asked.has('race-view')).toBe(false)
   })
 
   it('does nothing for a game without a screen of its own', async () => {

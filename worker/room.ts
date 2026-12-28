@@ -94,6 +94,8 @@ export class RoomDO extends DurableObject<Env> {
   /** 2026-12-04: the sockets that take merged relays (`OpenSocket.batch`), and what is held for them */
   private readonly batching = new Set<string>()
   private readonly batcher: RelayBatcher
+  /** 2026-12-28: the last replay built (`replay`), and what it was built from; in memory only */
+  private builtReplay: { key: string; body: string } | null = null
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
@@ -243,6 +245,10 @@ export class RoomDO extends DurableObject<Env> {
     const source = this.host.replaySource()
     if (!source) return null
     const { game, names } = source
+    // 2026-12-28 (docs/BOARD-PERF.md): the same game, as far as the same step, with the same names,
+    // is the same text; a table asking for it together builds it once
+    const key = JSON.stringify([game.gameId, game.seed, game.steps, game.options, names])
+    if (this.builtReplay?.key === key) return this.builtReplay.body
     const module = getGame(game.gameId)
     if (!module) return null
     const stored = await this.ctx.storage.list<ReplayStep<JsonValue>>({ prefix: STEP_PREFIX })
@@ -256,7 +262,9 @@ export class RoomDO extends DurableObject<Env> {
         start,
         frames,
       }
-      return JSON.stringify(body)
+      const text = JSON.stringify(body)
+      this.builtReplay = { key, body: text }
+      return text
     } catch (error) {
       // The log no longer gives the game: a module changed under a finished game
       console.error('replay failed', error)
@@ -321,7 +329,9 @@ export class RoomDO extends DurableObject<Env> {
       const prep = work ? await this.ctx.blockConcurrencyWhile(() => work) : undefined
       this.host.message(conn, data, prep)
     }
-    else this.host.binary(conn, data)
+    // 2026-12-28: a real-time frame only passed on changes nothing the lobby or the alarm reads (a
+    // race sends 20 a second per kart); the sweep settles every SWEEP_INTERVAL_MS all the same
+    else if (!this.host.binary(conn, data)) return
     await this.settle()
   }
 
