@@ -556,6 +556,49 @@ export function decalTexture(
 }
 
 /**
+ * 2026-12-23 (docs/BOARD-PERF.md §32): a canvas draws in the face there is when it draws, and keeps
+ * it: a racing number painted before Saira had come (a first visit, the kart's own pages) stayed in
+ * Arial Black. Drawn at once all the same, then again once `family` is in, `texture` sent anew; nothing
+ * waits for it. `face`: what to ask for (`document.fonts.load`); `family` as the stylesheet names it
+ */
+export function repaintWithFace(
+  texture: CanvasTexture,
+  face: string,
+  family: string,
+  text: string,
+  draw: (context: CanvasRenderingContext2D, width: number, height: number) => void,
+): void {
+  const fonts = typeof document === 'object' && typeof document.fonts === 'object' ? document.fonts : null
+  if (!fonts) return
+  // `check` is true with no such face at all: its stylesheet not in yet
+  const ready = () => [...fonts].some((one) => one.family.replace(/["']/g, '') === family) && fonts.check(face, text)
+  if (ready()) return
+  let done = false
+  const stop = () => {
+    done = true
+    fonts.removeEventListener('loadingdone', onDone)
+    texture.removeEventListener('dispose', stop)
+  }
+  const repaint = () => {
+    if (done || !ready()) return
+    stop()
+    const canvas = texture.image as HTMLCanvasElement
+    const context = canvas.getContext('2d')
+    if (!context) return
+    context.setTransform(1, 0, 0, 1, 0, 0)
+    context.clearRect(0, 0, canvas.width, canvas.height)
+    draw(context, canvas.width, canvas.height)
+    texture.needsUpdate = true
+  }
+  // Its stylesheet may not be in yet, and then there is nothing to load: the page's own use of it
+  // (the race's numbers, headings) brings it, and this hears of it. Nothing kept once the kart goes
+  const onDone = () => repaint()
+  fonts.addEventListener('loadingdone', onDone)
+  texture.addEventListener('dispose', stop)
+  void fonts.load(face, text).then(repaint, () => {})
+}
+
+/**
  * A flat outline in the kart's plane, (x, z) with -z forward, `height` thick with its underside on
  * y = 0; `bevel` rounds its edges
  */

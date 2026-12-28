@@ -8,6 +8,11 @@
     <!-- The display faces' files come from here (src/styles/webFonts.ts); connecting early costs nothing -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- 2026-12-23 (docs/BOARD-PERF.md §32): their stylesheet fetched alongside the entry, not once it has
+         run; a preload applies nothing, so the first paint waits for none of it. webFonts.ts puts the
+         same address on the page as a stylesheet, from this fetch. Without script, the stylesheet itself -->
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&amp;family=Noto+Sans+TC:wght@900&amp;family=Saira:ital,wght@1,800;1,900&amp;display=swap" />
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&amp;family=Noto+Sans+TC:wght@900&amp;family=Saira:ital,wght@1,800;1,900&amp;display=swap" /></noscript>
     <!-- The mark (docs/ASSETS.md): SVG where the browser takes it, a PNG where not, and the home-screen icon -->
     <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />

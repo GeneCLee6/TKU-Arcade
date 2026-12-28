@@ -16,6 +16,7 @@
 // `--cache cold` (default: a fresh profile, no service worker) or `warm` (the same journey made once
 // in the same profile first, the service worker in control). Each says when each "loading" layer came
 // and went, from the step; `--frames <dir>` keeps j-invite's and j-kart's screencast frames there
+// (2026-12-23, §32: and j-board's; j-board:promotion-full the full edition)
 import { writeFileSync } from 'node:fs'
 import { chromium, type Browser, type Page } from '@playwright/test'
 
@@ -122,6 +123,9 @@ function measure() {
     for (const key of layers) note(key, true)
     for (const [key, on] of state) if (on && (key.startsWith('status ') || key.startsWith('kart-loading')) && !layers.has(key)) note(key, false)
     note('top bar', document.querySelector('header') !== null)
+    // §32: when the promotion boards' brush face first was in
+    const brush = w as unknown as { __brushAt?: number }
+    if (brush.__brushAt === undefined && [...document.fonts].some((one) => /LXGW/.test(one.family) && one.status === 'loaded')) brush.__brushAt = performance.now()
     requestAnimationFrame(look)
   }
   requestAnimationFrame(look)
@@ -198,7 +202,18 @@ async function rowOf(page: Page, scene: string, run: number, from = 0): Promise<
 }
 
 async function home(browser: Browser, run: number, query: string, scene: string): Promise<Row> {
-  const { context, page } = await fresh(browser)
+  const { context, page: first } = await fresh(browser)
+  let page = first
+  // 2026-12-23 (§32): `--cache warm`, the page seen once in the same profile first, the service
+  // worker in control
+  if (cache === 'warm') {
+    await first.goto(`${base}/${query}`)
+    await first.getByRole('button', { name: /New room|開新房間|開房/ }).first().waitFor()
+    await first.evaluate(() => navigator.serviceWorker?.ready.then(() => true)).catch(() => {})
+    await first.waitForTimeout(1500)
+    page = await context.newPage()
+    await first.close()
+  }
   await page.goto(`${base}/${query}`)
   await page.getByRole('button', { name: /New room|開新房間|開房/ }).first().waitFor()
   await page.waitForTimeout(2500)
@@ -387,29 +402,49 @@ async function waitingRoom(page: Page, gameId: string, options?: Record<string, 
   await nickname(page, 'Ann')
 }
 
-/** The waiting room's Start game to the board (`board`: the board's own element) */
-async function jBoard(browser: Browser, run: number, gameId: string): Promise<Journey> {
-  const BOARD: Record<string, string> = { promotion: '[data-cell]', traders: '[data-testid="market"]' }
-  const make = async (page: Page) => {
-    await waitingRoom(page, gameId)
+/**
+ * The waiting room's Start game to the board (`board`: the board's own element). 2026-12-23 (§32):
+ * `promotion-full`, the full edition; for promotion, `brush`: whether the boards' brush face was in
+ * when the board came, else when it came, ms after the board (till then the board draws in the
+ * system's kai); `--frames` keeps a screencast of the step
+ */
+async function jBoard(browser: Browser, run: number, scene: string): Promise<Journey> {
+  const full = scene === 'promotion-full'
+  const gameId = full ? 'promotion' : scene
+  const BOARD: Record<string, string> = {
+    promotion: full ? '[data-full-board] [data-cell]' : '[data-cell]',
+    traders: '[data-testid="market"]',
+  }
+  const make = async (page: Page, cast = false) => {
+    await waitingRoom(page, gameId, full ? { edition: 'full' } : undefined)
     await page.getByRole('heading', { name: 'Seats' }).waitFor()
     await page.getByRole('button', { name: 'Add a computer player' }).first().click()
     await page.getByText('(CPU)').first().waitFor()
     await page.waitForTimeout(1000)
+    const stopCast = cast ? await screencast(page, `board-${scene}-${cache}-${run}`) : async () => {}
     await arm(page)
     await page.getByRole('button', { name: 'Start game' }).click()
     const stage = await when(page, '[data-game-stage]')
     const board = await when(page, BOARD[gameId] ?? '[data-game-stage]')
-    return { stage, board }
+    let brush: string | undefined
+    if (gameId === 'promotion') {
+      const face = await page
+        .waitForFunction(() => (window as unknown as { __brushAt?: number }).__brushAt ?? false, undefined, { timeout: 10_000, polling: 'raf' })
+        .then((handle) => handle.jsonValue() as Promise<number>, () => null)
+      brush = face === null ? 'never' : board !== null && face <= board ? `in already (${Math.round(board - face)} ms before)` : `${Math.round(face - (board ?? 0))} ms after`
+    }
+    await page.waitForTimeout(cast ? 1500 : 0)
+    await stopCast()
+    return { stage, board, brush }
   }
-  let stageAt: number | null = null
   const { context, page } = await journeyContext(browser, async (first) => void (await make(first)))
-  const { stage, board } = await make(page)
-  stageAt = stage
+  const { stage, board, brush } = await make(page, true)
   await page.waitForTimeout(1500)
-  const row = await journeyOf(page, `j-board:${gameId}`, run, board)
+  const row = await journeyOf(page, `j-board:${scene}`, run, board)
   const step = await page.evaluate(() => (window as unknown as { __step?: number }).__step ?? 0)
-  ;(row as Journey & { stage?: number | null }).stage = stageAt === null ? null : Math.round(stageAt - step)
+  const extra = row as Journey & { stage?: number | null; brush?: string }
+  extra.stage = stage === null ? null : Math.round(stage - step)
+  if (brush !== undefined) extra.brush = brush
   await context.close()
   return row
 }
@@ -605,10 +640,10 @@ async function jInvite(browser: Browser, run: number): Promise<Journey> {
   return row
 }
 
-function printJourney(row: Journey & { stage?: number | null; barMoving?: number | null }) {
+function printJourney(row: Journey & { stage?: number | null; barMoving?: number | null; brush?: string }) {
   const layers = row.layers.map(([what, from, to]) => `${what} ${from}–${to ?? 'end'}`).join('; ') || 'none'
   console.log(
-    `${row.scene.padEnd(18)} ${row.cache} #${row.run}  moved ${row.moved ?? '-'}  ${row.stage !== undefined ? `stage ${row.stage}  ` : ''}${row.barMoving !== undefined ? `bar moving ${row.barMoving}  ` : ''}done ${row.done ?? '-'}  top bar ${row.topBar === null ? '-' : row.topBar < 0 ? 'already' : row.topBar}  LCP ${row.lcp ?? '-'}  CLS ${row.cls} (shifts ${row.shifts})  long tasks ${row.longTasks} (max ${row.longestTask})  loading layers: ${layers}`,
+    `${row.scene.padEnd(18)} ${row.cache} #${row.run}  moved ${row.moved ?? '-'}  ${row.stage !== undefined ? `stage ${row.stage}  ` : ''}${row.barMoving !== undefined ? `bar moving ${row.barMoving}  ` : ''}done ${row.done ?? '-'}  top bar ${row.topBar === null ? '-' : row.topBar < 0 ? 'already' : row.topBar}  LCP ${row.lcp ?? '-'}  CLS ${row.cls} (shifts ${row.shifts})  long tasks ${row.longTasks} (max ${row.longestTask})  loading layers: ${layers}${row.brush !== undefined ? `  brush face ${row.brush}` : ''}`,
   )
   for (const shift of row.shiftWhat) console.log(`           shift ${shift}`)
   if (row.longAt.length > 0) console.log(`           long tasks (from, ms): ${JSON.stringify(row.longAt)}`)

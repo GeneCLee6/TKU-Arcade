@@ -32,6 +32,12 @@ import { useFullData } from './fullData.ts'
 import { beforeTransfers, degreeText, householdText, transferText } from './fullMoney.ts'
 import { SETTLE_STEPS } from './settleSteps.ts'
 import { useTurnPlayback } from './useTurnPlayback.ts'
+import { fetchAlsoAhead } from '../../screenAhead.ts'
+import { loadFullBoardFont } from './fullFont.ts'
+
+// 2026-12-23 (docs/BOARD-PERF.md §32): the full board's brush face, asked for from the waiting room
+// with this screen's code (screens.ts prefetchScreen)
+fetchAlsoAhead('promotion:full', loadFullBoardFont)
 
 // Everything this screen says comes in the page's language before it shows (fullStrings.ts, through
 // screens.ts), its cell and department names in boardFull.ts with the board's data after the first
@@ -75,10 +81,8 @@ export default function FullScreen({ room, game }: GameScreenProps) {
   const reducedMotion = useReducedMotion()
   const data = useFullData()
   const board = data ? data.fullBoard(state.rulesVersion) : null
-  // After the first paint, with the Chinese it asks the font for (fullFont.ts)
-  useEffect(() => {
-    if (data) void import('./fullFont.ts').then((module) => module.loadFullBoardFont())
-  }, [data])
+  // 2026-12-23 (docs/BOARD-PERF.md §32): at once, not once the board's data is here (fullFont.ts)
+  useEffect(loadFullBoardFont, [])
   const zoom = useBoardZoom()
   const { viewport, attach, show, zoom: zoomLevel } = zoom
 
