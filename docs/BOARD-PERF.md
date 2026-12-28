@@ -1524,6 +1524,7 @@ npm run perf:census -- --cache warm --games promotion,odd-word,spectrum
 - `tests/pages/RoomPage.test.tsx`：
   - 房間標題只跟暱稱表單一起出現。
   - 「提供改用登入」那項改成等表單出現（`findByLabelText`）。
+
 ## 41. 閒置時：卡丁車等待室的 3D 安靜 30 秒後降到 15 fps；首頁主視覺只播一輪（2026-12-28，`perf/idle-throttle`）
 
 **背景**：§32 最後列了「會改外觀、留給擁有者決定」的兩項，擁有者核准「都照你建議」。
