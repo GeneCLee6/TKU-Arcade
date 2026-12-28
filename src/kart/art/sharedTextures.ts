@@ -8,11 +8,19 @@
 //
 // Disposing a texture only frees its copies on the GPU and drops the listeners: the texture itself
 // stays usable, and a renderer still drawing uploads it again on its next frame.
-import { Texture, type Material, type Object3D, type WebGLRenderer } from 'three'
+//
+// 2026-12-28 (docs/KART-PERF.md §72): geometries too. three.js gives every Sprite one geometry, made
+// once for the page, and each renderer that draws a sprite (the boost's flash) hangs a listener on it
+// the same way: in a race room, rematch after rematch, every race's renderer stayed behind (about
+// 0.3 MB of heap a race). Disposing it is as harmless: its four corners are uploaded again.
+import { Sprite, Texture, type BufferGeometry, type Material, type Object3D, type WebGLRenderer } from 'three'
 import { releaseBodyDetail } from './bodyDetail.ts'
 
 /** three.js's table, once found (it is the same object for every renderer) */
 let lut: Texture | null = null
+
+/** three.js's geometry for every Sprite (a new Sprite is given the same one) */
+let spriteGeometry: BufferGeometry | null = null
 
 /** Finds three.js's lighting table among what `renderer` drew of `root` */
 function findLut(renderer: WebGLRenderer, root: Object3D): Texture | null {
@@ -34,10 +42,12 @@ function findLut(renderer: WebGLRenderer, root: Object3D): Texture | null {
 
 /**
  * Called by a renderer's owner as it goes, before its materials are disposed (they say where the
- * table is): the textures shared by the page let go of `renderer`
+ * table is): the textures and the geometry shared by the page let go of `renderer`
  */
 export function releaseSharedTextures(renderer: WebGLRenderer, root: Object3D): void {
   lut ??= findLut(renderer, root)
   lut?.dispose()
   releaseBodyDetail()
+  spriteGeometry ??= new Sprite().geometry
+  spriteGeometry.dispose()
 }
