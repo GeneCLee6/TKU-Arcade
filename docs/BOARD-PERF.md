@@ -1298,3 +1298,53 @@ B＝`svg[viewBox="0 0 340 340"] *{animation:none!important}`。停在首頁，A�
   - 結算面板一出現就讀文字：要有「… wins, x to y」和 3 行「隊名 · …」，不能有 `games.kart.`。
   - 修正前（只還原 src／shared，測試不變）會失敗，面板讀到 `games.kart.result.blueWon#1PPepper (CPU)WinnerScore: 10games.kart.note.blueTime…`。修正後通過。
   - 沒有延後時，修正前也會通過：本機閒置很快就到，字串在面板出現前就註冊好了。所以正式站才會在慢的時候出現這個問題，而且之後沒有東西觸發重畫，key 就一直留著。
+## 35. 字型提早抓：陞官圖毛筆字從等待室就抓、首頁字型與 entry 一起抓、卡丁車號碼等 Saira 到了重畫（2026-12-23，`perf/font-early`）
+
+**問題（字型與圖片載入審查線找到）**
+1. **陞官圖的毛筆字（霞鶩文楷 TC）**：盤面掛上才插 `<link>`。簡易版在 `PromotionBoard` 的 effect；完整版更晚，要等 `fullData`（boardFull.ts）到了，再動態 import `fullFont.ts`。字型檔（woff2）又要等 CSS 到了、盤面真的用到才抓。所以冷快取開局時，盤面先用系統字（中文是標楷體，英文是襯線體）畫一次，100–260 ms 後才換成毛筆字，字寬不同，看得到跳一下。
+2. **首頁字型（JetBrains Mono、Noto Sans TC 900、Saira）**：`loadShellFonts()` 要等 entry 的 JS 下載並執行後，才插 stylesheet，所以字型 CSS 排在 JS 後面。
+3. **卡丁車的號碼貼圖**：canvas 在畫的那一刻用什麼字，就一直是那個字。第一次進站就直接進卡丁車時，Saira 還沒到，號碼就一直是 Arial Black。
+
+**修法（外觀不變，只是字型更早到）**
+1. 陞官圖：
+   - 新的 `src/games/promotion/brushFace.ts` 負責插 stylesheet。CSS 一到就呼叫 `document.fonts.load()`，讓字型檔先下載，不等盤面用到。
+   - 兩個版本的 stylesheet 都是同一個 family 和字重，而且 `text=` 子集沒有 unicode-range。兩份同時存在時，後插入的那份會套到全部文字上，另一版的字就會缺。所以插一版時會移除另一版的 link。原本先玩完整版、再玩簡易版就會遇到這個狀況，現在也一併修掉。
+   - 簡易版：`PromotionScreen` 用 `fetchAlsoAhead('promotion', loadBoardFont)` 註冊。等待室的 `prefetchScreen` 抓完畫面 chunk 後就插字型（沿用 §20／§26 的機制，只在等待室還開著時才做）。盤面掛上時照舊呼叫一次，有就略過。
+   - 完整版：字元表寫成 `FULL_BOARD_CHARACTERS` 常數（已排序），不再從 `fullData` 推算。`FullScreen` 掛上時就插，等待室則用 `fetchAlsoAhead('promotion:full', …)` 提前插（`prefetchScreen` 依版本傳 key）。測試會用原本的算法重算一次，確認結果和常數完全一樣，所以 URL 不變。
+   - 已經在進行中的房間：`RoomPage` 對兩版都 prefetch，但 `ahead` 是 `() => false`，所以不會兩份都插。
+2. 首頁：`index.html` 加 `<link rel="preload" as="style">`，指向同一個 `SHELL_FONTS_URL`，跟 entry 平行下載。preload 不會套用樣式，所以不會擋住首次繪製。之後 `loadShellFonts()` 插的 stylesheet 直接用這份下載。preload 不加 crossorigin，跟 stylesheet 一致，否則會抓兩次。
+   - 另外加 `<noscript>` 版的 stylesheet 給沒有 JS 的情況。
+   - 沒有用 `media=print onload`，因為 CSP 的 `script-src` 沒有 `'unsafe-hashes'`，inline 的 `onload` 會被擋。`style-src` 本來就允許 `https://fonts.googleapis.com`，所以 CSP 不用改。
+3. 卡丁車：`kartParts.ts` 新增 `repaintWithFace()`。號碼照舊立刻畫，開賽不等字型。如果當下 Saira 900 italic 還沒好，就用 `document.fonts.load()` 加上 `loadingdone` 等它；到了就在同一張 canvas 上重畫，並設 `needsUpdate`，只重畫一次，之後就退訂。kart 被丟掉時（texture 的 `dispose`）也會退訂，所以離線、永遠等不到字型時，也不會累積監聽。Saira 已經好了的話（一般情況），什麼都不做。
+
+**測試**
+- `tests/games/promotion/boardFont.test.ts`：只保留最後要求的那一版 stylesheet；CSS 一到就 `fonts.load`。
+- `tests/games/promotion/fullScreen.test.ts`：常數與從資料重算的結果完全相同。
+- `tests/styles/webFonts.test.ts`：`index.html` 的 preload 就是 `SHELL_FONTS_URL`，沒有 crossorigin；noscript 裡是同一個網址；noscript 以外沒有 stylesheet。
+- `tests/kart/repaintWithFace.test.ts`：已經是 Saira 就不動；字型到了只重畫一次並退訂；stylesheet 還沒到時等它；dispose 後不留監聽。
+- e2e（build 後的 preview）：smoke、csp、promotion-fit、promotion-full、promotion-steady 全過；kart-spike 41/41。
+
+**budget（gzip）**：大廳 100.0 → 100.0 kB（上限 103）。陞官圖簡易版首屏 145.6 → 146.1 kB；完整版 145.7 → 147.2 kB（多了約 1.5 kB，是字元表常數原本在晚載的 chunk 裡）。都在 150 kB 以內。
+
+**前後**（`npm run perf:loads`，1920×1080，CPU 1×，build 後的 preview）
+- `e2e/page-loads.ts` 的改動：
+  - j-board 新增 `promotion-full`；
+  - 陞官圖會記下毛筆字什麼時候到（頁面裡每幀檢查，記第一次 loaded 的時間），和盤面出現的時間比較；
+  - `--frames` 也錄 j-board；
+  - `home` 支援 `--cache warm`。
+- 冷、熱快取各兩輪。順序：修正後 → 修正前 → 修正前 → 修正後。
+
+| 情境 | 修正前 | 修正後 |
+| --- | --- | --- |
+| 簡易版開局，毛筆字（冷） | 盤面出現後 75、84 ms 才到 | 盤面出現前 1153、1098 ms 就到 |
+| 完整版開局，毛筆字（冷） | 盤面出現後 175、203 ms 才到 | 盤面出現前 1332、1265 ms 就到 |
+| 簡易版開局，毛筆字（熱） | 盤面出現後 14、4 ms | 盤面出現前 4782、4782 ms |
+| 完整版開局，毛筆字（熱） | 盤面出現後 101、94 ms | 盤面出現前 4833、5002 ms |
+| 首頁 FCP／LCP（冷，ms） | 324、308 | 300、304 |
+| 首頁 CLS（冷） | 0.0066、0.0066 | 0.0037、0.0066 |
+| 首頁 FCP（熱，ms） | 144、144 | 152、144 |
+| 首頁 CLS（熱） | 0.0038、0.003 | 0.003、0.003 |
+
+- 毛筆字：修正前每次都是盤面先用系統字畫、之後才換字；修正後四輪都在開局前就到了。從 `--frames` 截圖看：修正前冷快取 249 ms 那幀是襯線體，之後才換成毛筆字；修正後第一幀就是毛筆字。最後的畫面前後完全相同，簡易版和完整版都是。另外，盤面縮放前有一幀比較大的盤面，修正前也有（熱快取 220 ms 那幀），不是這次造成的。
+- 首頁：FCP、LCP 在雜訊範圍內，沒有變慢。冷快取時，Saira 換字造成的 0.0028 位移，修正後兩輪中有一輪消失。本機 preview 很快，所以差異不大，真實網路下 CSS 提前下載的效果會更明顯。開局的 long task 和 CLS 前後相同。
+- 量測的頁面是英文（`locale: en-US`）。中文頁用的是同一個字型和同一套機制，只是 fallback 換成標楷體。

@@ -86,8 +86,11 @@ export function prefetchScreen(gameId: string, edition?: string, ahead: () => bo
     ?.load()
     // 2026-12-23 (docs/BOARD-PERF.md §26): only if still wanted once the screen is here (the waiting
     // room still up; never for a game already under way, whose screen fetches what it shows).
+    // 2026-12-23 (§35): by edition, where a game has two screens (promotion's brush faces).
     // 2026-12-28 (§34): for one under way, what its screen shows at once there (fetchAlsoUnderWay)
-    .then(() => (ahead() ? fetchAhead(gameId) : fetchUnderWay(gameId)))
+    .then(() =>
+      ahead() ? fetchAhead(chunk === promotionFull ? 'promotion:full' : gameId) : fetchUnderWay(gameId),
+    )
     .catch(() => {})
 }
 

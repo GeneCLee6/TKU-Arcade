@@ -22,6 +22,7 @@ import {
   space,
 } from '../../styles/tokens.ts'
 import type { GameScreenProps } from '../screens.ts'
+import { fetchAlsoAhead } from '../screenAhead.ts'
 import { BOARD_LAYOUTS, CELL_WIDTH, fitBoard } from './boardLayout.ts'
 import { cellText, shortCellText } from './cellText.ts'
 import { Selected, useCellSelection } from './cellSelection.ts'
@@ -29,10 +30,15 @@ import type { BoardPiece, PieceFlight } from './PromotionBoard.tsx'
 import { artHref, knobStyle, rankArtOf } from './rankArt.ts'
 import { RollDisplay } from './RollDisplay.tsx'
 import { boardChunk } from './boardChunk.ts'
+import { loadBoardFont } from './boardFont.ts'
 import { useBoardFit } from './useBoardFit.ts'
 import { MIN_ZOOM, MAX_ZOOM, useBoardZoom } from './useBoardZoom.ts'
 import { useImmersive } from './useImmersive.ts'
 import { useRollPlayback } from './useRollPlayback.ts'
+
+// 2026-12-23 (docs/BOARD-PERF.md §35): the board's brush face, asked for from the waiting room with this
+// screen's code, so that the board is drawn in it at once (screens.ts prefetchScreen)
+fetchAlsoAhead('promotion', loadBoardFont)
 
 // Each player's way through the game, once it is over: out of the first screen
 const SimpleRoutes = lazy(() => import('./SimpleRoutes.tsx'))

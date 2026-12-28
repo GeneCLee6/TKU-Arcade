@@ -9,7 +9,8 @@ import {
 import { promotionFullMessages } from '../../../shared/games/promotion/i18n.full.ts'
 import type { FullLastTurn, FullPlayer } from '../../../shared/games/promotion/types.ts'
 import { artSymbol, fullArtSize } from '../../../src/games/promotion/full/fullArt.ts'
-import { fullBoardCharacters } from '../../../src/games/promotion/full/fullFont.ts'
+import { promotionFullZhTW } from '../../../shared/games/promotion/i18n.full.zh-TW.ts'
+import { FULL_BOARD_CHARACTERS } from '../../../src/games/promotion/full/fullFont.ts'
 import { fullCellForKey } from '../../../src/games/promotion/full/fullKeys.ts'
 import { loadFullData } from '../../../src/games/promotion/full/fullData.ts'
 import { CELL_W, fitFullBoard, fullLayouts, LADDER } from '../../../src/games/promotion/full/fullLayout.ts'
@@ -204,11 +205,32 @@ describe('the full board’s words', () => {
   })
 
   it('asks the font for every character the board draws', () => {
-    const chars = fullBoardCharacters()
+    const chars = FULL_BOARD_CHARACTERS
     for (const cell of [...BOARD_FULL, ...BOARD_FULL_V2]) {
       for (const char of cell.name['zh-TW']) expect(chars).toContain(char)
     }
     for (const char of '良柔歸宿品級考授捐') expect(chars).toContain(char)
+  })
+
+  // 2026-12-23 (docs/BOARD-PERF.md §35): written out in fullFont.ts, worked out here as it was before
+  // (both boards' cell names, the drawn plaques, seals, glyphs and grades, the Latin), so that the
+  // font's address stays the same and follows the board's data
+  it('writes out exactly the characters the board’s data has, sorted, each once', () => {
+    const LATIN = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ·.+−×'
+    const DRAWN = /^games\.promotion\.full\.(plaque|seal|glyph|grade)\./
+    const worked = [
+      ...new Set(
+        LATIN +
+          [...BOARD_FULL, ...BOARD_FULL_V2].map((cell) => cell.name['zh-TW']).join('') +
+          Object.entries(promotionFullZhTW)
+            .filter(([key]) => DRAWN.test(key))
+            .map(([, text]) => text)
+            .join(''),
+      ),
+    ]
+      .sort()
+      .join('')
+    expect(FULL_BOARD_CHARACTERS).toBe(worked)
   })
 
   it('has both languages for every key', () => {
