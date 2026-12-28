@@ -1262,3 +1262,33 @@ B＝`svg[viewBox="0 0 340 340"] *{animation:none!important}`。停在首頁，A�
 - e2e：
   - `kart-spike` 41 passed（逐行）、`kart-online`。
   - `spectrum`：第 1 回合按下確認前，四個人的頁面都已抓到 `RoundReveal` 和 `OrderList`（Resource Timing），揭曉時直接畫，不會空一下。
+
+## 34. 暱稱表單移出每個遊戲的首屏（2026-12-23，`perf/room-nickname-lazy`）
+
+**問題（首屏審查第 4 項）**
+- `RoomPage` 靜態 import `NicknameForm`，所以每個遊戲的首屏都帶著它。但只有沒存暱稱、也沒登入的人第一次進房才用得到。
+
+**修法（外觀不變）**
+- `NicknameForm` 改成 `preload` chunk，用 `lazyFrom` 畫。
+- `RoomEntry` 發現沒有暱稱時，跟房間摘要同時抓表單。兩個都到之前，畫面維持原本那行「載入中…」，然後標題和卡片一起出現。
+- 不靠 Suspense 等：第一版用 Suspense 包住標題和卡片，冷快取 j-invite 慢了約 330 ms（787／805 ms，修正前 458／464 ms）。原因是摘要先到、表單還沒到時 fallback 先顯示，React 會把內容多壓 300 ms 才換上（fallback throttle）。現在改用 `formHere` 狀態判斷，表單到了才畫，chunk 已在就同步畫。外層的 Suspense 只留給表單載入失敗的情況。
+
+**前後**（`npm run budget`，zh-TW gzip）
+- 每個遊戲的首屏都少 0.3–0.4 kB。例如卡丁車 142.9 → 142.6、陞官圖 145.7 → 145.3、完整版 145.8 → 145.4、光譜 141.1 → 140.8、德州撲克 139.8 → 139.5、誰是臥底 133.6 → 133.3。
+- 大廳不變（100.0 kB）。
+- 這裡量的是 origin/main 加上這個 PR，沒有算 §33。
+
+**進房**（`npm run perf:loads -- --scenes j-invite`，build 後的站，1920×1080；修正前 origin/main cbc0e413 在 :5281（跟修正後的基底 da7221c4 只差卡丁車等待室的火花），修正後在 :5282；順序：後、前、前、後，冷熱各一輪；done＝暱稱框或座位出現的 ms）
+
+| 快取 | 修正前 | 修正後 |
+| --- | --- | --- |
+| 冷（沒有暱稱，出現暱稱卡） | 514、466 | 524、474 |
+| 熱（有暱稱，直接進房） | 410、444 | 437、386 |
+
+- 冷熱都在量測誤差內。
+- 冷快取時暱稱卡照常出現，「載入中…」之後直接是標題和卡片，中間沒有別的載入層；CLS 跟修正前一樣（冷 0.0001、熱 0.0384）。
+
+**測試**
+- `tests/pages/RoomPage.test.tsx`：
+  - 房間標題只跟暱稱表單一起出現。
+  - 「提供改用登入」那項改成等表單出現（`findByLabelText`）。
