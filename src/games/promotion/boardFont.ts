@@ -4,6 +4,7 @@
 // does, `font.kai` falls back to the system's own kai and then to a serif.
 import { BOARD } from '../../../shared/games/promotion/board.ts'
 import { promotionScreenMessages } from '../../../shared/games/promotion/i18n.screen.ts'
+import { brushFace } from './brushFace.ts'
 
 const LATIN = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ·'
 
@@ -21,12 +22,4 @@ export const boardCharacters = (): string =>
     .join('')
 
 /** Asks for the font once per page; the board draws in the fallback until it is there */
-export function loadBoardFont(): void {
-  const id = 'promotion-board-font'
-  if (document.getElementById(id)) return
-  const link = document.createElement('link')
-  link.id = id
-  link.rel = 'stylesheet'
-  link.href = `https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@700&display=swap&text=${encodeURIComponent(boardCharacters())}`
-  document.head.append(link)
-}
+export const loadBoardFont = (): void => brushFace('promotion-board-font', boardCharacters())

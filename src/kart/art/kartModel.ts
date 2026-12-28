@@ -99,6 +99,7 @@ import {
   mergeTree,
   paintLookOf,
   decalTexture,
+  repaintWithFace,
   flatten,
   hinge,
   hoop,
@@ -269,6 +270,9 @@ export interface KartDetail {
    */
   readonly pools?: KartPools
 }
+
+/** The page loads Saira's italic faces only (webFonts.ts): the one the number below is drawn in */
+const NUMBER_FACE = '900 italic 1em Saira'
 
 /** The racing number, slanted, with a bar under it: white over the driver's colour */
 function paintNumber(
@@ -570,16 +574,19 @@ export function buildKartModel(
   const decalPaint = (kind: DecalKind): Material => {
     const made = decals.get(kind)
     if (made) return made
+    const number = (context: CanvasRenderingContext2D, width: number, height: number) => {
+      paintNumber(context, width, height, DRIVER_NUMBERS[driverId], kartDrivers[driverId].crest)
+      if (detailLevel !== 'off') wearDecal(context, width, height, Number.parseInt(DRIVER_NUMBERS[driverId], 10) || 7)
+    }
     const map =
       kind === 'number'
-        ? decalTexture(128, 64, (context, width, height) => {
-            paintNumber(context, width, height, DRIVER_NUMBERS[driverId], kartDrivers[driverId].crest)
-            if (detailLevel !== 'off') wearDecal(context, width, height, Number.parseInt(DRIVER_NUMBERS[driverId], 10) || 7)
-          })
+        ? decalTexture(128, 64, number)
         : decalTexture(64, 64, (context, size) => {
             paintMark(context, size, body, colours.accent)
             if (detailLevel !== 'off') wearDecal(context, size, size, body.length * 31)
           })
+    // 2026-12-23 (docs/BOARD-PERF.md §35): in Saira once it is in, if it was not when this was drawn
+    if (kind === 'number') repaintWithFace(map, NUMBER_FACE, 'Saira', DRIVER_NUMBERS[driverId], number)
     textures.push(map)
     const material = own(
       new MeshStandardMaterial({
