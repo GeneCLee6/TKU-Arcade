@@ -10,7 +10,6 @@ import { Card } from '../components/Card.tsx'
 import { GameLayout, RoomChatPanel, RoomChatView, type GamePanel, type RoomParts } from '../components/GameLayout.tsx'
 import { RoomChatContext, type RoomChat } from '../components/roomChat.ts'
 import { HowToPlay } from '../components/HowToPlay.tsx'
-import { NicknameForm } from '../components/NicknameForm.tsx'
 import { TopBar } from '../components/TopBar.tsx'
 import { gameScreen, prefetchScreen } from '../games/screens.ts'
 import type { RulesEdition } from '../lib/rulesDoc.ts'
@@ -85,6 +84,12 @@ function prefetchPodium(): void {
 // 2026-11-22: full screen (src/lib/fullscreen.ts), its button and words a small chunk of their own
 const FullscreenButton = lazy(() => import('../components/FullscreenButton.tsx'))
 
+// 2026-12-23 (docs/BOARD-PERF.md §39): the nickname's form, only for someone who has none yet: out of
+// every game's first screen. Fetched as the room's summary is (RoomEntry), and shown with the card
+// once both are here, without a loading moment of its own (lazyFrom)
+const nicknameForm = preload(() => import('../components/NicknameForm.tsx'))
+const NicknameForm = lazyFrom(nicknameForm, (module) => module.NicknameForm)
+
 // e1-t16: only a room with a password, and only for someone new, ever needs it
 const PasswordForm = lazy(() => import('../components/PasswordForm.tsx'))
 
@@ -137,6 +142,22 @@ function RoomEntry({ id }: { id: string }) {
   // signed-in person is not asked for a nickname first
   const accountState = useAccount()
   const name = accountState?.account?.name ?? guestName
+  // §39: someone with no nickname kept will be asked for one: its form comes alongside the summary,
+  // and the card waits for it under the same loading line. Not through Suspense: a fallback once
+  // shown holds the card back 300 ms more (React's throttle). A form that cannot load lets the card
+  // try, as any lazy part does
+  const [formHere, setFormHere] = useState(() => nicknameForm.peek() !== null)
+  useEffect(() => {
+    if (guestName !== null || formHere) return
+    let live = true
+    const done = () => {
+      if (live) setFormHere(true)
+    }
+    nicknameForm.load().then(done, done)
+    return () => {
+      live = false
+    }
+  }, [guestName, formHere])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -176,7 +197,7 @@ function RoomEntry({ id }: { id: string }) {
       ? lookup.summary.gameId
       : null
 
-  if (lookup === null || accountState === null) {
+  if (lookup === null || accountState === null || (name === null && !formHere)) {
     return (
       <>
         <WaitingSpace on={keepWaiting} />
@@ -195,8 +216,10 @@ function RoomEntry({ id }: { id: string }) {
 
   const title = gameTitle(t, lookup.summary.gameId)
   if (name === null) {
+    // §39: the heading and the card together, the form already here (formHere); the boundary only
+    // for a form that could not load
     return (
-      <>
+      <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
         <RoomHeading
           title={title}
           members={lookup.summary.members}
@@ -211,7 +234,7 @@ function RoomEntry({ id }: { id: string }) {
             <AccountControl />
           </SignInInstead>
         </JoinCard>
-      </>
+      </Suspense>
     )
   }
   return (
