@@ -73,10 +73,34 @@ function logFailure(module: AnyGameModule, what: string, error: unknown): void {
   console.error(`game ${module.id}: ${what} threw`, error)
 }
 
-/** Every viewer of this game once, so a position no one can be shown is never stored */
+/**
+ * 2026-12-28 (docs/BOARD-PERF.md): the projections made of a state, by viewer, for the room's views
+ * (`viewProjection`). A state is never changed once made (`playAction` gives the module a copy), so
+ * what it projected to holds for as long as the state lives; the map forgets it with the state.
+ */
+const projected = new WeakMap<object, { module: AnyGameModule; byViewer: Map<Viewer, GameProjection | null> }>()
+
+function projectionsOf(module: AnyGameModule, state: JsonValue): Map<Viewer, GameProjection | null> | null {
+  if (typeof state !== 'object' || state === null) return null
+  const known = projected.get(state)
+  if (known?.module === module) return known.byViewer
+  const byViewer = new Map<Viewer, GameProjection | null>()
+  projected.set(state, { module, byViewer })
+  return byViewer
+}
+
+/**
+ * Every viewer of this game once, so a position no one can be shown is never stored. Kept for the
+ * room's views of the state (`viewProjection`), which then need not project it again
+ */
 function projectAll(module: AnyGameModule, game: StoredGame): void {
-  for (const seat of game.seats) projectGame(module, game.match.state, seat.id)
-  projectGame(module, game.match.state, 'spectator')
+  const state = game.match.state
+  const made = new Map<Viewer, GameProjection>()
+  for (const seat of game.seats) made.set(seat.id, projectGame(module, state, seat.id))
+  made.set('spectator', projectGame(module, state, 'spectator'))
+  // Only once all of them are made: a module that throws for one leaves nothing behind
+  const byViewer = projectionsOf(module, state)
+  if (byViewer) for (const [viewer, projection] of made) byViewer.set(viewer, projection)
 }
 
 /**
@@ -256,6 +280,24 @@ function hasMoves(module: AnyGameModule, game: StoredGame, seat: SeatId): boolea
     logFailure(module, 'cover', error)
     return false
   }
+}
+
+/**
+ * `projectFor`, for the views the room sends (RoomHost.viewBuilder) and nothing else: the same object
+ * comes back for the same state and viewer, so whoever reads it must leave it as it is. Not for a
+ * computer policy, which is handed its view and might change it
+ */
+export function viewProjection(
+  module: AnyGameModule | null,
+  game: StoredGame,
+  viewer: Viewer,
+): GameProjection | null {
+  if (!module) return null
+  const byViewer = projectionsOf(module, game.match.state)
+  if (byViewer?.has(viewer)) return byViewer.get(viewer) as GameProjection | null
+  const projection = projectFor(module, game, viewer)
+  byViewer?.set(viewer, projection)
+  return projection
 }
 
 /** All `viewer` gets to know of the game; null if the module cannot say (never the raw state) */

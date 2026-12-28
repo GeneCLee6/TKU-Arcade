@@ -928,6 +928,9 @@ describe('a module that throws', () => {
     world.join('B')
     a.send({ t: 'start' })
     broken = true
+    // As after a deploy with the new code: the stored position, read again. (A module's view of one
+    // state does not change while it runs, so the room keeps what it made of it: viewProjection)
+    world.hibernate()
     const late = world.join('Late')
     expect(late.view?.game).toBeNull()
     expect(late.raw.join()).not.toMatch(SECRET)
