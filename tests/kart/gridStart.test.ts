@@ -114,6 +114,49 @@ describe('the grid before GO', () => {
     net.stop()
   })
 
+  // 2026-12-29 (docs/KART-PERF.md §76): each kart drawn is one object for the race, and one whose
+  // racer has gone is let go of; back again, it is a fresh one written in full
+  it('keeps one object per kart drawn, and lets go of a racer who has gone', () => {
+    const { room, entries, player } = botRoom(3)
+    let gone: number | null = null
+    const view = () => {
+      const now = room.view(player)
+      return gone === null
+        ? now
+        : { ...now, racers: now.racers.map((racer) => (racer.seat === gone ? { ...racer, out: true } : racer)) }
+    }
+    const net = createRaceNet({
+      realtime: room.realtimeFor(player),
+      track,
+      seat: player,
+      slot: player,
+      body: 'tide',
+      driver: 'spade',
+      goAt: () => room.view(player).goAt,
+      laps: 1,
+      view,
+      lookOf: (seat) => entries[seat] ?? null,
+    })
+    const bySeat = () => new Map(net.net.others().map((kart) => [kart.id, kart]))
+    const first = bySeat()
+    expect([...first.keys()].sort()).toEqual([0, 1, 2])
+    const kept0 = first.get(0)
+    const kept1 = first.get(1)
+    expect(bySeat().get(0)).toBe(kept0)
+    gone = 1
+    const without = bySeat()
+    expect([...without.keys()].sort()).toEqual([0, 2])
+    expect(without.get(0)).toBe(kept0)
+    gone = null
+    const back = bySeat().get(1)!
+    expect(back).not.toBe(kept1)
+    const spot = gridSpot(track, 1)
+    expect(back.x).toBeCloseTo(spot.x, 6)
+    expect(back.z).toBeCloseTo(spot.z, 6)
+    expect(back.body).toBe(entries[1]!.kart)
+    net.stop()
+  })
+
   it('once racing, only karts with frames are drawn', () => {
     const { room, player, wait, at } = botRoom(2)
     for (let seat = 0; seat <= player; seat++) room.act({ t: 'loaded' }, seat)

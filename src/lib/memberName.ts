@@ -4,7 +4,7 @@
 // game's strings have loaded, its name id. The table games' computer players (2026-11-20) have no
 // strings of their own game: theirs are the room's, `room.bot.*`, which `botKey` falls back to.
 import type { RoomMember, RoomView } from '../../shared/protocol.ts'
-import { hasMessage, t, type TextKey } from '../i18n/t.ts'
+import { getLanguage, hasMessage, t, type Language, type TextKey } from '../i18n/t.ts'
 
 /** The game's own key for a computer member's string if it has one, else the room's */
 export function botKey(gameId: string, rest: string): TextKey {
@@ -34,24 +34,30 @@ export function memberName(member: Pick<RoomMember, 'name' | 'bot'>, gameId: str
  * from them can tell that nothing changed. The names are checked again (a language changed, the
  * game's strings came in) and the members named anew when one differs
  */
-const named = new WeakMap<RoomView['members'], RoomView['members']>()
+const named = new WeakMap<RoomView['members'], { language: Language; members: RoomView['members'] }>()
 
 /**
  * The room as a game's screen gets it: computer members named as people read them, since the
- * screens show `member.name` as it is. People's names are left as they are
+ * screens show `member.name` as it is. People's names are left as they are. 2026-12-29
+ * (docs/BOARD-PERF.md §44): in `language`, the page's (the room page passes the one it renders in,
+ * so that a switch names them anew at once)
  */
-export function withBotNames(view: RoomView): RoomView {
+export function withBotNames(view: RoomView, language: Language = getLanguage()): RoomView {
   const members = Object.values(view.members)
   if (!members.some((member) => member.bot)) return view
   const gameId = view.room.gameId
   const kept = named.get(view.members)
-  if (kept && members.every((member) => !member.bot || kept[member.id]?.name === memberName(member, gameId))) {
-    return { ...view, members: kept }
+  if (
+    kept &&
+    kept.language === language &&
+    members.every((member) => !member.bot || kept.members[member.id]?.name === memberName(member, gameId))
+  ) {
+    return { ...view, members: kept.members }
   }
   const fresh: RoomView['members'] = {}
   for (const member of members) {
     fresh[member.id] = member.bot ? { ...member, name: memberName(member, gameId) } : member
   }
-  named.set(view.members, fresh)
+  named.set(view.members, { language, members: fresh })
   return { ...view, members: fresh }
 }

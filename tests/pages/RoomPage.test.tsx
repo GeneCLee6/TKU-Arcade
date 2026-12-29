@@ -14,7 +14,7 @@ import { FakeWebSocket, TOKEN_A, TOKEN_B, welcome } from '../lib/fakeWebSocket.t
 import { stubDialog } from '../lib/stubDialog.ts'
 
 // 2026-12-23: the promotion board's screen, counted each time it draws (the chat must not draw it)
-const screenDraws = vi.hoisted(() => ({ count: 0 }))
+const screenDraws = vi.hoisted(() => ({ count: 0, names: {} as Record<string, string> }))
 vi.mock('../../src/games/promotion/PromotionScreen.tsx', async (importOriginal) => {
   const { createElement } = await import('react')
   const actual = await importOriginal<typeof import('../../src/games/promotion/PromotionScreen.tsx')>()
@@ -22,6 +22,10 @@ vi.mock('../../src/games/promotion/PromotionScreen.tsx', async (importOriginal) 
     ...actual,
     default: function CountedScreen(props: Parameters<typeof actual.default>[0]) {
       screenDraws.count++
+      // The members' names as the screen was given them (2026-12-29, BOARD-PERF §44)
+      screenDraws.names = Object.fromEntries(
+        Object.values(props.room.view.members).map((member) => [member.id, member.name]),
+      )
       return createElement(actual.default, props)
     },
   }
@@ -973,6 +977,43 @@ describe('chat', () => {
     // A change to the game still draws it
     serverSays(statusPatch(2, 'ended'))
     expect(screenDraws.count).toBeGreaterThan(draws)
+  })
+
+  // 2026-12-29 (docs/BOARD-PERF.md §44): the screen reads a computer member's name as it is given;
+  // a switch of language names it anew at once, with nothing new from the room
+  it('gives the game a computer member’s name in the new language as soon as it changes', async () => {
+    await joined()
+    serverSays(
+      JSON.stringify({
+        t: 'patch',
+        rev: 1,
+        ops: [
+          {
+            op: 'set',
+            path: ['members', 'b1'],
+            value: {
+              id: 'b1',
+              name: 'egret',
+              seat: 1,
+              ready: true,
+              host: false,
+              online: true,
+              absent: false,
+              bot: { level: 'normal', name: 'egret' },
+            },
+          },
+        ],
+      }),
+    )
+    serverSays(statusPatch(2, 'playing'))
+    await vi.waitFor(() => expect(screenDraws.names.b1).toBe('Egret (CPU)'))
+    act(() => setLanguage('zh-TW'))
+    try {
+      expect(screenDraws.names.b1).toBe('白鷺（電腦）')
+    } finally {
+      act(() => setLanguage('en'))
+    }
+    expect(screenDraws.names.b1).toBe('Egret (CPU)')
   })
 
   // 2026-12-23 (components/roomChat.ts): in the race room's waiting room a message draws the Chat

@@ -75,7 +75,15 @@ function measure() {
   new MutationObserver((list) => {
     for (const change of list) {
       const element = change.target as HTMLElement
-      if (element.parentElement?.hasAttribute('data-game-stage')) w.__perf.zooms.push({ zoom: element.style.zoom || '1', mark: w.__mark })
+      const stage = element.parentElement
+      if (!stage?.hasAttribute('data-game-stage')) continue
+      // --sizes: the stage and the game's height right after (a layout of its own: not for timing runs)
+      const size = (window as unknown as { __zoomSizes?: boolean }).__zoomSizes
+        ? ` stage ${stage.clientWidth}x${stage.clientHeight} game ${Math.round(element.getBoundingClientRect().height)} [${[
+            ...new Set([...element.querySelectorAll('[data-testid], section, h2, h3')].map((one) => one.getAttribute('data-testid') ?? `${one.tagName.toLowerCase()} ${Math.round(one.getBoundingClientRect().height)}`)),
+          ].join(' ')}]`
+        : ''
+      w.__perf.zooms.push({ zoom: (element.style.zoom || '1') + size, mark: w.__mark })
     }
   }).observe(document, { attributes: true, attributeFilter: ['style'], subtree: true })
   const observe = (type: string, take: (entry: PerformanceEntry) => void, extra = {}) => {
@@ -168,6 +176,7 @@ async function person(browser: Browser, name: string, measured: boolean): Promis
   const context = await browser.newContext({ locale: 'en-US', ...(measured ? SCREENS[screen] : SCREENS.desktop) })
   await context.addInitScript((value) => localStorage.setItem('tku-arcade.nickname', value), name)
   if (measured) {
+    if (args.includes('--sizes')) await context.addInitScript('window.__zoomSizes = true')
     await context.addInitScript(measure)
     await context.addInitScript(`window.__kindOf = ${kindOf.toString()}`)
   }
@@ -182,6 +191,7 @@ async function newRoom(page: Page, gameId: string): Promise<string> {
   return ((await response.json()) as { id: string }).id
 }
 
+let shots = 0
 async function census(browser: Browser, gameId: string, pick: (n: number) => number) {
   const spec = GAMES[gameId]
   const people: { context: BrowserContext; page: Page }[] = []
@@ -228,6 +238,17 @@ async function census(browser: Browser, gameId: string, pick: (n: number) => num
     }
   })()
   await host.page.waitForTimeout(2500)
+  // --shot <prefix>: the screen as the game first shows it, and the zoom it was drawn at
+  const shot = option('shot', '')
+  let start = ''
+  if (shot !== '') {
+    await host.page.screenshot({ path: `${shot}-${gameId}-${++shots}.png` })
+    start = await host.page.evaluate(() => {
+      const box = document.querySelector('[data-game-stage] > *') as HTMLElement | null
+      const rect = box?.getBoundingClientRect()
+      return `zoom ${box?.style.zoom || '1'} game ${Math.round(rect?.width ?? 0)}x${Math.round(rect?.height ?? 0)}`
+    })
+  }
   const counts = new Map<string, number>()
   const marks: string[] = []
   let stuck = 0
@@ -348,6 +369,7 @@ async function census(browser: Browser, gameId: string, pick: (n: number) => num
     // (Where the long tasks and the frames over 50 ms fell: after which tap, or between taps)
     longAt: perf.longs.filter(inGame).map((one) => `${Math.round(one.ms)} ${one.mark}`),
     framesAt: frames.filter((one) => one.ms > 50).map((one) => `${Math.round(one.ms)} ${one.mark}`),
+    start,
     zoomsAt: perf.zooms.filter(inGame).map((one) => `${one.zoom} ${one.mark}`),
     loafsAt: perf.loafs.filter((one) => inGame(one) && one.ms > 50).map((one) => `${Math.round(one.ms)} ${one.mark} ${one.scripts.join(', ')}`),
     kinds: [...new Set(tapsDone.map((one) => one.kind))]

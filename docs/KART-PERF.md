@@ -3499,3 +3499,11 @@ node scripts/kart-fps.mjs --scene room-long --screens fhd --qualities high --min
 
 1. 八台車的 `updateMatrixWorld`：車身上不動的零件，可以相對車身凍結。但車有遠近兩版會換、車手有骨架，要另外確認。
 2. `setProgram`、uniform、狀態切換（§73.5 第 2 項）：這輪沒做。
+
+## 76. 離開的車不再留在 `others` 的物件表裡（2026-12-29，`fix/bot-names-quiet-wake`）
+
+- §75 讓 `netRace` 的 `others` 每台車整場沿用同一個物件（`drawnBySeat`），但離開的車沒有拿掉，會一直留到比賽結束。
+- 現在表裡的車比這一幀畫的多時，才把不在這一幀的座位拿掉。平常數量一樣，不做任何事。
+- 只影響畫面用的物件，不碰物理和網路。回來的車拿到新物件，每個欄位照 §75 每幀整個寫一次，畫出來一樣。
+- 測試：`tests/kart/gridStart.test.ts`，起跑格上一台車標成出局後就不在表裡，同一座位回來時是新的物件、位置和車款正確；其他車的物件沿用不變。修正前這個測試會失敗。
+- 沒有量測：一場最多幾個座位，只是不留舊物件。
