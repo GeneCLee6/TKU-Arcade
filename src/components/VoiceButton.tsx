@@ -31,7 +31,7 @@ export default function VoiceButton({ locked, onSend }: Pick<ChatPanelProps, 'lo
   }
   return (
     <>
-      <Button $variant="ghost" $size="sm" disabled={locked || opening} onClick={() => void open()}>
+      <Button $variant="secondary" $size="sm" disabled={locked || opening} onClick={() => void open()}>
         {t(opening ? 'room.extra.voice.opening' : 'room.extra.voice.open')}
       </Button>
       {problem && <VoiceProblem role="alert">{problem}</VoiceProblem>}

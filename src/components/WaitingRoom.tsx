@@ -4,6 +4,7 @@ import { getGameCard } from '../../shared/games/lobby.ts'
 import type { OptionValues } from '../../shared/games/types.ts'
 import type { RoomMember, RoomView } from '../../shared/protocol.ts'
 import { useT } from '../i18n/useT.ts'
+import { LoadingState } from './States.tsx'
 import type { LobbyChat } from '../kart/lobby/KartLobby.tsx'
 import { prefetchScreen } from '../games/screens.ts'
 import { kartLobbyChunk } from '../kart/lobby/kartLobbyChunk.ts'
@@ -194,7 +195,7 @@ export function WaitingRoom({
           <>
             {/* 2026-12-23 (docs/BOARD-PERF.md §26): its width kept while it loads, not 480 px between */}
             <MainFlagged flag="columns" />
-            <p role="status">{t('common.loading')}</p>
+            <LoadingState label={t('common.loading')} />
           </>
         }
       >
@@ -290,7 +291,7 @@ export function WaitingRoom({
               <Button $variant="secondary" onClick={() => onReady(!me.ready)}>
                 {me.ready ? t('room.waiting.cancelReady') : t('room.waiting.ready')}
               </Button>
-              <Button $variant="ghost" onClick={() => onSit(null)}>
+              <Button $variant="secondary" onClick={() => onSit(null)}>
                 {t('room.waiting.standUp')}
               </Button>
             </Actions>
@@ -398,7 +399,7 @@ function Visibility({
     <VisibilityRow data-testid="room-visibility">
       <CodeHint>{text}</CodeHint>
       {onSet && (
-        <Button $variant="ghost" $size="sm" onClick={() => onSet(!isPublic)}>
+        <Button $variant="secondary" $size="sm" onClick={() => onSet(!isPublic)}>
           {t(isPublic ? 'room.visibility.makePrivate' : 'room.visibility.makePublic')}
         </Button>
       )}

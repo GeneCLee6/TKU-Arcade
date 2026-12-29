@@ -8,8 +8,9 @@ import { useState } from 'react'
 import styled from 'styled-components'
 import { TABLE_BOT_LEVELS, type TableBotLevel } from '../../shared/games/tableBots.ts'
 import { useT } from '../i18n/useT.ts'
-import { color, space } from '../styles/tokens.ts'
+import { space } from '../styles/tokens.ts'
 import { Button } from './Button.tsx'
+import { SelectInput } from './Field.tsx'
 import { Heading, Muted, Section } from './roomParts.ts'
 
 export interface TableBotsProps {
@@ -27,7 +28,7 @@ export default function TableBots({ free, onAdd }: TableBotsProps) {
       <Row>
         <Field>
           <span>{t('room.bot.level')}</span>
-          <select
+          <BotLevel
             value={level}
             onChange={(event) => setLevel(event.target.value as TableBotLevel)}
             data-testid="table-bots-level"
@@ -37,7 +38,7 @@ export default function TableBots({ free, onAdd }: TableBotsProps) {
                 {t(`room.bot.level.${one}`)}
               </option>
             ))}
-          </select>
+          </BotLevel>
         </Field>
         <Buttons>
           <Button
@@ -81,19 +82,16 @@ const Buttons = styled.div`
   gap: ${space.sm}px;
 `
 
+// 2026-12-29: the site's drop-down (Field.tsx), as wide as its words
+const BotLevel = styled(SelectInput)`
+  width: auto;
+  min-width: 9em;
+`
+
 const Field = styled.label`
   display: inline-flex;
   align-items: center;
   gap: ${space.sm}px;
   font-weight: 700;
 
-  & > select {
-    min-height: 32px;
-    min-width: 8em;
-    color: ${color.text};
-    background: ${color.sunken};
-    border: 1px solid ${color.border};
-    font: inherit;
-    font-weight: 400;
-  }
 `

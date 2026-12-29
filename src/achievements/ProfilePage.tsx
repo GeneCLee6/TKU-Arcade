@@ -6,12 +6,12 @@ import { useEffect, useMemo, useState } from 'react'
 import styled from 'styled-components'
 import { kartMessages } from '../../shared/games/kart/i18n.ts'
 import { KART_ROSTER_MESSAGES } from '../../shared/kart/i18n.roster.ts'
+import { BackButton } from '../components/ButtonLink.tsx'
 import { SegmentedSwitch } from '../components/SegmentedSwitch.tsx'
 import { TopBar } from '../components/TopBar.tsx'
 import { registerMessages, type TextKey, type Translate } from '../i18n/t.ts'
 import { useLanguage, useT } from '../i18n/useT.ts'
 import { readNickname } from '../lib/nickname.ts'
-import { Link } from '../lib/router.tsx'
 import { clippedFill, cornerClip, displayType, glass, monoType } from '../styles/esports.ts'
 import { color, fontSize, space } from '../styles/tokens.ts'
 import { BadgeEmblem } from './Badge.tsx'
@@ -65,7 +65,7 @@ export function ProfilePage() {
       <TopBar />
       <Main>
         <h1 className="visually-hidden">{t('ach.profile.title')}</h1>
-        <Back to="/">{t('ach.profile.back')}</Back>
+        <BackButton to="/">{t('ach.profile.back')}</BackButton>
         <Card aria-labelledby="profile-name" data-testid="profile-card">
           <Kicker>{t('ach.profile.kicker')}</Kicker>
           <PlayerName id="profile-name">{name ?? t('ach.profile.guest')}</PlayerName>
@@ -366,11 +366,6 @@ const ShareRow = styled.label`
   }
 `
 
-const Back = styled(Link)`
-  justify-self: start;
-  color: ${color.accent};
-  font-weight: 700;
-`
 
 const Card = styled.section`
   ${clippedFill(

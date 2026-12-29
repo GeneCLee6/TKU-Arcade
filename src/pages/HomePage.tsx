@@ -4,6 +4,7 @@ import { APP_NAME } from '../../shared/app.ts'
 import { LOBBY_GAMES } from '../../shared/games/lobby.ts'
 import { AccountControl } from '../components/AccountControl.tsx'
 import { Button } from '../components/Button.tsx'
+import { ButtonLink } from '../components/ButtonLink.tsx'
 import { GameCard } from '../components/GameCard.tsx'
 import { InstallApp } from '../components/InstallApp.tsx'
 import { JoinRoomForm } from '../components/JoinRoomForm.tsx'
@@ -19,7 +20,6 @@ import { lazyFrom, preload } from '../lib/preload.ts'
 import { prefetchRoom } from '../lib/roomChunk.ts'
 import { createRoom, fetchPausedGames } from '../lib/rooms.ts'
 import { useNavigate } from '../lib/useRouter.ts'
-import { Link } from '../lib/router.tsx'
 import type { QuickBots } from '../../shared/protocol.ts'
 import { clippedFill, displayType, SLANT, slantClip } from '../styles/esports.ts'
 import { color, font, fontSize, space } from '../styles/tokens.ts'
@@ -153,9 +153,9 @@ export function HomePage() {
   }
 
   const profile = (
-    <Link to="/me" data-testid="profile-link">
+    <ButtonLink to="/me" $variant="secondary" $size="sm" data-testid="profile-link">
       {t('lobby.profile')}
-    </Link>
+    </ButtonLink>
   )
 
   return (

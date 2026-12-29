@@ -4,6 +4,7 @@ import { ownerMessages } from '../../shared/games/ownerMessages.ts'
 import type { AdminFlagsResponse, SetFlagRequest } from '../../shared/protocol.ts'
 import { ALERT_SHARE, type UsageLine, type UsageResponse } from '../../shared/usage.ts'
 import { Button } from '../components/Button.tsx'
+import { LoadingState } from '../components/States.tsx'
 import { registerMessages } from '../i18n/t.ts'
 import { useT } from '../i18n/useT.ts'
 import { gameTitle } from '../lib/gameTitle.ts'
@@ -65,7 +66,7 @@ export function GameFlagsPanel({ ownerKey }: { ownerKey: string }) {
     <Panel>
       <h2>{t('room.extra.owner.games')}</h2>
       <Muted>{t('room.extra.owner.gamesHint')}</Muted>
-      {load.status === 'loading' && <p role="status">{t('common.loading')}</p>}
+      {load.status === 'loading' && <LoadingState inline label={t('common.loading')} />}
       {(load.status === 'failed' || failed) && <Alert role="alert">{t('room.extra.owner.failed')}</Alert>}
       {load.status === 'ready' && (
         <Table>
@@ -119,7 +120,7 @@ export function UsagePanel({ ownerKey }: { ownerKey: string }) {
   return (
     <Panel>
       <h2>{t('room.extra.owner.usage')}</h2>
-      {load.status === 'loading' && <p role="status">{t('common.loading')}</p>}
+      {load.status === 'loading' && <LoadingState inline label={t('common.loading')} />}
       {load.status === 'failed' && <Alert role="alert">{t('room.extra.owner.failed')}</Alert>}
       {load.status === 'ready' && (
         <>

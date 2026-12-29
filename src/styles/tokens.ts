@@ -207,7 +207,7 @@ export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32, xxxl: 48 }
 // Sharp: the esports shell is cut corners and slants (`styles/esports.ts`), not round ones
 export const radius = { component: 4, card: 6 } as const
 
-export const fontSize = { sm: 14, md: 16, lg: 18, xl: 24, xxl: 32 } as const
+export const fontSize = { xs: 12, sm: 14, md: 16, lg: 18, xl: 24, xxl: 32 } as const
 
 export const lineHeight = 1.5
 

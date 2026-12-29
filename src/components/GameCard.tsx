@@ -2,11 +2,11 @@ import { lazy, Suspense } from 'react'
 import styled from 'styled-components'
 import type { GameCard as GameCardInfo } from '../../shared/games/lobby.ts'
 import { useT } from '../i18n/useT.ts'
-import { Link } from '../lib/router.tsx'
 import { hasRules } from '../lib/rulesList.ts'
 import { monoType } from '../styles/esports.ts'
 import { color, fontSize, gameHue, space } from '../styles/tokens.ts'
 import { Button } from './Button.tsx'
+import { ButtonLink } from './ButtonLink.tsx'
 import { Body, Cover, Heading, Monogram, Name, Summary } from './gameCardParts.ts'
 
 // e7-t12, 2026-11-23: the cover is drawn after the first paint; the first letter until then
@@ -58,12 +58,12 @@ export function GameCard({ game, index = 0, disabled, paused = false, onNewRoom 
           New room is on the first screen; a wider screen keeps them one under another */}
       <Actions>
         {hasRules(game.id) && (
-          <RulesLink to={`/games/${game.id}/rules`} aria-label={t('rules.pageTitle', { game: name })}>
+          <RulesLink to={`/games/${game.id}/rules`} $variant="secondary" $size="sm" aria-label={t('rules.pageTitle', { game: name })}>
             {t('rules.howToPlay')}
           </RulesLink>
         )}
         {game.meta.tryAlone && (
-          <RulesLink to={game.meta.tryAlone} data-try={game.id}>
+          <RulesLink to={game.meta.tryAlone} $variant="secondary" $size="sm" data-try={game.id}>
             {t(`${i18nKey}.tryAlone`)}
           </RulesLink>
         )}
@@ -130,15 +130,7 @@ const Facts = styled.p`
   font-size: ${fontSize.sm}px;
 `
 
-const RulesLink = styled(Link)`
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
+// 2026-12-29 (owner: "links that are a line of text"): buttons to the eye, links still (ButtonLink)
+const RulesLink = styled(ButtonLink)`
   align-self: flex-start;
-  color: ${color.text};
-  font-size: ${fontSize.sm}px;
-  font-weight: 700;
-  text-decoration-color: ${color.accent};
-  text-decoration-thickness: 2px;
-  text-underline-offset: 4px;
 `

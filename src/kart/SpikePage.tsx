@@ -22,9 +22,9 @@ import { KART_MESSAGES, type KartMessageKey } from '../../shared/kart/i18n.ts'
 import { KART_ACTIONS, type Bindings, type KartAction } from '../../shared/kart/input.ts'
 import type { KartRules, KartTuning } from '../../shared/kart/physics.ts'
 import { Button } from '../components/Button.tsx'
+import { BackButton, ButtonLink } from '../components/ButtonLink.tsx'
 import { registerMessages, type MessageParams } from '../i18n/t.ts'
 import { useT } from '../i18n/useT.ts'
-import { Link } from '../lib/router.tsx'
 import { color, fontSize, radius, space } from '../styles/tokens.ts'
 import type { Callout } from './callouts.ts'
 import {
@@ -481,7 +481,7 @@ export function SpikePage({
         <p role="alert">
           {t(failure === 'noWebgl' ? 'kart.spike.noWebgl' : 'kart.spike.contextLost')}
         </p>
-        <Link to="/">{t('kart.spike.back')}</Link>
+        <BackButton to="/">{t('kart.spike.back')}</BackButton>
       </Fallback>
     )
   }
@@ -503,28 +503,29 @@ export function SpikePage({
         />
       )}
       <TopRow ref={topRow}>
-        <Panel>
-          <Link to="/">{t('kart.spike.back')}</Link>
-          {play && (
-            <>
-              {/* 2026-11-23 (QA follow-up): on a compact screen these two move into the menu, so
-                  that the row stays short enough for the driving school's invite beside it */}
-              <WideLinks>
-                {' · '}
-                <Link to={editorPath} data-testid="kart-editor-link">
-                  {t(custom ? 'kart.editor.editCopy' : 'kart.editor.open')}
-                </Link>
-                {' · '}
-                <Link to="/kart/replay" data-testid="kart-replay-file-link">
-                  {t('kart.spike.replayFile')}
-                </Link>
-              </WideLinks>
-              {onOnline && (
-                <>
-                  {' · '}
-                  {/* 2026-11-23 (§4.83): here rather than in the row of buttons, which a wide screen
-                      must keep on one line (the garage's close button sits under it) */}
-                  <OnlineLink
+        {/* 2026-12-29 (owner: "links that are a line of text"): the way back and the kart's other
+            pages as buttons (ButtonLink), links still, instead of words joined by dots */}
+        <NavBlock>
+          <NavRow>
+            <BackButton to="/">{t('kart.spike.back')}</BackButton>
+            {play && (
+              <>
+                {/* 2026-11-23 (QA follow-up): on a compact screen these two move into the menu, so
+                    that the row stays short enough for the driving school's invite beside it */}
+                <WideLinks>
+                  <ButtonLink to={editorPath} $variant="secondary" $size="sm" data-testid="kart-editor-link">
+                    {t(custom ? 'kart.editor.editCopy' : 'kart.editor.open')}
+                  </ButtonLink>
+                  <ButtonLink to="/kart/replay" $variant="secondary" $size="sm" data-testid="kart-replay-file-link">
+                    {t('kart.spike.replayFile')}
+                  </ButtonLink>
+                </WideLinks>
+                {onOnline && (
+                  /* 2026-11-23 (§4.83): here rather than in the row of buttons, which a wide screen
+                     must keep on one line (the garage's close button sits under it) */
+                  <ButtonLink
+                    $variant="secondary"
+                    $size="sm"
                     to="/kart?online"
                     onClick={(event) => {
                       event.preventDefault()
@@ -533,17 +534,17 @@ export function SpikePage({
                     data-testid="kart-online-open"
                   >
                     {t('kart.online.open')}
-                  </OnlineLink>
-                </>
-              )}
-            </>
-          )}
+                  </ButtonLink>
+                )}
+              </>
+            )}
+          </NavRow>
           {linked === 'bad' && (
             <BadLink role="alert" data-testid="kart-bad-link">
               {t('kart.editor.badLink')}
             </BadLink>
           )}
-        </Panel>
+        </NavBlock>
         {invite && onSchool && open === undefined && (
           // 2026-11-23 (QA follow-up): in the top row, so that on a phone held sideways it sits
           // between the back link and the menu button and can never run under either. Over the
@@ -591,12 +592,12 @@ export function SpikePage({
         <Buttons id={menuId} $open={menuOpen}>
           {play && (
             <MenuLinks>
-              <Link to={editorPath} data-testid="kart-menu-editor-link">
+              <ButtonLink to={editorPath} $variant="secondary" $size="sm" data-testid="kart-menu-editor-link">
                 {t(custom ? 'kart.editor.editCopy' : 'kart.editor.open')}
-              </Link>
-              <Link to="/kart/replay" data-testid="kart-menu-replay-file-link">
+              </ButtonLink>
+              <ButtonLink to="/kart/replay" $variant="secondary" $size="sm" data-testid="kart-menu-replay-file-link">
                 {t('kart.spike.replayFile')}
-              </Link>
+              </ButtonLink>
             </MenuLinks>
           )}
           {onSchool && (
@@ -1076,7 +1077,9 @@ const InviteButtons = styled.div`
 `
 
 const BadLink = styled.p`
-  margin: ${space.xs}px 0 0;
+  margin: 0;
+  padding: ${space.xs}px ${space.sm}px;
+  background: ${color.surface};
   color: ${color.danger};
 `
 
@@ -1127,16 +1130,34 @@ const Numbers = styled(Panel).attrs({ as: 'dl' })`
 `
 
 // The way to the online races: the panel's one link that stands out
-const OnlineLink = styled(Link)`
-  color: ${color.accent};
-  font-weight: 700;
-`
 
 // The links that leave /kart (the editor, a replay file) at the top of the open menu, on a compact
 // screen only: on a wide one they are in the panel on the left
 const WideLinks = styled.span`
+  display: contents;
+
   @media ${KART_COMPACT} {
     display: none;
+  }
+`
+
+// The way back and the kart's pages, one row of buttons; the bad link's warning under it
+const NavBlock = styled.div`
+  display: grid;
+  gap: ${space.xs}px;
+  min-width: 0;
+`
+
+// One line, never two (the menu's buttons and the driving school's invite share the row): the
+// buttons a little narrower than elsewhere, about as wide as the words joined by dots were
+const NavRow = styled.div`
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: ${space.xs}px;
+
+  a {
+    padding: 0 ${space.sm}px;
   }
 `
 
@@ -1146,21 +1167,6 @@ const MenuLinks = styled.div`
   @media ${KART_COMPACT} {
     display: grid;
     gap: ${space.xs}px;
-    padding: 0 ${space.xs}px ${space.xs}px;
-    font-size: ${fontSize.sm}px;
-
-    a {
-      padding: ${space.xs}px 0;
-    }
-
-    @media (pointer: coarse) {
-      a {
-        display: flex;
-        align-items: center;
-        min-height: 44px;
-        padding: 0;
-      }
-    }
   }
 `
 

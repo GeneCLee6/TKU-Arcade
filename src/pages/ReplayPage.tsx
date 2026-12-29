@@ -7,12 +7,13 @@ import { applyPatch, type JsonValue } from '../../shared/patch.ts'
 import type { RoomMember, RoomView } from '../../shared/protocol.ts'
 import { isRoomId } from '../../shared/room-id.ts'
 import { Button } from '../components/Button.tsx'
+import { BackButton } from '../components/ButtonLink.tsx'
+import { LoadingState } from '../components/States.tsx'
 import { GameLayout, type RoomParts } from '../components/GameLayout.tsx'
 import { TopBar } from '../components/TopBar.tsx'
 import { gameScreen } from '../games/screens.ts'
 import { useGameDetails } from '../i18n/gameDetails.ts'
 import { useT } from '../i18n/useT.ts'
-import { Link } from '../lib/router.tsx'
 import { useParams } from '../lib/useRouter.ts'
 import { monoType } from '../styles/esports.ts'
 import { color, fontSize, space } from '../styles/tokens.ts'
@@ -64,7 +65,7 @@ export function ReplayPage() {
         {!isRoomId(id) || loaded.status === 'missing' ? (
           <p>{t('room.extra.replay.missing')}</p>
         ) : loaded.status === 'loading' ? (
-          <p role="status">{t('common.loading')}</p>
+          <LoadingState label={t('common.loading')} />
         ) : loaded.status === 'failed' ? (
           <p role="alert">{t('room.extra.replay.failed')}</p>
         ) : (
@@ -72,7 +73,7 @@ export function ReplayPage() {
             <Player id={id} replay={loaded.replay} />
           </WithGameDetails>
         )}
-        <Back to={`/r/${id}`}>{t('room.extra.replay.back')}</Back>
+        <BackButton to={`/r/${id}`}>{t('room.extra.replay.back')}</BackButton>
       </Main>
     </>
   )
@@ -81,7 +82,7 @@ export function ReplayPage() {
 /** The game's room strings (its results) before its screen: src/i18n/gameDetails.ts */
 function WithGameDetails({ gameId, children }: { gameId: string; children: ReactNode }) {
   const t = useT()
-  if (useGameDetails(gameId) === undefined) return <p role="status">{t('common.loading')}</p>
+  if (useGameDetails(gameId) === undefined) return <LoadingState label={t('common.loading')} />
   return children
 }
 
@@ -214,7 +215,7 @@ function Player({ id, replay }: { id: string; replay: ReplayResponse }) {
         </StepText>
       </Controls>
       {Screen ? (
-        <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
+        <Suspense fallback={<LoadingState label={t('common.loading')} />}>
           {createElement(Screen, { room: parts, game })}
         </Suspense>
       ) : (
@@ -260,7 +261,3 @@ const StepText = styled.p`
   font-size: ${fontSize.sm}px;
 `
 
-const Back = styled(Link)`
-  color: ${color.accent};
-  font-weight: 700;
-`

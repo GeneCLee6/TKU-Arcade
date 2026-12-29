@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { ErrorBoundary } from './components/ErrorBoundary.tsx'
+import { LoadingState } from './components/States.tsx'
 import { ToastProvider } from './components/Toast.tsx'
 import { TopBar } from './components/TopBar.tsx'
 import { useT } from './i18n/useT.ts'
@@ -73,7 +74,7 @@ function RouteLoading({ pathname }: { pathname: string }) {
   return (
     <>
       {!pathname.startsWith('/kart') && <TopBar />}
-      <p role="status">{t('common.loading')}</p>
+      <LoadingState label={t('common.loading')} />
     </>
   )
 }
