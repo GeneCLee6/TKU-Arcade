@@ -96,6 +96,12 @@ export const turnGlow = css`
     animation: ${pulse} 1.6s ease-in-out infinite;
   }
 
+  /* 2026-12-29 (docs/BOARD-PERF.md §47): 30 s with nothing happening (useTableQuiet.ts), the pulse
+     stops on its dim half (opacity 0); it starts again from there */
+  :root[data-table-quiet] &::after {
+    animation: none;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     &::after {
       animation: none;
