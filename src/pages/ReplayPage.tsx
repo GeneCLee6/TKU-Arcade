@@ -144,7 +144,6 @@ function Player({ id, replay }: { id: string; replay: ReplayResponse }) {
   const parts: RoomParts = {
     view,
     you: '',
-    timers: [],
     onSit: nothing,
     onCover: nothing,
     onKick: nothing,

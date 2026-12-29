@@ -10,6 +10,7 @@ import type { JsonValue } from '../../../shared/patch.ts'
 import type { RoomMember } from '../../../shared/protocol.ts'
 import type { RoomParts } from '../../../src/components/GameLayout.tsx'
 import { ToastProvider } from '../../../src/components/Toast.tsx'
+import { RoomTimersContext } from '../../../src/components/roomTimers.ts'
 import { loadFullData } from '../../../src/games/promotion/full/fullData.ts'
 import FullScreen from '../../../src/games/promotion/full/FullScreen.tsx'
 import { setLanguage } from '../../../src/i18n/t.ts'
@@ -58,6 +59,8 @@ function asked(cell: string, pips: number[]): PromotionFullState {
   return promotion.reduce(placed, { type: 'roll' }, 0, dice(pips)) as PromotionFullState
 }
 
+const DECIDING = [{ id: 'decide-1', deadline: performance.now() + 30_000, totalMs: 30_000 }]
+
 function parts(you: string, actSpy = vi.fn()): RoomParts {
   const members = [member('Al', 0, true), member('Bo', 1), member('Cy', null)]
   return {
@@ -68,7 +71,6 @@ function parts(you: string, actSpy = vi.fn()): RoomParts {
       coverable: [],
     },
     you,
-    timers: [{ id: 'decide-1', deadline: performance.now() + 30_000, totalMs: 30_000 }],
     onSit: vi.fn(),
     onCover: vi.fn(),
     onKick: vi.fn(),
@@ -103,7 +105,10 @@ function show(state: PromotionFullState, viewer: number | 'spectator', you: stri
   return render(
     <MemoryRouter>
       <ToastProvider>
-        <FullScreen room={{ ...room, view: { ...room.view, game } }} game={game} />
+        {/* The room's countdowns (src/components/roomTimers.ts): the decision's clock */}
+        <RoomTimersContext.Provider value={DECIDING}>
+          <FullScreen room={{ ...room, view: { ...room.view, game } }} game={game} />
+        </RoomTimersContext.Provider>
       </ToastProvider>
     </MemoryRouter>,
   )

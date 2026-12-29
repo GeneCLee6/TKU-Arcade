@@ -32,7 +32,6 @@ const parts = (): RoomParts => ({
     coverable: [],
   },
   you: 'm1',
-  timers: [],
   onSit: vi.fn(),
   onCover: vi.fn(),
   onKick: vi.fn(),

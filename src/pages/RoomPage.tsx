@@ -9,6 +9,7 @@ import { Button } from '../components/Button.tsx'
 import { Card } from '../components/Card.tsx'
 import { GameLayout, RoomChatPanel, RoomChatView, type GamePanel, type RoomParts } from '../components/GameLayout.tsx'
 import { RoomChatContext, type RoomChat } from '../components/roomChat.ts'
+import { RoomTimersContext } from '../components/roomTimers.ts'
 import { HowToPlay } from '../components/HowToPlay.tsx'
 import { TopBar } from '../components/TopBar.tsx'
 import { gameScreen, prefetchScreen } from '../games/screens.ts'
@@ -332,7 +333,6 @@ function RoomSession({ id, name, title, members, keepWaiting, keepGame, kart }: 
             // Computer members by the names people read (the screens show `member.name` as it is)
             view: withBotNames(joinedView),
             you: joinedYou,
-            timers,
             onSit: sit,
             onCover: cover,
             onKick: kick,
@@ -347,7 +347,7 @@ function RoomSession({ id, name, title, members, keepWaiting, keepGame, kart }: 
             actFor,
             onLeave: leave,
           },
-    [joinedView, joinedYou, timers, sit, cover, kick, transfer, dissolve, reopen, rematch, act, unsent, realtime,
+    [joinedView, joinedYou, sit, cover, kick, transfer, dissolve, reopen, rematch, act, unsent, realtime,
       setLook, actFor, leave],
   )
   // 2026-12-23: the chat beside the parts, not in them (components/roomChat.ts): a message draws the
@@ -458,77 +458,82 @@ function RoomSession({ id, name, title, members, keepWaiting, keepGame, kart }: 
   if (parts === null) return null
   return (
     <RoomChatContext.Provider value={roomChat}>
-      {/* Always in the page: screen readers only announce changes in a region they already know */}
-      <ConnectionStatus aria-live="polite" data-inert-keep="">
-        <ConnectionBanner reconnecting={session.reconnecting} onTryNow={room.reconnectNow} />
-      </ConnectionStatus>
-      <RoomHeading
-        back={<LobbyLink onLeave={room.leave} compact />}
-        title={gameTitle(t, view.room.gameId)}
-        members={Object.keys(view.members).length}
-        gameId={view.room.gameId}
-        status={view.room.status}
-        edition={view.room.options.edition === 'full' ? 'full' : 'simple'}
-        emoteSlot={setEmoteSlot}
-      />
-      <Suspense>
-        <SocialLayer
-          view={view}
-          you={you}
-          reactions={room.reactions}
-          onReact={room.react}
-          onSendProfile={room.sendProfile}
-          slot={view.room.gameId === 'kart' ? null : emoteSlot}
+      {/* 2026-12-28 (docs/BOARD-PERF.md §40): the countdowns beside the parts too (roomTimers.ts) */}
+      <RoomTimersContext.Provider value={timers}>
+        {/* Always in the page: screen readers only announce changes in a region they already know */}
+        <ConnectionStatus aria-live="polite" data-inert-keep="">
+          <ConnectionBanner reconnecting={session.reconnecting} onTryNow={room.reconnectNow} />
+        </ConnectionStatus>
+        <RoomHeading
+          back={<LobbyLink onLeave={room.leave} compact />}
+          title={gameTitle(t, view.room.gameId)}
+          members={Object.keys(view.members).length}
+          gameId={view.room.gameId}
+          status={view.room.status}
+          edition={view.room.options.edition === 'full' ? 'full' : 'simple'}
+          emoteSlot={setEmoteSlot}
         />
-      </Suspense>
-      {view.room.status === 'waiting' ? (
-        <Suspense
-          fallback={
-            <>
-              <WaitingSpace on body={view.room.gameId !== 'kart'} />
-              <p role="status">{t('common.loading')}</p>
-            </>
-          }
-        >
-          <WaitingRoom
-            roomId={id}
-            view={view}
+        <Suspense>
+          <SocialLayer
+            members={view.members}
+            gameId={view.room.gameId}
+            status={view.room.status}
             you={you}
-            onSit={room.sit}
-            onReady={room.setReady}
-            onStart={room.start}
-            onKick={room.kick}
-            onTransfer={room.transfer}
-            onDissolve={room.dissolve}
-            onSetGame={room.setGame}
-            onSetOptions={room.setOptions}
-            onSetPublic={room.setPublic}
-            onSetPassword={room.setPassword}
-            onSetLook={room.setLook}
-            onAddBot={room.addBot}
-            onSetTeam={room.setTeam}
-            aside={waitingAside}
-            chat={waitingChat}
-            onLeave={room.leave}
-            phoneDock={waitingDock}
+            reactions={room.reactions}
+            onReact={room.react}
+            onSendProfile={room.sendProfile}
+            slot={view.room.gameId === 'kart' ? null : emoteSlot}
           />
         </Suspense>
-      ) : view.game && Screen ? (
-        // While its code loads the room is already all there, chat included
-        <Suspense
-          fallback={
-            <GameLayout room={parts} resultHeld>
-              <p role="status">{t('common.loading')}</p>
-            </GameLayout>
-          }
-        >
-          {screen}
-        </Suspense>
-      ) : (
-        <GameLayout room={parts} />
-      )}
-      {/* e11-t06: a game's end, to the achievements */}
-      <RoomWatch view={view} you={you} />
+        {view.room.status === 'waiting' ? (
+          <Suspense
+            fallback={
+              <>
+                <WaitingSpace on body={view.room.gameId !== 'kart'} />
+                <p role="status">{t('common.loading')}</p>
+              </>
+            }
+          >
+            <WaitingRoom
+              roomId={id}
+              view={view}
+              you={you}
+              onSit={room.sit}
+              onReady={room.setReady}
+              onStart={room.start}
+              onKick={room.kick}
+              onTransfer={room.transfer}
+              onDissolve={room.dissolve}
+              onSetGame={room.setGame}
+              onSetOptions={room.setOptions}
+              onSetPublic={room.setPublic}
+              onSetPassword={room.setPassword}
+              onSetLook={room.setLook}
+              onAddBot={room.addBot}
+              onSetTeam={room.setTeam}
+              aside={waitingAside}
+              chat={waitingChat}
+              onLeave={room.leave}
+              phoneDock={waitingDock}
+            />
+          </Suspense>
+        ) : view.game && Screen ? (
+          // While its code loads the room is already all there, chat included
+          <Suspense
+            fallback={
+              <GameLayout room={parts} resultHeld>
+                <p role="status">{t('common.loading')}</p>
+              </GameLayout>
+            }
+          >
+            {screen}
+          </Suspense>
+        ) : (
+          <GameLayout room={parts} />
+        )}
+        {/* e11-t06: a game's end, to the achievements */}
+        <RoomWatch view={view} you={you} />
+      </RoomTimersContext.Provider>
     </RoomChatContext.Provider>
   )
 }

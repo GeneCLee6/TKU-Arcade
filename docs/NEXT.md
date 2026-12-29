@@ -1,6 +1,6 @@
 # NEXT — 接下來怎麼做（給 AI 協作者與自己的交接手冊）
 
-最後更新 2026-12-29（§1.0 縮成每項一行並涵蓋到 #308，12 月擁有者的決定補進 §2.2；擁有者手機試玩清單 [`PLAYTEST-PHONE.md`](PLAYTEST-PHONE.md)）。12 月的逐項紀錄在 [`history/NEXT-2026-12b.md`](history/NEXT-2026-12b.md)，2026-12-03 重整前的全文在 [`history/NEXT-2026-12.md`](history/NEXT-2026-12.md)，更早的在 [`history/NEXT-2026-11.md`](history/NEXT-2026-11.md)。
+最後更新 2026-12-29（§1.0 縮成每項一行並涵蓋到 #311，12 月擁有者的決定補進 §2.2；擁有者手機試玩清單 [`PLAYTEST-PHONE.md`](PLAYTEST-PHONE.md)）。12 月的逐項紀錄在 [`history/NEXT-2026-12b.md`](history/NEXT-2026-12b.md)，2026-12-03 重整前的全文在 [`history/NEXT-2026-12.md`](history/NEXT-2026-12.md)，更早的在 [`history/NEXT-2026-11.md`](history/NEXT-2026-11.md)。
 
 **完整順序在 [`ROADMAP.md`](ROADMAP.md)**（一批一個 PR）。每個 AI session 開頭只需要讀 `CLAUDE.md` 和這一份；要查某個 PR 當時的數字、取捨、給擁有者試的清單，去歷史檔搜 PR 號或分支名。
 
@@ -10,7 +10,7 @@
 
 正式站已上線（https://tku-arcade.genelee-pro.workers.dev，部署見 `DEPLOY.md`）。**16 款桌遊**都在大廳、**卡丁車**有單機與多人。ROADMAP：Phase A–E、G、H、J 做完；F1 本站程式完成（牌桌那邊等擁有者）；I1–I4 做完；K3、L5、N1、N3 只差擁有者實測或拍板；P1 做完、P2 做了不需要帳號的部分；F2、F3、O1 還沒開工（都要 F1）；O2 成就先做本機版。**2026-11-30 起是 Phase Q（順暢優先、新功能凍結、一次一條線）**。
 
-### 1.0 Phase Q 順暢優先與 12 月（2026-11-30 起，#180–#308）
+### 1.0 Phase Q 順暢優先與 12 月（2026-11-30 起，#180–#311）
 
 每項一行；當時的數字與細節在 [`history/NEXT-2026-12b.md`](history/NEXT-2026-12b.md)（搜 PR 號或 `§`），完整紀錄在 `KART-PERF.md`、`BOARD-PERF.md`、`KART-NETCODE.md`。**全部是桌機量的，還沒有手機實機數字**（[`PLAYTEST-PHONE.md`](PLAYTEST-PHONE.md)，§2.1）。
 
@@ -47,10 +47,12 @@
 - #302 重連只補漏掉的聊天（`BOARD-PERF.md` §37）。
 - #303 每個 view 只投影與 diff 一次、有變才 settle、重播建一次就留著（`BOARD-PERF.md` §38、`KART-NETCODE.md` §34）。
 - #304 `groundAt` 改用格子，結果逐位元相同（`KART-PERF.md` §73）。
-- #305 16 款桌遊點按普查（`BOARD-PERF.md` §36）；光譜、德州撲克、誰的詞不一樣換階段縮放採 A（擁有者 2026-12-29）。
+- #305 16 款桌遊點按普查（`BOARD-PERF.md` §36）；換階段縮放的後續見 #311。
 - #306 倒數不再重畫遊戲畫面、具名成員保留、社交層與社辦牌陣的組（`BOARD-PERF.md` §40）。
 - #307 多人房 1 小時長跑：heap 約 25 分鐘後停住，沒有洩漏（`KART-PERF.md` §74，只改文件）。
 - #308 不動的佈景只算一次矩陣、別人的車的特效與姿勢每幀少做（`KART-PERF.md` §75）。
+- #310 卡丁車等待室閒置 30 秒後 CSS 動畫也停，和 3D 共用同一個閒置判斷（`BOARD-PERF.md` §42）。
+- #311 光譜換階段的縮放是每個階段需要的大小不同；做法 A 沒有效果。擁有者 2026-12-29 決定維持現狀，分支 `perf/fitzoom-headroom` 保留不合併（`BOARD-PERF.md` §36.4、§43）。
 
 ### 1.1 大廳與房間
 
@@ -120,8 +122,8 @@
 | 日期 | 決定 | 落實 |
 | --- | --- | --- |
 | 2026-12-29 | 合併 #306 | `BOARD-PERF.md` §40 |
-| 2026-12-29 | 光譜、德州撲克、誰的詞不一樣換階段的縮放採 A | `BOARD-PERF.md` §36；量測線實作中 |
-| 2026-12-29 | 卡丁車等待室閒置時 CSS 動畫也停 | `BOARD-PERF.md` §32；桌遊動畫線實作中 |
+| 2026-12-29 | 光譜換階段的縮放維持現狀（做法 A 量過沒有效果，分支 `perf/fitzoom-headroom` 保留不合併） | #311、`BOARD-PERF.md` §43 |
+| 2026-12-29 | 卡丁車等待室閒置時 CSS 動畫也停 | #310、`BOARD-PERF.md` §42 |
 | 2026-12-28 | 合併 #295（字型提早抓） | `BOARD-PERF.md` §35 |
 | 2026-12-28 | 卡丁車等待室閒置 30 秒後 3D 降到 15 fps；首頁主視覺只播一輪 | #300、`BOARD-PERF.md` §41 |
 | 2026-12-28 | 多人房 1 小時長跑 | #307、`KART-PERF.md` §74 |

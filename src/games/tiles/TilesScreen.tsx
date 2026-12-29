@@ -244,7 +244,10 @@ export default function TilesScreen({ room, game }: GameScreenProps) {
               : t('games.tiles.ui.setInvalid', { number: index + 1 })
             return (
               <SetBox
-                key={index}
+                // 2026-12-28 (docs/BOARD-PERF.md §40): by a tile of its own, not its place: a set taken
+                // away or merged no longer makes every set after it, and its tiles, anew. A tile is in
+                // one set only, so no two sets share it
+                key={set[0] ?? `empty-${index}`}
                 role="group"
                 aria-label={label}
                 data-testid="table-set"

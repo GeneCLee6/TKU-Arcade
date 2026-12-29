@@ -55,7 +55,9 @@ function layer(view: RoomView, reactions: FloatingReaction[] = [], you = 'Al') {
   const result = render(
     <MemoryRouter>
       <SocialLayer
-        view={view}
+        members={view.members}
+        gameId={view.room.gameId}
+        status={view.room.status}
         you={you}
         reactions={reactions}
         onReact={onReact}
@@ -177,7 +179,9 @@ describe('player cards', () => {
     rerender(
       <MemoryRouter>
         <SocialLayer
-          view={view}
+          members={view.members}
+          gameId={view.room.gameId}
+          status={view.room.status}
           you="Al"
           reactions={[]}
           onReact={vi.fn()}

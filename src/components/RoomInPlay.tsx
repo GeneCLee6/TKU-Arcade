@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import styled from 'styled-components'
 import type { CoverMessage, RoomMember, RoomView } from '../../shared/protocol.ts'
 import { useT } from '../i18n/useT.ts'
-import type { RoomTimer } from '../lib/roomConnection.ts'
 import { memberName } from '../lib/memberName.ts'
 import { color, fontSize, seatColor, space } from '../styles/tokens.ts'
 import { turnRingChunk } from '../lib/lateParts.ts'
@@ -15,6 +14,7 @@ import { FreeSeatRow } from './FreeSeatRow.tsx'
 import { LateCoverSection } from './LateParts.tsx'
 import { DissolveButton, HostEndedActions } from './HostControls.tsx'
 import { MemberEntry } from './MemberEntry.tsx'
+import { useRoomTimers } from './roomTimers.ts'
 import {
   Actions,
   Heading,
@@ -30,7 +30,6 @@ import {
 export interface RoomInPlayProps {
   view: RoomView
   you: string
-  timers: readonly RoomTimer[]
   onSit(seat: number | null): void
   onCover(seat: number, how: CoverMessage['how']): void
   onKick(memberId: string): void
@@ -59,7 +58,6 @@ export interface RoomInPlayProps {
 export function RoomInPlay({
   view,
   you,
-  timers,
   onSit,
   onCover,
   onKick,
@@ -75,6 +73,8 @@ export function RoomInPlay({
   resultElsewhere,
 }: RoomInPlayProps) {
   const t = useT()
+  // 2026-12-28 (§40): from the room's own context, not the parts (roomTimers.ts)
+  const timers = useRoomTimers()
   const { status, minPlayers } = view.room
   const members = Object.values(view.members)
   const seated = seatedMembers(view)
