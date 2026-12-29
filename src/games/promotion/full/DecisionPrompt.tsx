@@ -5,7 +5,7 @@ import { Button } from '../../../components/Button.tsx'
 import { Countdown } from '../../../components/Countdown.tsx'
 import { VisuallyHidden } from '../../../components/VisuallyHidden.ts'
 import { useLanguage, useT } from '../../../i18n/useT.ts'
-import type { RoomTimer } from '../../../lib/roomConnection.ts'
+import { useRoomTimers } from '../../../components/roomTimers.ts'
 import { promotionBoard } from '../../../styles/promotionTokens.ts'
 import { color, fontSize, radius, space } from '../../../styles/tokens.ts'
 import { anyCell, shortCellName } from './fullText.ts'
@@ -35,7 +35,6 @@ export function DecisionPrompt({
   mine,
   name,
   money,
-  timer,
   waiting,
   onAnswer,
   layout,
@@ -49,7 +48,6 @@ export function DecisionPrompt({
   name: string
   /** The deciding seat's silver */
   money: number
-  timer: RoomTimer | null
   /** An answer was sent and the room has not replied yet */
   waiting: boolean
   onAnswer(action: PromotionAction): void
@@ -150,7 +148,7 @@ export function DecisionPrompt({
           : t('games.promotion.full.buy.explain', { cell: cell(pending.cell), money })}
       </Explain>
       <Clock>
-        {timer && <Countdown timer={timer} label={t('games.promotion.full.countdown')} />}
+        <DecisionCountdown label={t('games.promotion.full.countdown')} />
         <Default>{t(`games.promotion.full.default.${pending.kind}`)}</Default>
       </Clock>
       {pending.kind === 'offer' ? (
@@ -272,3 +270,12 @@ const Post = styled.span`
 const Price = styled.span`
   font-size: ${fontSize.sm}px;
 `
+
+/**
+ * The decision's own countdown, the room's `decide-` timer. 2026-12-28 (docs/BOARD-PERF.md §40): read
+ * here from the room's countdowns (roomTimers.ts), so that a countdown arriving draws only this
+ */
+function DecisionCountdown({ label }: { label: string }) {
+  const timer = useRoomTimers().find((one) => one.id.startsWith('decide-'))
+  return timer ? <Countdown timer={timer} label={label} /> : null
+}

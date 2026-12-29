@@ -77,7 +77,6 @@ const parts = (status: RoomStatus): RoomParts => ({
     coverable: [],
   },
   you: 'Al',
-  timers: [],
   onSit: vi.fn(),
   onCover: vi.fn(),
   onKick: vi.fn(),

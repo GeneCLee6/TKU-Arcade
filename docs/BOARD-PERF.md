@@ -1525,6 +1525,67 @@ npm run perf:census -- --cache warm --games promotion,odd-word,spectrum
   - 房間標題只跟暱稱表單一起出現。
   - 「提供改用登入」那項改成等表單出現（`findByLabelText`）。
 
+## 40. 倒數訊息不再讓遊戲畫面重繪；電腦玩家的名字沿用；表情層與牌陣的牌組只在有變時才重繪（2026-12-28，`perf/room-renders`）
+
+**問題**（重繪範圍審查找到；§36 的點按普查拿這幾項對照）
+1. **倒數訊息讓整個畫面重繪（確定）**
+   - 伺服器每一步先送 `patch`；倒數有變的話（13 款桌遊有倒數：宮廷的回應窗口、德州的出手時限、逾時動作、電腦玩家的每一步……），緊接著再送一則 `timer`。
+   - `timers` 放在 `RoomPage` 的 `parts` 裡，所以 timer 訊息一到，`parts` 就換新。整個遊戲 Screen、`GameLayout`、`RoomInPlay`、紀錄面板會用跟上一次一樣的狀態再重繪一次，大約 150–400 個元件。
+2. **電腦玩家的名字每次都產生新物件（確定）**
+   - `withBotNames` 每次都建一份新的 `members`，電腦玩家的物件也是新的。即使成員沒變，`room.view.members` 每一步都是新物件，所以任何以成員為依據的 memo 都沒辦法生效。
+3. **表情層每一步都重繪（確定）**
+   - `SocialLayer` 拿的是整個 `view`，所以每一步都重繪（表情按鈕、泡泡層），但它其實只用到成員、遊戲和狀態。
+4. **牌陣的牌組用位置當 key（確定）**
+   - 社辦牌陣桌上的牌組用位置當 key。拆掉或合併中間一組時，後面每一組和組裡的牌都會卸下再重建。正在出牌的人每重排一次，所有人的畫面都會這樣重建一次。
+
+**修法（外觀與行為都不變）**
+1. **倒數改放獨立的 context**：`timers` 移出 `parts`，改放在 `src/components/roomTimers.ts`（`RoomTimersContext`），跟 §15 處理聊天的做法一樣，由 `RoomPage` 提供。只有 4 個地方讀它：
+   - `GameLayout` 手機版的 `UrgentParts`
+   - `RoomInPlay` 的倒數和輪到誰的光圈
+   - 陞官圖完整版待決定卡片上的倒數。這裡改成卡片裡的小元件 `DecisionCountdown` 自己讀，所以 `FullScreen` 和 `DecisionPrompt` 都不會因為倒數而重繪。
+   - 沒有 provider 時（重播、各遊戲的元件測試）沒有倒數，跟重播原本的行為一樣，所以 `ReplayPage` 不用再傳 `timers: []`。
+2. **電腦玩家的名字沿用**：`withBotNames` 用 WeakMap 記住「這份 `members` 物件改好名字的結果」。patch 沒動到成員時，`members` 還是同一個物件，就直接沿用同一份結果。
+   - 每次仍會重算名字並比對：換語言、或遊戲字串剛載入時，名字會不一樣，這時就重建。
+   - 外層的 `view` 照舊每次換新。
+3. **表情層只拿要用的欄位**：`SocialLayer` 改成拿 `members`、`gameId`、`status`，並包 `memo`。
+   - `RoomPage` 傳給它的 `view.members` 是 patch 後的原物件，沒動到就不會換。
+   - `react`、`sendProfile`、`slot` 本來就是穩定的。
+4. **牌組用自己的牌當 key**：牌組改用組裡的第一張牌當 key。一張牌只會在一組裡，所以不會重複；空的組退回用位置。牌沒有進場動畫，所以外觀不變。
+
+**測試**
+- `tests/pages/RoomPage.test.tsx`「does not draw the game again for a countdown」：
+  - 連續收 3 則 timer 訊息、再收一則清空的，倒數照樣出現和消失，陞官圖 Screen 的 render 次數不變。
+  - 遊戲狀態改變時照樣重繪。
+  - 修正前這個測試會失敗。
+- `tests/lib/memberName.test.ts`：
+  - 成員沒變時，`members` 和電腦玩家的物件是同一個；
+  - 成員變了、或換語言時，會重建；
+  - 沒有電腦玩家時，原樣回傳。
+- `tests/games/tiles/TilesScreen.test.tsx`：
+  - 第一組被拆掉後，第二、三組的 DOM 元素和裡面的牌都是同一個。
+  - 用位置當 key 時，這個測試會失敗。
+- 原本各遊戲 Screen 測試傳的 `timers: []` 拿掉；陞官圖完整版的倒數測試改成用 provider 提供。
+- e2e（build 後的 preview）：smoke、rooms-i3、palace、tiles、holdem，12 個全過。
+- budget：大廳 100.0 kB，沒變（上限 103）；各遊戲首屏的變動都在 ±0.1 kB 以內。
+
+**前後**（宮廷，3 個電腦玩家；修正後 → 修正前 → 修正前 → 修正後，各一輪）
+
+| 量法 | 修正前 | 修正後 |
+| --- | --- | --- |
+| `perf:idle --screen fhd`：400 幀（約 7 秒）內的 script，ms | 15、14 | 15、17 |
+| `perf:idle` 手機 4×：script，ms | 134、126 | 202、146 |
+| `perf:idle` 手機 4×：style，ms | 200、117 | 186、138 |
+| `perf:board --screens fhd`：INP，ms | 80、128 | 96、88 |
+| `perf:board`：> 33 ms 的幀 | 6/579、7/553 | 3/545、3/523 |
+
+- **看不出差別**：script 時間沒有一致的下降，都在場次起伏的範圍內。手機第一輪的 202 ms 比其他三輪高，第二輪就回到 146 ms。
+- **原因**：這兩支腳本量的窗口裡，伺服器訊息不多。
+  - `perf:idle` 在電腦上 7 秒只有約 15 ms script，表示這段時間幾乎沒有 patch 進來：輪到 Ann 時，電腦玩家都在等她。
+  - `perf:board` 量的是點按，每次點按頂多連帶一則 timer 訊息。
+  - 每次省下的是「整個畫面再畫一次」，電腦上估約 2–8 ms，被場次起伏蓋過了。
+- **要量出差別**：得用旁觀者看 3 個電腦玩家連續出手的情境，數每則 timer 訊息的 render 次數。這個目前沒有腳本。
+- **確定的事**：修正後 timer 訊息不會讓 Screen 重繪，有單元測試保證；`perf:board` 的 INP 和長幀沒有變差。
+
 ## 41. 閒置時：卡丁車等待室的 3D 安靜 30 秒後降到 15 fps；首頁主視覺只播一輪（2026-12-28，`perf/idle-throttle`）
 
 **背景**：§32 最後列了「會改外觀、留給擁有者決定」的兩項，擁有者核准「都照你建議」。

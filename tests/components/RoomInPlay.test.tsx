@@ -48,7 +48,7 @@ function renderRoom(view: RoomView, you = 'Al') {
   }
   render(
     <ToastProvider>
-      <RoomInPlay view={view} you={you} timers={[]} {...handlers} />
+      <RoomInPlay view={view} you={you} {...handlers} />
     </ToastProvider>,
   )
   return handlers

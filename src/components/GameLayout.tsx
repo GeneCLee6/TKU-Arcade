@@ -21,6 +21,7 @@ import {
 } from './LateParts.tsx'
 import { RoomInPlay, type RoomInPlayProps } from './RoomInPlay.tsx'
 import { useRoomChat } from './roomChat.ts'
+import { useRoomTimers } from './roomTimers.ts'
 import { seatedMembers } from './roomParts.ts'
 
 export type { RoomChat } from './roomChat.ts'
@@ -216,11 +217,12 @@ function useFitZoom(enabled: boolean) {
 }
 
 function UrgentParts({ room, countdowns }: { room: RoomParts; countdowns: boolean }) {
+  const timers = useRoomTimers()
   const seated = seatedMembers(room.view)
   const me = room.view.members[room.you]
   return (
     <>
-      {countdowns && room.timers.map((timer) => <Countdown key={timer.id} timer={timer} />)}
+      {countdowns && timers.map((timer) => <Countdown key={timer.id} timer={timer} />)}
       {room.view.coverable.length > 0 && (
         <CoverSection
           seated={seated}

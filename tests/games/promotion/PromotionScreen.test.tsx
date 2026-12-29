@@ -71,7 +71,6 @@ function parts({
       coverable,
     },
     you,
-    timers: [],
     onSit: vi.fn(),
     onCover: vi.fn(),
     onKick: vi.fn(),
