@@ -3,13 +3,14 @@
 // on its own (three.js): /kart's garage has it already, the waiting room fetches it when a kart room
 // opens. Where there is no WebGL it draws nothing, and the garage is the cards and bars it always was.
 import { DEFAULT_OUTFIT, type OutfitId } from '../../../shared/kart/outfits.ts'
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import styled from 'styled-components'
 import type { DriverId, KartId } from '../../../shared/kart/karts.ts'
 import { monoType } from '../../styles/esports.ts'
 import { color, space } from '../../styles/tokens.ts'
 import { cutClip } from '../ui/broadcast.ts'
 import { createPreviewStage, type PreviewStage } from './previewStage.ts'
+import { PreviewQuiet } from './previewQuiet.ts'
 import type { DriverGesture } from '../driverGestures.ts'
 
 export interface KartPreviewProps {
@@ -41,18 +42,20 @@ export default function KartPreview({
   const stage = useRef<PreviewStage | null>(null)
   const [missing, setMissing] = useState(false)
   const [open, setOpen] = useState(false)
+  // §78: in the waiting room, its judgement of quiet; elsewhere the stage keeps its own
+  const quiet = useContext(PreviewQuiet)
 
   useEffect(() => {
     if (!holder.current) return
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
-    const made = createPreviewStage(holder.current, still)
+    const made = createPreviewStage(holder.current, still, quiet ?? undefined)
     stage.current = made
     if (!made) setMissing(true)
     return () => {
       made?.dispose()
       stage.current = null
     }
-  }, [])
+  }, [quiet])
   useEffect(() => stage.current?.show(kart, driver, outfit), [kart, driver, outfit])
   useEffect(() => stage.current?.label(label), [label])
   useEffect(() => stage.current?.boost(open), [open])

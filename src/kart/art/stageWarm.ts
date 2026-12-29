@@ -57,12 +57,13 @@ export async function readyToDraw(
 }
 
 /** Work for the stage's next frame (`InFrame`), and the frame's running of it */
-export function frameChores(): { readonly inFrame: InFrame; run(): void } {
+export function frameChores(): { readonly inFrame: InFrame; run(): void; pending(): boolean } {
   let chores: (() => void)[] = []
   return {
     inFrame(work) {
       chores.push(work)
     },
+    pending: () => chores.length > 0,
     run() {
       if (chores.length === 0) return
       const now = chores
