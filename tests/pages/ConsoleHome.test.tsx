@@ -1,0 +1,80 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { initLanguage } from '../../src/i18n/t.ts'
+import { MemoryRouter } from '../../src/lib/router.tsx'
+import ConsoleHome from '../../src/pages/ConsoleHome.tsx'
+import { LOBBY_GAMES } from '../../shared/games/lobby.ts'
+
+// 2026-12-30 [prototype]: the console lobby's keys and buttons (the wide screen's, src/pages/ConsoleHome.tsx)
+beforeAll(async () => {
+  await initLanguage()
+  Element.prototype.scrollIntoView = () => {}
+})
+afterEach(cleanup)
+
+function renderConsole(onNewRoom = vi.fn(), paused: readonly string[] = []) {
+  render(
+    <MemoryRouter initialEntries={['/']}>
+      <ConsoleHome
+        creating={false}
+        paused={paused}
+        listPublicly={false}
+        onListPublicly={() => {}}
+        onNewRoom={onNewRoom}
+        who={null}
+        joinKey={0}
+      />
+    </MemoryRouter>,
+  )
+  return onNewRoom
+}
+
+const item = (id: string) =>
+  screen.getByRole('navigation', { name: 'Games' }).querySelector<HTMLElement>(`[data-console-game="${id}"]`)!
+const chosen = () => screen.getByRole('navigation', { name: 'Games' }).querySelector('[aria-current]')
+
+describe('the console lobby', () => {
+  it('the arrow keys choose a game; Enter on it opens its room, a click only chooses', () => {
+    const onNewRoom = renderConsole()
+    const [first, second] = LOBBY_GAMES
+    expect(chosen()?.getAttribute('data-console-game')).toBe(first?.id)
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' })
+    expect(chosen()?.getAttribute('data-console-game')).toBe(second?.id)
+    // Round from the first to the last
+    fireEvent.keyDown(document.body, { key: 'ArrowUp' })
+    fireEvent.keyDown(document.body, { key: 'ArrowUp' })
+    expect(chosen()?.getAttribute('data-console-game')).toBe(LOBBY_GAMES.at(-1)?.id)
+    fireEvent.click(item('holdem'))
+    expect(onNewRoom).not.toHaveBeenCalled()
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe("Texas Hold'em")
+    fireEvent.keyDown(chosen()!, { key: 'Enter' })
+    expect(onNewRoom).toHaveBeenCalledWith('holdem')
+  })
+
+  it('the stage: New room, Play the computer with a table of computer players, how to play', () => {
+    const onNewRoom = renderConsole()
+    fireEvent.click(item('holdem'))
+    fireEvent.click(screen.getByRole('button', { name: 'New room' }))
+    expect(onNewRoom).toHaveBeenLastCalledWith('holdem')
+    fireEvent.click(screen.getByRole('button', { name: "Play now: Texas Hold'em against the computer" }))
+    expect(onNewRoom).toHaveBeenLastCalledWith('holdem', expect.objectContaining({ count: expect.any(Number) }))
+    expect(screen.getByRole('link', { name: "How to play Texas Hold'em" }).getAttribute('href')).toBe('/games/holdem/rules')
+  })
+
+  it('a paused game cannot be opened', () => {
+    const onNewRoom = renderConsole(vi.fn(), ['holdem'])
+    fireEvent.click(item('holdem'))
+    expect(screen.getByRole('button', { name: 'New room' }).hasAttribute('disabled')).toBe(true)
+    fireEvent.keyDown(chosen()!, { key: 'Enter' })
+    expect(onNewRoom).not.toHaveBeenCalled()
+  })
+
+  it('the other panels are tabs, and Esc comes back', () => {
+    renderConsole()
+    const tabs = screen.getByRole('tablist')
+    fireEvent.click(within(tabs).getByRole('tab', { name: 'Join a room' }))
+    expect(screen.getByRole('button', { name: 'Join' })).toBeTruthy()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.getByRole('button', { name: 'New room' })).toBeTruthy()
+  })
+})
