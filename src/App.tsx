@@ -6,6 +6,7 @@ import { useT } from './i18n/useT.ts'
 import { useUpdateReady } from './lib/installApp.ts'
 import { lazyFrom } from './lib/preload.ts'
 import { roomChunk } from './lib/roomChunk.ts'
+import { useSiteQuiet } from './lib/useSiteQuiet.ts'
 import { BrowserRouter, Route, Routes } from './lib/router.tsx'
 import { useLocation } from './lib/useRouter.ts'
 import { HomePage } from './pages/HomePage.tsx'
@@ -102,6 +103,7 @@ function AppRoutes() {
 }
 
 export function App() {
+  useSiteQuiet()
   return (
     <ToastProvider>
       <BrowserRouter>
