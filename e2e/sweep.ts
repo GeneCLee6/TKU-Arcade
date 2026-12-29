@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Browser, type BrowserContextOptions, type Page } from '@playwright/test'
+import { LANTERN_MAX_MS } from '../shared/games/lantern/bot.ts'
 import { applyPatch, jsonEqual, type JsonValue } from '../shared/patch.ts'
 import type { RoomView, ServerMessage } from '../shared/protocol.ts'
 import { joinRoom, newPerson } from './helpers.ts'
@@ -244,6 +245,17 @@ async function joinNamed(page: Page, name: string, zh: boolean): Promise<void> {
 export type PlayLog = { actions: number; refused: number }
 
 /**
+ * How long a game may sit with nobody able to move and no countdown before it is called stuck.
+ * 2026-12-29: lantern has no countdown, and a computer there may wait up to LANTERN_MAX_MS (25 s)
+ * plus its clock's wobble (up to 30 % on easy) before it lights, which the 15 s of every other game
+ * called stuck now and then (CI, run 52448897009)
+ */
+export function stillAllowedMs(gameId: string | undefined): number {
+  if (gameId === 'lantern') return Math.round(LANTERN_MAX_MS * 1.3) + 5_000
+  return 15_000
+}
+
+/**
  * Plays random legal moves until the game is over or `until` says stop. Each move waits for the
  * mover's next patch. With nobody able to move, waits on the room's countdown, and calls the game
  * stuck past it.
@@ -269,7 +281,7 @@ export async function playOn(
       idleSince = Date.now()
     }
     if (able.length === 0) {
-      const allowed = Math.max(...seats.map((seat) => seat.timerMs)) + 15_000
+      const allowed = Math.max(...seats.map((seat) => seat.timerMs)) + stillAllowedMs(host.view?.room.gameId)
       if (Date.now() - idleSince > allowed) {
         throw new Error(`stuck: nobody can move and no countdown ends (status ${host.view?.room.status})`)
       }

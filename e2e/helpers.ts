@@ -235,14 +235,26 @@ export async function playToResult(host: Page, guest: Page): Promise<Locator> {
   await expect(host.locator('[data-cell]').first()).toBeVisible()
 
   const result = host.getByRole('region', { name: 'Result' })
-  for (let turn = 0; turn < 60 && !(await result.isVisible()); turn++) {
+  // 2026-12-29: a roll button found, then gone before it was read (the turn passed) used to hang
+  // `getAttribute` until the test's end. Now only an enabled button is looked for, each read gives up
+  // at once, and in between it waits for the next thing to do rather than a fixed 150 ms
+  const enabledRoll = (page: Page) =>
+    page.getByRole('button', { name: 'Roll', exact: true }).and(page.locator('[aria-disabled="false"]'))
+  const nextMove = async () =>
+    (await result.isVisible()) || (await enabledRoll(host).count()) + (await enabledRoll(guest).count()) > 0
+  for (let turn = 0; turn < 80; turn++) {
+    await expect.poll(nextMove, { timeout: 15_000, intervals: [25, 50, 100] }).toBe(true)
+    if (await result.isVisible()) break
     for (const page of [host, guest]) {
-      const roll = page.getByRole('button', { name: 'Roll', exact: true })
-      if ((await roll.isVisible()) && (await roll.getAttribute('aria-disabled')) === 'false') {
-        await roll.click()
-      }
+      const roll = enabledRoll(page)
+      if ((await roll.count()) === 0) continue
+      await roll.click({ timeout: 1_000 }).catch(() => {})
+      // Taken: held back (or gone) until the room has the roll; a roll again soon is the next turn's
+      await expect
+        .poll(async () => (await roll.count()) === 0 || (await result.isVisible()), { timeout: 2_000, intervals: [25, 50] })
+        .toBe(true)
+        .catch(() => {})
     }
-    await host.waitForTimeout(150)
   }
   await expect(result).toBeVisible({ timeout: 10_000 })
   return result

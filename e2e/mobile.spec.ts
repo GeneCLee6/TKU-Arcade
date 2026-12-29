@@ -27,7 +27,8 @@ async function expectNoSidewaysScroll(page: Page) {
 async function expectFingerSizedControls(page: Page, names: (string | RegExp)[]) {
   for (const name of names) {
     const box = await page.getByRole('button', { name }).first().boundingBox()
-    expect(box?.height, String(name)).toBeGreaterThanOrEqual(44)
+    // Rounded first (2026-12-29): a 44 px button laid out at 43.99997 is 44 on the screen
+    expect(Math.round(box?.height ?? 0), String(name)).toBeGreaterThanOrEqual(44)
   }
 }
 
@@ -79,7 +80,7 @@ test.describe('the lobby at 375 px', () => {
       await expect(join).toBeVisible({ timeout: 1000 })
     }).toPass({ timeout: 15_000 })
     await expectNoSidewaysScroll(looker)
-    expect((await join.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+    expect(Math.round((await join.boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(44)
     await looker.context().close()
   })
 
@@ -133,7 +134,7 @@ test.describe('the waiting room at 375 px', () => {
     await expect(back).toBeInViewport({ ratio: 1 })
     await back.click({ trial: true })
     const box = await back.boundingBox()
-    expect(box?.height).toBeGreaterThanOrEqual(44)
+    expect(Math.round(box?.height ?? 0)).toBeGreaterThanOrEqual(44)
   })
 })
 
@@ -143,14 +144,14 @@ test.describe('the rules at 375 px', () => {
   }) => {
     await page.goto('/')
     const link = page.getByRole('link', { name: 'How to play Promotion' })
-    expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+    expect(Math.round((await link.boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(44)
     await link.tap()
     await expect(page.getByRole('table')).toBeVisible()
     await expectNoSidewaysScroll(page)
     const table = await page.getByRole('table').boundingBox()
     expect((table?.x ?? 0) + (table?.width ?? Infinity)).toBeLessThanOrEqual(PHONE.width)
     const back = await page.getByRole('link', { name: 'Back to the lobby' }).boundingBox()
-    expect(back?.height).toBeGreaterThanOrEqual(44)
+    expect(Math.round(back?.height ?? 0)).toBeGreaterThanOrEqual(44)
   })
 
   test('how to play is a sheet that scrolls inside the screen', async ({ page }) => {
@@ -201,7 +202,7 @@ test.describe('the game at 375 px', () => {
     await expectNoSidewaysScroll(page)
     await expectFingerSizedControls(page, ['Rematch'])
     const back = await result.getByRole('link', { name: 'Back to the lobby' }).boundingBox()
-    expect(back?.height).toBeGreaterThanOrEqual(44)
+    expect(Math.round(back?.height ?? 0)).toBeGreaterThanOrEqual(44)
     await guest.context().close()
   })
 })
