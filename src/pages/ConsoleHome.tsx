@@ -298,7 +298,7 @@ export default function ConsoleHome({
           {t('lobby.console.choose')}
         </Hint>
         <Hint>
-          <Key>Enter</Key>
+          <Key>Enter</Key>{/* // i18n-ignore: a key's own name */}
           {t('lobby.newRoom')}
         </Hint>
         <Hint>
@@ -306,7 +306,7 @@ export default function ConsoleHome({
           {t('lobby.console.more')}
         </Hint>
         <Hint>
-          <Key>Esc</Key>
+          <Key>Esc</Key>{/* // i18n-ignore: a key's own name */}
           {t('lobby.console.back')}
         </Hint>
         <Who>{who}</Who>
