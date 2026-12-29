@@ -59,6 +59,7 @@ import { DRIVER_LOOKS } from './driverLooks.ts'
 import { buildFeature, buildHelmet, LOGO_AT } from './driverHelmets.ts'
 import { dressCut } from './driverOutfits.ts'
 import { buildHearts, buildProp } from './driverProps.ts'
+import { moving } from './still.ts'
 
 /** How much of the driver is drawn and moved: low, plain and still; medium and high, the full kit */
 export type DriverDetail = 'low' | 'medium' | 'high'
@@ -546,7 +547,8 @@ export function buildDriver(
       kit.put(elbow, box(0.068, 0.03, 0.012), carbon, 0, w - 0.06, 0.024)
       kit.put(elbow, box(0.077, 0.012, 0.043), dark, 0, w - 0.012, 0)
       for (const shape of HAND_SHAPES) {
-        const bone = joint(hand, 0, 0, 0)
+        // Shown or hidden by its scale (setHands): never frozen (still.ts)
+        const bone = moving(joint(hand, 0, 0, 0))
         fingers(kit, bone, trim, handCurl(shape), -side, 4)
         bone.scale.setScalar(shape === 'grip' ? 1 : 0)
         own.set(shape, bone)

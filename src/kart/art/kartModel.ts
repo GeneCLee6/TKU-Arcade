@@ -88,6 +88,7 @@ import {
   vaneAngle,
 } from '../kartMotion.ts'
 import { buildKartBody } from './vehicleBodies.ts'
+import { freezeStill, moving } from './still.ts'
 import {
   bell,
   carbonTexture,
@@ -565,7 +566,7 @@ export function buildKartModel(
 
   const group = new Group()
   // Everything that floats: it bobs, banks and dips above the road; the glow beneath stays put
-  const chassis = new Group()
+  const chassis = moving(new Group())
   chassis.position.y = HOVER
   group.add(chassis)
 
@@ -620,7 +621,7 @@ export function buildKartModel(
     ...(skinPaint ? { allPaint: skinPaint } : {}),
     put,
     colour,
-    morph: (object, to) => morphs.push(morphOf(object, to, morphEase)),
+    morph: (object, to) => morphs.push(morphOf(moving(object), to, morphEase)),
     nozzle(parent, x, y, z, radius) {
       put(parent, bell(radius, 0.44), paint.metal, x, y, z)
       put(parent, hoop(radius * 0.96, 0.02), paint.glow, x, y, z)
@@ -803,6 +804,13 @@ export function buildKartModel(
   poseDriver(STILL_JOINTS, REST)
   // Low (a race on the low quality): the driver as it sits now, merged and never moved again
   const rigged = !lowDriver || standing
+  // What the pose turns (a kart's wheel, a bike's bars), and what the win shows, throws and streams
+  // back (2026-12-29, KART-PERF §76: the rest of the kart is frozen once built, still.ts). A low driver
+  // is merged and still, its wheel too
+  if (rigged) {
+    for (const joint of [pelvis, torso, head, ...arms, ...elbows, ...hips, ...knees, ...ankles, bike ? bar : wheel]) moving(joint)
+    for (const piece of [...driver.props, ...driver.hearts, ...driver.swings]) if (piece) moving(piece)
+  }
   if (!rigged) {
     driver.group.updateMatrixWorld(true)
     const pieces: Mesh[] = []
@@ -844,7 +852,7 @@ export function buildKartModel(
       })
       if (found.some((spot) => spot === null)) continue
       for (const spot of found) {
-        const vane = hinge(chassis, spot!.x, spot!.y - 0.005, spot!.z)
+        const vane = moving(hinge(chassis, spot!.x, spot!.y - 0.005, spot!.z))
         put(vane, new BoxGeometry(0.05, 0.012, 0.12), paint.carbon, 0, 0.006, 0.03)
         put(vane, new BoxGeometry(0.014, 0.085, 0.2), paint.accent, 0, 0.05, 0.04)
         put(vane, new BoxGeometry(0.018, 0.01, 0.18), paint.glow, 0, 0.095, 0.04)
@@ -961,7 +969,7 @@ export function buildKartModel(
         }),
       )
     underMaterial = pool(colours.glow, 0.6)
-    under = new Mesh(keep(new PlaneGeometry(bike ? 1.3 : 2.2, 3.4)), underMaterial)
+    under = moving(new Mesh(keep(new PlaneGeometry(bike ? 1.3 : 2.2, 3.4)), underMaterial))
     under.rotation.x = -Math.PI / 2
     // Above the road, kerbs and lines (trackArt.ts LIFT), under the body
     under.position.y = 0.1
@@ -974,6 +982,15 @@ export function buildKartModel(
     beam.position.set(0, 0.1, -3.1)
     group.add(beam)
   }
+
+  // 2026-12-29 (docs/KART-PERF.md §76): every piece of the kart that nothing moves after this keeps
+  // its matrix (still.ts), the far looks too, which are out of the tree until `detail` puts them in.
+  // What moves is marked where it is made: the chassis (its lean, nose and spring), the parts the
+  // change of shape moves, the vanes, the glow under it, the driver's joints, hands, props, hearts
+  // and swinging tails. tests/kart/stillKart.test.ts drives karts on every track and fails if
+  // anything frozen moves, or any matrix is not what three.js would work out
+  freezeStill(group)
+  for (const look of farLooks) freezeStill(look, true)
 
   let roll = 0
   let pitch = 0

@@ -15,14 +15,14 @@ export function moving<T extends Object3D>(object: T): T {
 }
 
 /**
- * Freezes the matrix of every object under `root` (not `root` itself) that is not marked `moving`:
- * worked out once now, then left as it is. Its world matrix is still worked out again whenever an
- * object above it moves. Returns how many it froze
+ * Freezes the matrix of every object under `root` (not `root` itself, unless `withRoot`) that is not
+ * marked `moving`: worked out once now, then left as it is. Its world matrix is still worked out
+ * again whenever an object above it moves. Returns how many it froze
  */
-export function freezeStill(root: Object3D): number {
+export function freezeStill(root: Object3D, withRoot = false): number {
   let frozen = 0
   root.traverse((object) => {
-    if (object === root || object.userData.moves === true || !object.matrixAutoUpdate) return
+    if ((object === root && !withRoot) || object.userData.moves === true || !object.matrixAutoUpdate) return
     object.updateMatrix()
     object.matrixAutoUpdate = false
     object.userData.still = true
