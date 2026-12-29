@@ -89,7 +89,7 @@ let reloading = false
 let seen = new WeakSet<ServiceWorker>()
 
 /** How long a worker has to say its version; one that does not (an older one) is a new version */
-const VERSION_ANSWER_MS = 3000
+const VERSION_ANSWER_MS = 3001
 /**
  * How long the reload waits for the new worker to take over (§50). The browser may hold it back while
  * the old one is busy with another tab (seen on the preview: until the tabs closed); the page reloads
