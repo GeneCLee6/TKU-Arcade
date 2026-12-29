@@ -32,6 +32,41 @@ describe('the security headers', () => {
     }
   })
 
+  // 2026-12-29 (docs/BOARD-PERF.md §46): the hashed files kept a year; every path keeps its security
+  // headers. Read as Cloudflare reads `_headers`: every rule whose path matches applies (a `*` is any
+  // run of characters), and a header in two matching rules would be joined with a comma
+  it('keep the hashed /assets/ files a year, and nothing else, with the security headers on all', () => {
+    const rules: { path: RegExp; headers: [string, string][] }[] = []
+    for (const line of headersFile(['sha256-abc=']).split('\n')) {
+      if (line.trim() === '') continue
+      if (!line.startsWith(' ')) {
+        const pattern = line.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*')
+        rules.push({ path: new RegExp(`^${pattern}$`), headers: [] })
+      } else {
+        const [name, ...value] = line.trim().split(': ')
+        rules.at(-1)!.headers.push([name!.toLowerCase(), value.join(': ')])
+      }
+    }
+    const headersOf = (path: string) => {
+      const all = rules.filter((rule) => rule.path.test(path)).flatMap((rule) => rule.headers)
+      const names = all.map(([name]) => name)
+      // No header set twice for one path: nothing joined, nothing overridden
+      expect(new Set(names).size).toBe(names.length)
+      return new Map(all)
+    }
+    const hashed = headersOf('/assets/KartScreen-Dfoqzc5h.js')
+    expect(hashed.get('cache-control')).toBe('public, max-age=31536000, immutable')
+    for (const path of ['/assets/index-c.css', '/assets/KartScreen-Dfoqzc5h.js', '/', '/index.html', '/sw.js']) {
+      const headers = headersOf(path)
+      expect(headers.get('content-security-policy')).toContain("script-src 'self' 'sha256-abc='")
+      expect(headers.get('x-content-type-options')).toBe('nosniff')
+      expect(headers.get('x-frame-options')).toBe('DENY')
+    }
+    for (const path of ['/', '/index.html', '/sw.js', '/manifest.webmanifest', '/favicon.svg', '/offline.html', '/r/abcdefghij']) {
+      expect(headersOf(path).has('cache-control')).toBe(false)
+    }
+  })
+
   it('go on the Worker’s answers, without overriding one that set its own', () => {
     const json = withSecurityHeaders(Response.json({ ok: true }))
     expect(json.headers.get('x-content-type-options')).toBe('nosniff')
