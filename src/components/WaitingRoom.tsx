@@ -291,7 +291,7 @@ export function WaitingRoom({
               <Button $variant="secondary" onClick={() => onReady(!me.ready)}>
                 {me.ready ? t('room.waiting.cancelReady') : t('room.waiting.ready')}
               </Button>
-              <Button $variant="ghost" onClick={() => onSit(null)}>
+              <Button $variant="secondary" onClick={() => onSit(null)}>
                 {t('room.waiting.standUp')}
               </Button>
             </Actions>
@@ -399,7 +399,7 @@ function Visibility({
     <VisibilityRow data-testid="room-visibility">
       <CodeHint>{text}</CodeHint>
       {onSet && (
-        <Button $variant="ghost" $size="sm" onClick={() => onSet(!isPublic)}>
+        <Button $variant="secondary" $size="sm" onClick={() => onSet(!isPublic)}>
           {t(isPublic ? 'room.visibility.makePrivate' : 'room.visibility.makePublic')}
         </Button>
       )}

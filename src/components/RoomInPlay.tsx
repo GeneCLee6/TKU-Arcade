@@ -168,7 +168,7 @@ export function RoomInPlay({
 
       {status === 'ended' && me && me.seat !== null && (
         <Actions>
-          <Button $variant="ghost" onClick={() => onSit(null)}>
+          <Button $variant="secondary" onClick={() => onSit(null)}>
             {t('room.waiting.standUp')}
           </Button>
         </Actions>

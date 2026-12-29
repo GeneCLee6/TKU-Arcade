@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
-import { monoType } from '../styles/esports.ts'
+import { cornerClip, displayType, monoType } from '../styles/esports.ts'
 import { color, fontSize, space } from '../styles/tokens.ts'
 
 export const FieldLabel = styled.label`
@@ -37,8 +37,46 @@ export const TextInput = styled.input`
   }
 `
 
+// 2026-12-29 (owner: "native drop-downs, not a game's"): the field's sunk box with the site's own
+// face: a cut corner (cornerClip; the focus is drawn inside, never cut off), the display type, the
+// hue down its left edge and a chevron of its own in the hue instead of the browser's arrow. The
+// list it opens is still the system's, as it must be on a phone
 export const SelectInput = styled.select`
   ${field}
+  ${displayType}
+  font-weight: 700;
+  appearance: none;
+  padding-right: ${space.xxl + space.sm}px;
+  clip-path: ${cornerClip(10)};
+  background-image:
+    linear-gradient(45deg, transparent 50%, ${color.accent} 50%),
+    linear-gradient(135deg, ${color.accent} 50%, transparent 50%);
+  background-position:
+    calc(100% - ${space.lg + 6}px) 50%,
+    calc(100% - ${space.lg}px) 50%;
+  background-size: 6px 6px;
+  background-repeat: no-repeat;
+  box-shadow: inset 3px 0 0 ${color.accent};
+  cursor: pointer;
+
+  &:focus-visible {
+    box-shadow:
+      inset 3px 0 0 ${color.accent},
+      inset 0 -2px 0 ${color.accent};
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  option {
+    font-family: inherit;
+    font-style: normal;
+    font-weight: 400;
+    color: ${color.text};
+    background: ${color.surface};
+  }
 `
 
 /** Fields someone may read but not change, as label and value; holds `ReadOnlyField`s */
