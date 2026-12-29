@@ -119,6 +119,8 @@ function useKartRooms(): List & { refresh: () => void } {
 }
 
 /** Seconds since `at`, ticking once a second */
+// 2026-12-29 (docs/KART-PERF.md §81): only in UpdatedAgo, so that the tick each second renders those
+// few words and not the whole page with its list of rooms (it did, even with the list pushed live)
 function useAge(at: number | null): number | null {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -133,7 +135,6 @@ export default function OnlineView({ onExit }: { onExit: () => void }) {
   useMenuMusic()
   const navigate = useNavigate()
   const list = useKartRooms()
-  const age = useAge(list.at)
   const [weekly] = useState<AnyRaceTrackId>(() => weeklyTrack(Date.now()))
   const nick = readNickname()
   const ids = { bots: useId(), level: useId(), show: useId(), mode: useId(), locked: useId() }
@@ -269,9 +270,7 @@ export default function OnlineView({ onExit }: { onExit: () => void }) {
         <ListHead>
           <SectionTitle>{t('kart.online.list.title')}</SectionTitle>
           <Updated aria-live="off" data-testid="kart-online-updated" data-live={list.live}>
-            {list.live
-              ? t('kart.online.list.live')
-              : age !== null && t('kart.online.list.updated', { seconds: age })}
+            {list.live ? t('kart.online.list.live') : <UpdatedAgo t={t} at={list.at} />}
           </Updated>
           <Button type="button" $size="sm" $variant="ghost" onClick={list.refresh} data-testid="kart-online-refresh">
             {t('kart.online.list.refresh')}
@@ -336,6 +335,12 @@ export default function OnlineView({ onExit }: { onExit: () => void }) {
       </Card>
     </Page>
   )
+}
+
+/** "Updated N s ago": the one part of the page that changes every second */
+function UpdatedAgo({ t, at }: { t: T; at: number | null }) {
+  const age = useAge(at)
+  return age === null ? null : <>{t('kart.online.list.updated', { seconds: age })}</>
 }
 
 function RoomRow({ t, room, onGo }: { t: T; room: RoomListing; onGo: () => void }) {
