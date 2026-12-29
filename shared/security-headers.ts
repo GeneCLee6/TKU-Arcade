@@ -43,7 +43,8 @@ export function contentSecurityPolicy(scriptHashes: readonly string[]): string {
  * 2026-12-29 (docs/BOARD-PERF.md §46): the build's own files under /assets/, every name carrying a
  * hash of its content, so a name means one file for good: kept by the browser a year without asking
  * again. Everything else (index.html, sw.js, the manifest, the icons) keeps Cloudflare's default,
- * asked again each time
+ * asked again each time. A name that is not there is the Worker's 404, never the app's page under
+ * this (§49, worker/app.ts `handleHashedAsset`)
  */
 export const HASHED_ASSETS_CACHE = 'public, max-age=31536000, immutable'
 

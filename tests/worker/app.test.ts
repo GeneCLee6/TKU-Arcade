@@ -59,6 +59,56 @@ describe('worker', () => {
     expect(post.status).toBe(405)
   })
 
+  // 2026-12-29 (docs/BOARD-PERF.md §49): /assets/* goes through the Worker first
+  describe('a hashed file under /assets/', () => {
+    const assets = (response: () => Response) => env({ ASSETS: { fetch: vi.fn(async () => response()) } as unknown as Fetcher })
+    const YEAR = 'public, max-age=31536000, immutable'
+
+    it('one that is there: as the assets have it, kept a year', async () => {
+      const e = assets(
+        () => new Response('chunk', { headers: { 'content-type': 'text/javascript', etag: 'W/"a"', 'cache-control': 'public, max-age=0, must-revalidate' } }),
+      )
+      const res = await handleRequest(new Request('https://x/assets/KartScreen-Dfoqzc5h.js'), e)
+      expect(res.status).toBe(200)
+      expect(await res.text()).toBe('chunk')
+      expect(res.headers.get('content-type')).toBe('text/javascript')
+      expect(res.headers.get('etag')).toBe('W/"a"')
+      expect(res.headers.get('cache-control')).toBe(YEAR)
+      expect(e.ASSETS.fetch).toHaveBeenCalledOnce()
+    })
+
+    it('one asked again: the 304 kept a year too', async () => {
+      const e = assets(() => new Response(null, { status: 304, headers: { etag: 'W/"a"' } }))
+      const res = await handleRequest(new Request('https://x/assets/index-c.css', { headers: { 'if-none-match': 'W/"a"' } }), e)
+      expect(res.status).toBe(304)
+      expect(res.headers.get('cache-control')).toBe(YEAR)
+    })
+
+    it('one that is not there: a 404 kept by nobody, never the app’s page under a year', async () => {
+      // The assets' fallback for a path they do not have: the app's index.html
+      for (const fallback of [
+        () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }),
+        () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html; charset=utf-8' } }),
+        () => new Response('missing', { status: 404 }),
+      ]) {
+        const res = await handleRequest(new Request('https://x/assets/does-not-exist-zz9.js'), assets(fallback))
+        expect(res.status).toBe(404)
+        expect(res.headers.get('cache-control')).toBe('no-store')
+        expect(res.headers.get('content-type')).not.toContain('text/html')
+      }
+    })
+
+    it('leaves the app’s own routes to the assets as before', async () => {
+      const e = assets(() => new Response('<html>', { headers: { 'content-type': 'text/html' } }))
+      for (const path of ['/r/abcdefghij', '/kart', '/assetsnot/x.js']) {
+        const res = await handleRequest(new Request(`https://x${path}`), e)
+        expect(res.status, path).toBe(200)
+        expect(await res.text()).toBe('<html>')
+        expect(res.headers.get('cache-control')).toBeNull()
+      }
+    })
+  })
+
   it('hands every other path to the static assets', async () => {
     const e = env()
     const res = await handleRequest(new Request('https://x/'), e)
