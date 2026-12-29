@@ -4,12 +4,8 @@
 // and the tab not just come back to. The page reads `quiet` (its animations stop) and the 3D reads
 // `watch` (its frame rate), so that both slow down and come back together.
 import { useEffect, useRef, useState } from 'react'
-import { createQuietWatch, IDLE_AFTER_MS, padsStirred, type QuietWatch } from './lobbyPacing.ts'
-
-const INPUTS = ['keydown', 'pointerdown', 'pointermove', 'touchstart', 'wheel'] as const
-
-/** The Gamepad API has no events for buttons: looked at this often, ms */
-const PAD_EVERY_MS = 250
+import { createQuietWatch, IDLE_AFTER_MS, type QuietWatch } from './lobbyPacing.ts'
+import { wakeOnInput } from './quietInputs.ts'
 
 export function useLobbyQuiet(roomKey: string): { watch: QuietWatch; quiet: boolean } {
   const [watch] = useState(createQuietWatch)
@@ -39,27 +35,13 @@ export function useLobbyQuiet(roomKey: string): { watch: QuietWatch; quiet: bool
         arm()
       }
     })
-    const wake = () => watch.wake()
-    for (const type of INPUTS) window.addEventListener(type, wake, { capture: true, passive: true })
-    const onVisible = () => {
-      if (!document.hidden) wake()
-    }
-    document.addEventListener('visibilitychange', onVisible)
-    const axes = new Map<number, readonly number[]>()
-    const pads = window.setInterval(() => {
-      try {
-        if (padsStirred(navigator.getGamepads?.() ?? [], axes)) wake()
-      } catch {
-        // Blocked by a permissions policy
-      }
-    }, PAD_EVERY_MS)
+    // The inputs (quietInputs.ts, 2026-12-29 KART-PERF §78: the garage's preview listens the same way)
+    const stopInputs = wakeOnInput(watch)
     arm()
     return () => {
       stopListening()
       window.clearTimeout(timer)
-      window.clearInterval(pads)
-      for (const type of INPUTS) window.removeEventListener(type, wake, { capture: true })
-      document.removeEventListener('visibilitychange', onVisible)
+      stopInputs()
     }
   }, [watch])
 

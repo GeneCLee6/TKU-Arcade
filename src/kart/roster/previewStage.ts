@@ -31,6 +31,10 @@ import { loadQuality } from '../quality.ts'
 import { bodyReady } from '../art/vehicleBodies.ts'
 import { environmentLater, frameChores, readyToDraw } from '../art/stageWarm.ts'
 import type { DriverGesture } from '../driverGestures.ts'
+import type { InFrame } from '../art/stageWarm.ts'
+import { createQuietWatch, type QuietWatch } from '../lobby/lobbyPacing.ts'
+import { wakeOnInput } from '../lobby/quietInputs.ts'
+import { createPreviewLoop } from './previewLoop.ts'
 
 export interface PreviewStage {
   /** Shows this vehicle and driver (again, or another), in `outfit` (2026-11-23: the race suit left out) */
@@ -56,9 +60,11 @@ const DRAG = 0.012
 /**
  * The stage in `container`, on a canvas of its own (made and removed here, so that a stage made
  * again in the same place starts from a fresh one), or null where there is no WebGL (a test's DOM,
- * a blocked GPU). `still`: it does not turn by itself (prefers-reduced-motion)
+ * a blocked GPU). `still`: it does not turn by itself (prefers-reduced-motion). `quiet`: the
+ * waiting room's judgement of quiet, when it is open there (2026-12-29, docs/KART-PERF.md §78:
+ * previewLoop.ts); left out, it listens for input itself
  */
-export function createPreviewStage(container: HTMLElement, still: boolean): PreviewStage | null {
+export function createPreviewStage(container: HTMLElement, still: boolean, quiet?: QuietWatch): PreviewStage | null {
   const canvas = document.createElement('canvas')
   let renderer: WebGLRenderer
   try {
@@ -93,8 +99,6 @@ export function createPreviewStage(container: HTMLElement, still: boolean): Prev
   let dragging = false
   let lastX = 0
   let lastY = 0
-  let last = performance.now()
-  let frame = 0
   let disposed = false
   let closeIn = 0
   /** Nothing drawn before the first vehicle is ready: the canvas stays see-through */
@@ -102,6 +106,21 @@ export function createPreviewStage(container: HTMLElement, still: boolean): Prev
   /** The pick asked for while the environment was still being made, or a vehicle compiled for */
   let asked: { kart: KartId; driver: DriverId; outfit: OutfitId } | null = null
   const chores = frameChores()
+  // §78: woken by input (the waiting room's, or its own), and by a new pick, the N2O switch, a pose
+  const watch = quiet ?? createQuietWatch()
+  const stopInputs = quiet ? () => {} : wakeOnInput(watch)
+  // Work for the next frame starts the frames again if they had stopped (filled in below), and so
+  // does a picture to draw again (a new vehicle in, the canvas resized and so cleared)
+  let kick = () => {}
+  let stale = false
+  const redraw = () => {
+    stale = true
+    kick()
+  }
+  const inFrame: InFrame = (work) => {
+    chores.inFrame(work)
+    kick()
+  }
 
   const resize = () => {
     const width = canvas.clientWidth
@@ -112,6 +131,7 @@ export function createPreviewStage(container: HTMLElement, still: boolean): Prev
     // A narrow panel sees the whole vehicle too: further back the taller the picture is
     camera.fov = camera.aspect < 1.6 ? 38 : 30
     camera.updateProjectionMatrix()
+    redraw()
   }
   const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize)
   observer?.observe(canvas)
@@ -145,11 +165,8 @@ export function createPreviewStage(container: HTMLElement, still: boolean): Prev
   canvas.addEventListener('pointercancel', onUp)
   canvas.addEventListener('keydown', onKey)
 
-  const draw = (now: number) => {
-    if (disposed) return
-    frame = requestAnimationFrame(draw)
-    const seconds = Math.min(0.1, (now - last) / 1000)
-    last = now
+  const draw = (seconds: number) => {
+    stale = false
     // 2026-11-23 (docs/KART-WORLD.md §3.3): a win plays to the camera: it swings round to the
     // driver's front, a little to their side, and closes in on them; otherwise it turns by itself
     const showing = gesture !== undefined && gesture !== 'idle'
@@ -177,13 +194,20 @@ export function createPreviewStage(container: HTMLElement, still: boolean): Prev
       },
       seconds,
     )
-    chores.run()
     if (drawing) renderer.render(scene, camera)
   }
-  frame = requestAnimationFrame(draw)
+  const loop = createPreviewLoop({
+    watch,
+    draw,
+    chores: () => chores.run(),
+    held: () => dragging,
+    pending: () => stale || chores.pending(),
+  })
+  kick = loop.kick
 
   const show = (kart: KartId, driver: DriverId, outfit: OutfitId = DEFAULT_OUTFIT): void => {
     if (shown && shown.kart === kart && shown.driver === driver && shown.outfit === outfit) return
+    watch.wake()
     const pick = { kart, driver, outfit }
     shown = pick
     asked = pick
@@ -213,7 +237,7 @@ export function createPreviewStage(container: HTMLElement, still: boolean): Prev
       { outfit },
     )
     // §22: drawn once its programs are compiled; the one before stays until then
-    void readyToDraw(renderer, scene, camera, next.group, chores.inFrame).then(() => {
+    void readyToDraw(renderer, scene, camera, next.group, inFrame).then(() => {
       if (disposed || asked !== pick) {
         next.dispose()
         return
@@ -225,6 +249,7 @@ export function createPreviewStage(container: HTMLElement, still: boolean): Prev
       model = next
       scene.add(next.group)
       drawing = true
+      redraw()
     })
   }
 
@@ -244,7 +269,7 @@ export function createPreviewStage(container: HTMLElement, still: boolean): Prev
     })
     const floor = new Mesh(floorGeometry, floorMaterial)
     floor.rotation.x = -Math.PI / 2
-    await readyToDraw(renderer, scene, camera, floor, chores.inFrame)
+    await readyToDraw(renderer, scene, camera, floor, inFrame)
     if (disposed) return
     scene.add(floor)
     const pick = asked
@@ -255,9 +280,11 @@ export function createPreviewStage(container: HTMLElement, still: boolean): Prev
   return {
     show,
     boost(on) {
+      if (on !== boosting) watch.wake()
       boosting = on
     },
     pose(next) {
+      if (next !== gesture) watch.wake()
       gesture = next
     },
     label(text) {
@@ -266,7 +293,8 @@ export function createPreviewStage(container: HTMLElement, still: boolean): Prev
     dispose() {
       disposed = true
       releaseSharedTextures(renderer, scene)
-      cancelAnimationFrame(frame)
+      loop.dispose()
+      stopInputs()
       observer?.disconnect()
       canvas.removeEventListener('pointerdown', onDown)
       canvas.removeEventListener('pointermove', onMove)

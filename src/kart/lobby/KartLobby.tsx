@@ -70,6 +70,7 @@ import { themeNameOf } from '../art/themeName.ts'
 import { randomLook } from '../bots/botLook.ts'
 import RoomBots from '../bots/RoomBots.tsx'
 import { RoomGarage } from '../roster/RoomGarage.tsx'
+import { PreviewQuiet } from '../roster/previewQuiet.ts'
 import { useRoomLook } from '../roster/useRoomLook.ts'
 import { teamColor } from '../team/teamColor.ts'
 import { broadcast, broadcastSolid, cutClip, slam, ticker } from '../ui/broadcast.ts'
@@ -464,7 +465,10 @@ export default function KartLobby({
       <Sideways>{t('games.kart.lobby.sideways')}</Sideways>
 
       <Dialog open={open === 'garage'} onClose={close} title={t('kart.roster.title')}>
-        <RoomGarage look={look} track={trackId} />
+        {/* §78 (KART-PERF.md): the garage's 3D preview goes quiet and wakes with the room */}
+        <PreviewQuiet.Provider value={watch}>
+          <RoomGarage look={look} track={trackId} />
+        </PreviewQuiet.Provider>
       </Dialog>
       {invite && (
         <Dialog open={open === 'invite'} onClose={close} title={t('room.waiting.invite')}>
