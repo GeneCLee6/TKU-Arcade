@@ -1832,3 +1832,36 @@ npm run perf:style -- promotion,holdem --screen fhd --count 10 --profile
 
 - NEXT §5 的 `:has()` 那項已在 #309 刪掉；表情 100 ms 那一條，這次一起從 NEXT 拿掉。
 - §6.4、§10.4 的那兩條保留原文，以本節為準。
+
+## 46. 第二次打開：帶 hash 的 `/assets/` 快取一年；部署後 service worker 留下沒變的檔案（2026-12-29，`perf/assets-cache`）
+
+**背景**：
+- 正式站的 `/assets/*` 實際標頭是 `Cache-Control: public, max-age=0, must-revalidate`，這是 Cloudflare 的預設值，`_headers` 沒有改它。所以 service worker 沒接手時，每個 chunk 都要回伺服器確認一次（304）：SW 第一次安裝、Shift+F5、部署後快取被清空。
+- 每次部署，service worker 的快取名稱都會換（`tku-arcade-<VERSION>`），新版接手時整包刪掉，連沒變的 three.js、遊戲畫面 chunk 也要重抓。新版等待接手的期間，新頁面載入的檔案存進了舊快取，接手時又被刪。
+
+**改了什麼**
+- **`_headers` 多一條 `/assets/*` 規則**（`shared/security-headers.ts` 的 `headersFile`、`HASHED_ASSETS_CACHE`）：`Cache-Control: public, max-age=31536000, immutable`。
+  - `/assets/` 底下只有 Vite 的輸出，檔名都帶內容 hash，一個名字永遠是同一個檔。
+  - `index.html`、`sw.js`、manifest、圖示、離線頁不在這條規則裡，維持 Cloudflare 預設，每次都問。
+  - Cloudflare 會套用所有符合路徑的規則，同一個標頭出現在兩條規則裡才會用逗號合併。兩條規則沒有共同的標頭，所以 `/assets/*` 照樣有 `/*` 的安全標頭（CSP 等）。
+- **service worker**（`scripts/pwa/sw.js`、`scripts/pwa/serviceWorker.ts`）：
+  - `/assets/` 的檔案改存在一個不隨版本變的快取 `tku-arcade-assets`。版本自己的快取 `tku-arcade-<VERSION>` 只放離線頁和 `/assets/` 以外的小檔（圖示、manifest）。
+  - build 把這次所有 `/assets/` 檔名填進 `FILES`（新的佔位，和 `VERSION`、`SHELL` 一樣）。
+  - 安裝時，shell 只抓共用快取裡還沒有的檔。
+  - 接手時：先把舊版快取裡這次 build 還用得到的檔搬到共用快取（舊版 SW 把檔案存在自己的版本快取裡，這次升級只會發生一次），再刪掉舊版快取；最後共用快取裡不在 `FILES` 的檔也刪掉。
+  - 沒變的：頁面一律走網路、只有沒網路時才回離線頁、新版等頁面說了才接手、API／WebSocket／POST／別的網域不碰、只留 `ok` 且不是 HTML 的回應、Range 請求不碰。
+
+**測試**
+- `tests/worker/security.test.ts`：照 Cloudflare 的規則讀 `_headers`，所有符合的規則都套用，同一個標頭不能出現兩次。
+  - `/assets/*.js`、`*.css` 是一年加 immutable，而且有 CSP、nosniff、DENY。
+  - `/`、`/index.html`、`/sw.js`、`/manifest.webmanifest`、`/favicon.svg`、`/offline.html`、`/r/<id>` 都沒有 Cache-Control。
+- `tests/pwa.test.ts`：
+  - 安裝時 shell 放進共用快取，只抓還沒有的檔。
+  - 接手時：從舊版快取搬來的檔不必再抓網路就能拿到；共用快取裡不再用到的檔刪掉；別的網站的快取不碰；離線頁是這一版的。
+  - build 列出的 `FILES` 只有 `/assets/` 底下的檔。
+- build 後檢查了產生的 `dist/client/_headers` 和 `sw.js`：
+  - `_headers` 是 `/*`（安全標頭）加上 `/assets/*`（只有 Cache-Control）兩條規則。
+  - `FILES` 的 399 個檔名和 `dist/client/assets/` 完全一致，每個檔名都帶 hash，shell 都在裡面。
+  - 代價：`sw.js` 從約 4.5 KB 變成 19 KB（gzip 後約 7 KB），每次打開頁面瀏覽器檢查更新時都會抓一次。
+
+這次沒有量測：效果在部署後第二次打開才看得到，正式站的標頭會在合併部署後用 curl 確認。
