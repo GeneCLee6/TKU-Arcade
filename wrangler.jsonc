@@ -13,7 +13,9 @@
   "assets": {
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/ws/*"]
+    // /assets/* too (2026-12-29, docs/BOARD-PERF.md §49): a hashed file that is not there is a 404,
+    // not the app's index.html under /assets/'s year-long cache (worker/app.ts `handleHashedAsset`)
+    "run_worker_first": ["/api/*", "/ws/*", "/assets/*"]
   },
   "durable_objects": {
     "bindings": [

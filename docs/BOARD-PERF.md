@@ -2000,3 +2000,23 @@ npm run perf:style -- promotion,holdem --screen fhd --count 10 --profile
   - vitest（components、kart 等待室，22 檔 246 個）通過。
   - e2e kart-lobby、smoke、quick-play、keyboard 共 22 個通過。
   - budget：main site 100.9 / 103 kB，KartScreen 139.4 / 150 kB。
+
+## 49. 不存在的 `/assets/` 檔案回 404，不再回 index.html 加一年快取（2026-12-29，`fix/assets-404`）
+
+**背景**：§46 之後，請求一個不存在的 `/assets/does-not-exist-zz9.js`，正式站回的是 `200`、`Content-Type: text/html`，外加 `Cache-Control: public, max-age=31536000, immutable`。原因是靜態資源的 SPA fallback 回了 index.html，又被 `_headers` 的 `/assets/*` 規則套上一年快取。部署後如果 rollback，瀏覽器會把這份 HTML 當成舊 chunk 存一年。service worker 不會存它（只存不是 HTML 的回應），但瀏覽器的 HTTP 快取會。
+
+**改了什麼**（最小的改法）
+- `wrangler.jsonc` 的 `run_worker_first` 加上 `/assets/*`，讓 Worker 先處理這些請求。Cloudflare 沒有針對單一路徑關掉 SPA fallback 的設定，所以由 Worker 來判斷。
+- `worker/app.ts` 的 `handleHashedAsset` 照樣向 `env.ASSETS` 拿檔案：
+  - **檔案存在**（`ok` 而且不是 HTML，或是 `304`）：原樣回傳（內容、ETag、Content-Type），Cache-Control 設成一年加 immutable（`HASHED_ASSETS_CACHE`）。安全標頭照舊由 `worker/index.ts` 的 `withSecurityHeaders` 補上。
+  - **檔案不存在**（SPA fallback 回了 HTML，或是 404）：回 `404`、`Cache-Control: no-store`、純文字。
+- 其他路徑（`/`、`/r/<id>`、`/kart` 等）一樣交給靜態資源，SPA fallback 行為不變。
+- 代價：每個 `/assets/` 請求都會多經過一次 Worker。`/assets/` 已經是一年快取，service worker 也會留住，所以實際上很少發生。
+
+**測試**：`tests/worker/app.test.ts`
+- 存在的 chunk：200，內容、Content-Type、ETag 不變，Cache-Control 是一年 immutable。
+- 304 也帶一年快取。
+- 不存在的檔案（fallback 回 `text/html`、帶 charset 的 `text/html`、404）：一律 404 加 `no-store`，不是 HTML。
+- `/r/<id>`、`/kart`、`/assetsnot/x.js` 照舊回 index.html，沒有 Cache-Control。
+
+另外在預覽站和部署後的正式站，用 curl 確認：不存在的檔案回 404，存在的 chunk 是一年 immutable，`/r/<id>` 回 200 的 index.html。

@@ -1,4 +1,5 @@
 import type { HealthResponse } from '../shared/health.ts'
+import { HASHED_ASSETS_CACHE } from '../shared/security-headers.ts'
 import { handleTelemetry } from './telemetry.ts'
 import { handleStats } from './metrics.ts'
 import { handleAdminFlags, handleFlags, disabledGames } from './flags.ts'
@@ -156,8 +157,30 @@ export async function handleLobbySocket(
   return lobby.fetch(new Request(request, { headers }))
 }
 
-// The Worker answers /api/* and /ws/* (wrangler `run_worker_first`) and hands everything else to
-// the static assets (the React app; client routes fall back to index.html).
+/**
+ * 2026-12-29 (docs/BOARD-PERF.md §49): a file of the build under /assets/ (wrangler
+ * `run_worker_first`). One that is there, as the assets have it, kept a year (its name carries its
+ * content's hash); one that is not (a deploy rolled back, an old page asking for a chunk gone) a 404
+ * kept by nobody. Without this the assets' fallback answered with the app's index.html, and
+ * `_headers` put /assets/'s year on it: a browser would have kept a page as the chunk for a year
+ */
+export async function handleHashedAsset(request: Request, env: Env): Promise<Response> {
+  const response = await env.ASSETS.fetch(request)
+  const page = (response.headers.get('content-type') ?? '').startsWith('text/html')
+  const found = (response.ok && !page) || response.status === 304
+  if (!found) {
+    return new Response('Not found', {
+      status: 404,
+      headers: { 'cache-control': 'no-store', 'content-type': 'text/plain; charset=utf-8' },
+    })
+  }
+  const out = new Response(response.body, response)
+  out.headers.set('cache-control', HASHED_ASSETS_CACHE)
+  return out
+}
+
+// The Worker answers /api/*, /ws/* and /assets/* (wrangler `run_worker_first`) and hands everything
+// else to the static assets (the React app; client routes fall back to index.html).
 export async function handleRequest(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url)
   if (url.pathname === '/api/health') {
@@ -186,5 +209,6 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   if (url.pathname.startsWith('/api/')) return notFound()
   if (url.pathname === '/ws/lobby') return handleLobbySocket(request, env, url)
   if (url.pathname.startsWith('/ws/')) return handleRoomSocket(request, env, url)
+  if (url.pathname.startsWith('/assets/')) return handleHashedAsset(request, env)
   return env.ASSETS.fetch(request)
 }
