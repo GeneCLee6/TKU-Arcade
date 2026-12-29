@@ -14,8 +14,10 @@
 //   through: not even looked at.
 //
 // A new version installs alongside and waits: the page offers to reload (src/lib/installApp.ts) and
-// tells it to take over; closing every tab of the app does the same. Taking over drops the old
-// version's files that the new one does not have.
+// tells it to take over; closing every tab of the app does the same. 2026-12-29 (docs/BOARD-PERF.md
+// §50): a page that is already this build (opened after the deploy) asks its version and lets it take
+// over at once, without the offer. Taking over drops the files neither this build nor the last one
+// has: a tab still on the last build goes on finding the files it had (RECORD).
 const VERSION = 'dev'
 /** The app's shell: the build's entry, its styles and its language chunks */
 const SHELL = []
@@ -29,6 +31,8 @@ const PREFIX = 'tku-arcade-'
 const CACHE = `${PREFIX}${VERSION}`
 /** The build's hashed files, for every version (§46) */
 const ASSETS = `${PREFIX}assets`
+/** In this version's cache (§50): its FILES, for the next version to keep the files a tab of this one may still ask for */
+const RECORD = '/sw-files.json'
 
 /**
  * The offline page, kept as a plain page of its own. Cloudflare answers /offline.html with a redirect
@@ -57,23 +61,39 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((cache) => Promise.all([keepOffline(cache), cache.addAll(STATIC), keepShell()])),
+      .then((cache) =>
+        Promise.all([
+          keepOffline(cache),
+          cache.addAll(STATIC),
+          keepShell(),
+          cache.put(RECORD, new Response(JSON.stringify(FILES), { headers: { 'content-type': 'application/json' } })),
+        ]),
+      ),
   )
 })
 
 const pathOf = (request) => new URL(request.url).pathname
 
 /**
- * Taking over: the other versions' caches go, but first a file of this build that one of them kept
- * (an older worker kept them in its own cache) moves to the shared one. Then the shared one drops
- * what this build no longer has
+ * Taking over: the other versions' caches go, but first a file that one of them kept (a worker
+ * before §46 kept them in its own cache) moves to the shared one. Then the shared one drops what
+ * neither this build nor the last has (§50: the last one's FILES, from its RECORD; a tab of it may
+ * still be open). When the last one left no record (a worker before §50), nothing is dropped this time
  */
 async function settle() {
   const wanted = new Set(FILES)
-  const assets = await caches.open(ASSETS)
+  let known = true
+  const others = []
   for (const key of await caches.keys()) {
     if (!key.startsWith(PREFIX) || key === CACHE || key === ASSETS) continue
     const old = await caches.open(key)
+    others.push([key, old])
+    const record = await old.match(RECORD)
+    if (record) for (const path of await record.json()) wanted.add(path)
+    else known = false
+  }
+  const assets = await caches.open(ASSETS)
+  for (const [key, old] of others) {
     for (const request of await old.keys()) {
       if (!wanted.has(pathOf(request)) || (await assets.match(request))) continue
       const response = await old.match(request)
@@ -81,6 +101,7 @@ async function settle() {
     }
     await caches.delete(key)
   }
+  if (!known) return
   for (const request of await assets.keys()) {
     if (!wanted.has(pathOf(request))) await assets.delete(request)
   }
@@ -90,9 +111,11 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(settle().then(() => self.clients.claim()))
 })
 
-// From the page, when its person asked for the new version
+// From the page: when its person asked for the new version, or (§50) when the page is this build.
+// And its question of which build this is, answered on the port it sent
 self.addEventListener('message', (event) => {
   if (event.data === 'skip-waiting') self.skipWaiting()
+  else if (event.data?.type === 'version') event.ports?.[0]?.postMessage(VERSION)
 })
 
 /** A file of the build's, as the server gave it: never an error, never a page in its place */

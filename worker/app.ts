@@ -167,7 +167,8 @@ export async function handleLobbySocket(
 export async function handleHashedAsset(request: Request, env: Env): Promise<Response> {
   const response = await env.ASSETS.fetch(request)
   const page = (response.headers.get('content-type') ?? '').startsWith('text/html')
-  const found = (response.ok && !page) || response.status === 304
+  // Never the app's page, a 304 of it included (a browser asking again with index.html's ETag)
+  const found = !page && (response.ok || response.status === 304)
   if (!found) {
     return new Response('Not found', {
       status: 404,

@@ -2008,7 +2008,7 @@ npm run perf:style -- promotion,holdem --screen fhd --count 10 --profile
 **改了什麼**（最小的改法）
 - `wrangler.jsonc` 的 `run_worker_first` 加上 `/assets/*`，讓 Worker 先處理這些請求。Cloudflare 沒有針對單一路徑關掉 SPA fallback 的設定，所以由 Worker 來判斷。
 - `worker/app.ts` 的 `handleHashedAsset` 照樣向 `env.ASSETS` 拿檔案：
-  - **檔案存在**（`ok` 而且不是 HTML，或是 `304`）：原樣回傳（內容、ETag、Content-Type），Cache-Control 設成一年加 immutable（`HASHED_ASSETS_CACHE`）。安全標頭照舊由 `worker/index.ts` 的 `withSecurityHeaders` 補上。
+  - **檔案存在**（不是 HTML，而且是 `ok` 或 `304`；§50 補上：fallback 頁的 304 也不算存在）：原樣回傳（內容、ETag、Content-Type），Cache-Control 設成一年加 immutable（`HASHED_ASSETS_CACHE`）。安全標頭照舊由 `worker/index.ts` 的 `withSecurityHeaders` 補上。
   - **檔案不存在**（SPA fallback 回了 HTML，或是 404）：回 `404`、`Cache-Control: no-store`、純文字。
 - 其他路徑（`/`、`/r/<id>`、`/kart` 等）一樣交給靜態資源，SPA fallback 行為不變。
 - 代價：每個 `/assets/` 請求都會多經過一次 Worker。`/assets/` 已經是一年快取，service worker 也會留住，所以實際上很少發生。
@@ -2020,3 +2020,47 @@ npm run perf:style -- promotion,holdem --screen fhd --count 10 --profile
 - `/r/<id>`、`/kart`、`/assetsnot/x.js` 照舊回 index.html，沒有 Cache-Control。
 
 另外在預覽站和部署後的正式站，用 curl 確認：不存在的檔案回 404，存在的 chunk 是一年 immutable，`/r/<id>` 回 200 的 index.html。
+
+## 50. 部署後第一次打開不再多跳「有新版」；`/assets/` 的 304 也不會是首頁（2026-12-29，`fix/sw-same-version`）
+
+**背景**：
+- 部署後第一次打開時，頁面一律走網路，所以拿到的已經是新版。新版 SW 在背景裝好、進入等待後，`installApp.ts` 只看「頁面有沒有被 SW 控制」，就跳出「有新版」；一按就整頁重載，其實不需要。
+- §49 的 `handleHashedAsset` 把所有 304 都當成檔案存在。用 index.html 的 ETag 去請求不存在的 `/assets/*`，會拿到 304、`text/html`，外加一年 immutable。
+
+**改了什麼**
+- **頁面知道自己的 build**：`scripts/pwa/serviceWorker.ts` 的外掛在產生 `sw.js` 時，把同一個 `VERSION` 寫進 index.html 的 `<meta name="sw-version">`（`withPageVersion`）。VERSION 只由檔名算出，寫進 meta 不會改變它。
+- **SW 回答自己的版本**（`scripts/pwa/sw.js`）：收到 `{ type: 'version' }` 時，從對方傳來的 port 回 `VERSION`。
+- **等待中的 SW**（`src/lib/installApp.ts` 的 `offerUpdate`）：
+  - 先問它的版本，最多等 3 秒（`workerVersion`）。
+  - 版本和頁面相同：直接送 `skip-waiting` 讓它接手，不跳提示；接手時 `controllerchange` 也不重載，因為頁面本來就是這一版。
+  - 版本不同、沒有回答（§50 之前的 SW），或頁面沒有版本（dev）：照舊跳提示。
+- **其他還開著舊版的分頁**（取捨見下）：
+  - 新版 SW 接手後，`controllerchange` 會問新 controller 的版本；和自己不同，就跳出同一個「有新版」提示（`stale`），按下去直接重載。
+  - 已經跳出提示、但那個 SW 被別的分頁先放行接手了（狀態已是 activating 或 activated）：按下去也直接重載。以前這種情況按了沒反應。
+- **新版接手時，上一版的檔案先不刪**（`sw.js` 的 `settle`）：
+  - 每一版安裝時，把自己的 `FILES` 記在版本快取裡的 `/sw-files.json`。
+  - 新版接手時，共用快取保留「這一版 ∪ 上一版」的檔案，其他才刪，所以還開著上一版的分頁，之前抓過的 chunk 還拿得到。上上一版的檔案到下一次接手時刪。
+  - 上一版沒有記錄（§50 之前的 SW）時，這次什麼都不刪，等下一次。
+- **`handleHashedAsset`**：`const found = !page && (response.ok || response.status === 304)`。304 也要不是 HTML，才算檔案存在。
+
+**取捨**
+- 擁有者核准「版本相同時直接接手」。這樣其他還開著舊版的分頁，也會改由新版 SW 服務。
+- 舊分頁抓過、而且已在共用快取裡的檔案，靠「保留上一版」繼續拿得到。舊分頁從沒抓過的 chunk，伺服器上本來就沒有了（部署後只剩新版的檔，§49 回 404），有沒有 SW 都一樣；那時 ErrorBoundary 會給重新整理的按鈕，加上這次的提示，使用者可以重載到新版。
+- 沒有選「等所有舊分頁關掉才清」：SW 無法可靠知道每個分頁是哪一版，只能問。保留一代比較簡單，最多多佔一份舊 build 實際抓過的檔案。
+- 「有新版」的提示外觀不變，只改什麼時候出現。
+
+**測試**
+- `tests/lib/installAppUpdate.test.ts`：
+  - 版本相同：不跳提示，送 `skip-waiting`，接手時不重載。
+  - 版本不同：跳提示，按了才接手並重載。
+  - 舊 SW 不回答：3 秒後照舊跳提示。dev（沒有 meta）照舊跳。第一次安裝不跳。
+  - 被別的分頁的更新接手、版本不同：跳提示，按了直接重載。
+  - 提示中的 SW 已被別的分頁放行：按了直接重載。
+  - `workerVersion` 逾時回 null。
+- `tests/pwa.test.ts`：
+  - 安裝時寫 `/sw-files.json`，fetch 不攔這個網址。
+  - 接手時保留這一版加上一版的檔案；上一版沒有記錄時什麼都不刪。
+  - 從傳來的 port 回版本。
+  - `withPageVersion` 寫進 `<head>`。
+- `tests/worker/app.test.ts`：fallback 頁的 304（`text/html`）回 404 加 `no-store`。
+- 在預覽站部署兩次，實際確認提示的行為。

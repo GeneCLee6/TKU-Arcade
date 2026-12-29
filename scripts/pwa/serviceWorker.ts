@@ -71,6 +71,12 @@ export function assetFiles(fileNames: readonly string[]): string[] {
     .map((name) => `/${name}`)
 }
 
+/** index.html with the build's version in its head (§50), as installApp.ts `pageVersion` reads it */
+export function withPageVersion(html: string, version: string): string {
+  if (!html.includes('</head>')) throw new Error('service-worker: index.html has no </head>')
+  return html.replace('</head>', `  <meta name="sw-version" content="${version}" />\n  </head>`)
+}
+
 /** A short name for the build: a hash of every file name in it (each carries its own content hash) */
 export function buildVersion(fileNames: readonly string[]): string {
   return createHash('sha256').update([...fileNames].sort().join('\n')).digest('hex').slice(0, 12)
@@ -80,6 +86,8 @@ export function buildVersion(fileNames: readonly string[]): string {
 export const serviceWorker = (): Plugin => ({
   name: 'service-worker',
   apply: 'build',
+  // §50: after index.html is in the bundle (Vite's HTML plugin), which it writes the version into
+  enforce: 'post',
   generateBundle(_options, bundle) {
     if (this.environment.name !== 'client') return
     const files = bundle as unknown as Record<string, BundleFile>
@@ -87,5 +95,12 @@ export const serviceWorker = (): Plugin => ({
     const version = buildVersion(Object.keys(files))
     const source = serviceWorkerSource(readFileSync(TEMPLATE, 'utf8'), version, shell, assetFiles(Object.keys(files)))
     this.emitFile({ type: 'asset', fileName: 'sw.js', source })
+    // 2026-12-29 (docs/BOARD-PERF.md §50): the page says which build it is, so that it can tell a
+    // worker of its own build (let take over at once) from a newer one (offered). Names only, so
+    // writing it changes nothing the version is worked out from
+    const page = bundle['index.html']
+    if (page?.type !== 'asset') throw new Error('service-worker: no index.html in the client build')
+    const html = typeof page.source === 'string' ? page.source : new TextDecoder().decode(page.source)
+    page.source = withPageVersion(html, version)
   },
 })
