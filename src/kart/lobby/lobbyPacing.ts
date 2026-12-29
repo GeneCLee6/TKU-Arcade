@@ -93,3 +93,25 @@ export function padsStirred(pads: readonly (PadState | null)[], last: Map<number
   })
   return stirred
 }
+
+/**
+ * 2026-12-29 (docs/BOARD-PERF.md §42): the waiting room's one judgement of quiet, read by the 3D
+ * (its frame rate) and the page's own CSS (its animations stop, KartLobby.tsx): woken by any input,
+ * a change in the room, or coming back to the tab (useLobbyQuiet.ts)
+ */
+export interface QuietWatch {
+  /** Something happened: not quiet from now */
+  wake(): void
+  /** How long it has been quiet at `now`, ms (performance.now()) */
+  quietMs(now: number): number
+}
+
+export function createQuietWatch(clock: () => number = () => performance.now()): QuietWatch {
+  let activeAt = clock()
+  return {
+    wake() {
+      activeAt = clock()
+    },
+    quietMs: (now) => now - activeAt,
+  }
+}

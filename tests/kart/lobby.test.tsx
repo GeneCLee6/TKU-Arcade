@@ -1,6 +1,6 @@
 // 2026-11-21: the race room's waiting room (src/kart/lobby/KartLobby.tsx): a card for each of the
 // eight places, the ready button, and the host's start that waits on everyone being ready
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { kartMessages } from '../../shared/games/kart/i18n.ts'
 import type { RoomMember, RoomView } from '../../shared/protocol.ts'
@@ -174,3 +174,50 @@ describe('the waiting room over the whole screen (2026-11-22)', () => {
     expect(screen.getByTestId('kart-lobby-quickest')).toHaveTextContent('Quickest here')
   })
 })
+
+describe('a quiet waiting room (2026-12-29, docs/BOARD-PERF.md §42)', () => {
+  it('marks itself quiet after 30 s with nothing, and not at the next input or change', () => {
+    vi.useFakeTimers()
+    try {
+      const { rerender } = render(
+        <MemoryRouter>
+          <ToastProvider>
+            <KartLobby view={viewOf([ann(), bob()])} you="Ann" {...noHandlers()} />
+          </ToastProvider>
+        </MemoryRouter>,
+      )
+      const lobby = screen.getByTestId('kart-lobby')
+      expect(lobby).not.toHaveAttribute('data-quiet')
+      act(() => void vi.advanceTimersByTime(30_100))
+      expect(lobby).toHaveAttribute('data-quiet')
+      act(() => void fireEvent.pointerMove(window))
+      expect(lobby).not.toHaveAttribute('data-quiet')
+      act(() => void vi.advanceTimersByTime(30_100))
+      expect(lobby).toHaveAttribute('data-quiet')
+      // Bob gets ready: the room changed
+      rerender(
+        <MemoryRouter>
+          <ToastProvider>
+            <KartLobby view={viewOf([ann(), bob({ ready: true })])} you="Ann" {...noHandlers()} />
+          </ToastProvider>
+        </MemoryRouter>,
+      )
+      expect(lobby).not.toHaveAttribute('data-quiet')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+function noHandlers() {
+  return {
+    onSit: vi.fn(),
+    onReady: vi.fn(),
+    onStart: vi.fn(),
+    onKick: vi.fn(),
+    onTransfer: vi.fn(),
+    onSetLook: vi.fn(),
+    onAddBot: vi.fn(),
+    onSetTeam: vi.fn(),
+  }
+}

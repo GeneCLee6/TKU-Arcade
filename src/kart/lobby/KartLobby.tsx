@@ -76,6 +76,8 @@ import { broadcast, broadcastSolid, cutClip, slam, ticker } from '../ui/broadcas
 import { KartArt } from './KartArt.tsx'
 import { LobbyBackdrop } from './LobbyBackdrop.tsx'
 import type { LobbyStage } from './lobbyStage.ts'
+import type { QuietWatch } from './lobbyPacing.ts'
+import { useLobbyQuiet } from './useLobbyQuiet.ts'
 
 /** lobbyStage.ts's HERO (imported as a type only: the stage's chunk comes later, with three.js) */
 const HERO_SLOT = 8
@@ -133,7 +135,7 @@ export interface LobbyChat {
 }
 
 /** The 3D pictures: three.js comes after the cards are up, and only where it can draw */
-function useLobbyStage(): { stage: LobbyStage | null; failed: boolean } {
+function useLobbyStage(quiet: QuietWatch): { stage: LobbyStage | null; failed: boolean } {
   const [state, setState] = useState<{ stage: LobbyStage | null; failed: boolean }>({ stage: null, failed: false })
   useEffect(() => {
     let live = true
@@ -145,7 +147,7 @@ function useLobbyStage(): { stage: LobbyStage | null; failed: boolean } {
     void import('./lobbyStage.ts').then(
       ({ createLobbyStage }) => {
         if (!live) return
-        made = createLobbyStage({ still, slow })
+        made = createLobbyStage({ still, slow, quiet })
         setState({ stage: made, failed: made === null })
       },
       () => {
@@ -156,7 +158,8 @@ function useLobbyStage(): { stage: LobbyStage | null; failed: boolean } {
       live = false
       made?.dispose()
     }
-  }, [])
+    // (one watch for the waiting room's life, so one stage)
+  }, [quiet])
   return state
 }
 
@@ -244,13 +247,12 @@ export default function KartLobby({
   const trackId = raceTrackId(room.options)
   const track = useLobbyTrack(trackId)
   const look = useRoomLook(members, you, onSetLook, trackId)
-  const { stage } = useLobbyStage()
-  // 2026-12-28 (docs/BOARD-PERF.md §41): the 3D slows down in a quiet room; whatever changes in it
-  // (someone comes or goes, sits, picks, gets ready, the host's options, the start) brings it back
+  // 2026-12-28 (docs/BOARD-PERF.md §41, §42): a quiet room's 3D slows down and its CSS animations
+  // stop; whatever changes in it (someone comes or goes, sits, picks, gets ready, the host's options,
+  // the start), any input, or coming back to the tab brings both back (useLobbyQuiet.ts)
   const roomKey = useMemo(() => JSON.stringify([room, members]), [room, members])
-  useEffect(() => {
-    stage?.wake()
-  }, [stage, roomKey])
+  const { watch, quiet } = useLobbyQuiet(roomKey)
+  const { stage } = useLobbyStage(watch)
   const [open, setOpen] = useState<Panel | null>(null)
   const [managing, setManaging] = useState<string | null>(null)
   const [level, setLevel] = useState<BotLevel>('normal')
@@ -285,7 +287,13 @@ export default function KartLobby({
   const order = placeOrder(room.maxSeats, host ? (host.seat as number) : null)
 
   return (
-    <Stage ref={root} data-room-columns="" data-kart-lobby="" data-testid="kart-lobby">
+    <Stage
+      ref={root}
+      data-room-columns=""
+      data-kart-lobby=""
+      data-quiet={quiet ? '' : undefined}
+      data-testid="kart-lobby"
+    >
       <LobbyBackdrop seed={trackId} theme={theme} road={track?.road} />
       <Lights aria-hidden="true">
         <Sparks>
@@ -922,6 +930,11 @@ const Lights = styled.div`
     animation: ${sweep} 7s ease-in-out infinite;
   }
 
+  /* §42: a quiet room has no sweep (as with less motion): gone, not stopped half way across */
+  [data-quiet] &::before {
+    display: none;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     &::before {
       display: none;
@@ -954,6 +967,11 @@ const SparkLayer = styled.div<{ $dot: string; $mix: number; $size: number; $tile
   );
   background-size: ${(p) => p.$tileX}px ${(p) => p.$tileY}px;
   animation: ${(p) => drift(p.$travel)} 24s linear infinite;
+
+  /* §42: a quiet room's sparks stand where they are (every frame of them looks the same) */
+  [data-quiet] & {
+    animation-play-state: paused;
+  }
 
   @media (prefers-reduced-motion: reduce) {
     animation: none;
@@ -1700,6 +1718,11 @@ const BigButton = styled(Button)<{ $live: boolean }>`
     $live &&
     css`
       animation: ${pulse} 1.6s ease-in-out infinite;
+
+      /* §42: a quiet room's button stops glowing: no glow, as with less motion, not half lit */
+      [data-quiet] & {
+        animation: none;
+      }
 
       @media (prefers-reduced-motion: reduce) {
         animation: none;
