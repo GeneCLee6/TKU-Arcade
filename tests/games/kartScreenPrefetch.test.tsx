@@ -64,7 +64,6 @@ function props(
       coverable: [],
     },
     you: seat === null || seat >= 2 ? 'Zoe' : seat === 0 ? 'Al' : 'Bo',
-    timers: [],
     onSit: vi.fn(),
     onCover: vi.fn(),
     onKick: vi.fn(),

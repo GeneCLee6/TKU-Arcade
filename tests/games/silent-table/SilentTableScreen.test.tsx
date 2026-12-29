@@ -88,7 +88,6 @@ function parts(status: RoomStatus = 'playing', you = 'Al'): RoomParts {
       coverable: [],
     },
     you,
-    timers: [],
     onSit: vi.fn(),
     onCover: vi.fn(),
     onKick: vi.fn(),
