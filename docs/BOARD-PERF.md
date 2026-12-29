@@ -2073,4 +2073,5 @@ npm run perf:style -- promotion,holdem --screen fhd --count 10 --profile
   - 部署 B 後新開的分頁：拿到 B、不跳提示、沒有重載（`navs: 1`），送出 `skip-waiting`。
   - 部署前就開著的 A 分頁：跳出「有新版」。
   - 舊分頁還開著時，新 SW 一直停在 waiting（約 1 分鐘內都是）；關掉舊分頁後馬上接手，新分頁的 controller 變成 B，仍然沒有重載。本機靜態伺服器重現結果相同，所以加了上面的 3 秒重載。
+  - 加了 3 秒重載之後再部署兩次：新分頁一樣不跳、不重載；舊分頁的「有新版」按下去重載到新版（meta 和 controller 都是新版）。
   - UpdatePrompt chunk 的 404、註冊前就開始安裝，都是預覽站第一、二輪發現的，修完後第三輪起提示都有出現。
