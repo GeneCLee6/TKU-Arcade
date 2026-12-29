@@ -5,7 +5,7 @@ import { color, fontSize, space } from '../styles/tokens.ts'
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
 export type ButtonSize = 'sm' | 'md'
 
-interface ButtonStyleProps {
+export interface ButtonStyleProps {
   $variant?: ButtonVariant
   $size?: ButtonSize
 }
@@ -75,8 +75,14 @@ const variants = {
       background: ${color.raisedHover};
     }
   `,
+  // 2026-12-29 (owner: "plain text, not a game's buttons"): a hairline round its slant even at
+  // rest, so that it reads as a button and not a line of italic text; no fill until hovered
   ghost: css`
     color: ${color.text};
+
+    &::before {
+      box-shadow: inset 0 0 0 1px ${color.border};
+    }
 
     &:hover:not(:disabled)::before {
       background: ${color.raised};
@@ -117,13 +123,12 @@ const sizes = {
 }
 
 /**
- * Slanted, with a cut at two corners. Primary is filled with the current hue (the brand's, or a game's)
- * and has a sheen; secondary a quiet fill; ghost only a hover; danger the danger colour.
- * type defaults to "button" so that a button inside a form never submits it by accident.
+ * The button's look, for a `Button` and for what looks like one but goes somewhere (`ButtonLink`):
+ * slanted, with a cut at two corners. Primary is filled with the current hue (the brand's, or a
+ * game's) and has a sheen; secondary a quiet fill; ghost a hairline, filled when hovered; danger the
+ * danger colour.
  */
-export const Button = styled.button.attrs<ButtonStyleProps>((p) => ({
-  type: p.type ?? 'button',
-}))<ButtonStyleProps>`
+export const buttonLook = css<ButtonStyleProps>`
   ${clippedFill(slantClip(12), 'transparent')}
   display: inline-flex;
   align-items: center;
@@ -148,4 +153,11 @@ export const Button = styled.button.attrs<ButtonStyleProps>((p) => ({
     opacity: 0.5;
     cursor: not-allowed;
   }
+`
+
+/** type defaults to "button" so that a button inside a form never submits it by accident */
+export const Button = styled.button.attrs<ButtonStyleProps>((p) => ({
+  type: p.type ?? 'button',
+}))<ButtonStyleProps>`
+  ${buttonLook}
 `

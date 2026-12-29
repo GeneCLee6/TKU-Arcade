@@ -6,6 +6,8 @@ import { AccountControl } from '../components/AccountControl.tsx'
 import { AppShell } from '../components/AppShell.tsx'
 import { LateConnectionBanner as ConnectionBanner } from '../components/LateParts.tsx'
 import { Button } from '../components/Button.tsx'
+import { BackButton } from '../components/ButtonLink.tsx'
+import { LoadingState, ProblemState, type StateIcon } from '../components/States.tsx'
 import { Card } from '../components/Card.tsx'
 import { GameLayout, RoomChatPanel, RoomChatView, type GamePanel, type RoomParts } from '../components/GameLayout.tsx'
 import { RoomChatContext, type RoomChat } from '../components/roomChat.ts'
@@ -24,7 +26,6 @@ import { whenIdle } from '../lib/idle.ts'
 import { lazyFrom, preload } from '../lib/preload.ts'
 import { keepRoomPassword } from '../lib/roomPassword.ts'
 import { fetchRoomSummary, type RoomLookup } from '../lib/rooms.ts'
-import { Link } from '../lib/router.tsx'
 import { useCompact } from '../lib/useMediaQuery.ts'
 import { useRoom } from '../lib/useRoom.ts'
 import { withBotNames } from '../lib/memberName.ts'
@@ -108,7 +109,7 @@ export function ReplayEntry() {
         <>
           {/* 2026-12-23 (docs/BOARD-PERF.md §22): the replay's top bar where it will be */}
           <TopBar />
-          <p role="status">{t('common.loading')}</p>
+          <LoadingState label={t('common.loading')} />
         </>
       }
     >
@@ -203,7 +204,7 @@ function RoomEntry({ id }: { id: string }) {
     return (
       <>
         <WaitingSpace on={keepWaiting} />
-        <p role="status">{t('common.loading')}</p>
+        <LoadingState label={t('common.loading')} />
       </>
     )
   }
@@ -213,7 +214,7 @@ function RoomEntry({ id }: { id: string }) {
       setLookup(null)
       setAttempt((count) => count + 1)
     }
-    return <Problem message={t('room.loadFailed')} action={<RetryButton onClick={retry} />} />
+    return <Problem icon="lost" message={t('room.loadFailed')} action={<RetryButton onClick={retry} />} />
   }
 
   const title = gameTitle(t, lookup.summary.gameId)
@@ -221,7 +222,7 @@ function RoomEntry({ id }: { id: string }) {
     // §39: the heading and the card together, the form already here (formHere); the boundary only
     // for a form that could not load
     return (
-      <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
+      <Suspense fallback={<LoadingState label={t('common.loading')} />}>
         <RoomHeading
           title={title}
           members={lookup.summary.members}
@@ -423,10 +424,10 @@ function RoomSession({ id, name, title, members, keepWaiting, keepGame, kart }: 
         return <Problem message={t('room.left')} />
       case 'connectionLost':
         return (
-          <Problem message={t('room.connectionLost')} action={<RetryButton onClick={retry} />} />
+          <Problem icon="lost" message={t('room.connectionLost')} action={<RetryButton onClick={retry} />} />
         )
       case 'disconnected':
-        return <Problem message={t('room.disconnected')} action={<RetryButton onClick={retry} />} />
+        return <Problem icon="lost" message={t('room.disconnected')} action={<RetryButton onClick={retry} />} />
     }
   }
 
@@ -434,7 +435,7 @@ function RoomSession({ id, name, title, members, keepWaiting, keepGame, kart }: 
     return (
       <>
         <RoomHeading title={title} members={members} />
-        <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
+        <Suspense fallback={<LoadingState label={t('common.loading')} />}>
           <PasswordForm
             wrong={session.wrong}
             held={session.held === true}
@@ -496,7 +497,7 @@ function RoomSession({ id, name, title, members, keepWaiting, keepGame, kart }: 
             fallback={
               <>
                 <WaitingSpace on body={view.room.gameId !== 'kart'} />
-                <p role="status">{t('common.loading')}</p>
+                <LoadingState label={t('common.loading')} />
               </>
             }
           >
@@ -528,7 +529,7 @@ function RoomSession({ id, name, title, members, keepWaiting, keepGame, kart }: 
           <Suspense
             fallback={
               <GameLayout room={parts} resultHeld>
-                <p role="status">{t('common.loading')}</p>
+                <LoadingState label={t('common.loading')} />
               </GameLayout>
             }
           >
@@ -596,24 +597,34 @@ function RoomHeading({
   )
 }
 
+// 2026-12-29 (owner: the site's look): a panel with a badge, the words in display type and the
+// ways on as buttons (components/States.tsx), not a line of text and a link
 function NotFound() {
   const t = useT()
   return (
-    <>
-      <Title>{t('room.notFound')}</Title>
-      <Muted>{t('room.notFoundHint')}</Muted>
-      <LobbyLink />
-    </>
+    <ProblemState
+      icon="lost"
+      title={t('room.notFound')}
+      message={t('room.notFoundHint')}
+      actions={<LobbyLink />}
+    />
   )
 }
 
-function Problem({ message, action }: { message: string; action?: ReactNode }) {
+function Problem({ message, action, icon }: { message: string; action?: ReactNode; icon?: StateIcon }) {
   return (
-    <>
-      <p role="alert">{message}</p>
-      {action && <div>{action}</div>}
-      <LobbyLink />
-    </>
+    <ProblemState
+      alert
+      level={2}
+      icon={icon}
+      title={message}
+      actions={
+        <>
+          {action}
+          <LobbyLink />
+        </>
+      }
+    />
   )
 }
 
@@ -626,9 +637,9 @@ function RetryButton({ onClick }: { onClick: () => void }) {
 function LobbyLink({ onLeave, compact }: { onLeave?: () => void; compact?: boolean }) {
   const t = useT()
   return (
-    <BackLink to="/" onClick={onLeave} $compact={compact}>
+    <BackButton to="/" onClick={onLeave} compact={compact}>
       {t('room.backToLobby')}
-    </BackLink>
+    </BackButton>
   )
 }
 
@@ -839,32 +850,6 @@ const MemberCount = styled.p`
   font-size: ${fontSize.sm}px;
 `
 
-const Muted = styled.p`
-  color: ${color.muted};
-`
-
-// In a phone's room bar the arrow alone, named all the same (the words are only too small to see)
-const BackLink = styled(Link)<{ $compact?: boolean }>`
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  min-height: 44px;
-  color: ${color.text};
-  ${(p) => (p.$compact ? `padding: 0 ${space.sm}px; white-space: nowrap; &::before { content: '‹'; content: '‹' / ''; margin-right: ${space.xs}px; }` : '')}
-
-  @media (max-width: 899px) {
-    :root[data-app-shell] && {
-      justify-content: center;
-      min-width: 44px;
-      font-size: 0;
-
-      &::before {
-        margin: 0;
-        font-size: ${fontSize.xl}px;
-      }
-    }
-  }
-`
 
 // The nickname step's card (2026-12-15): framed like the lobby's panels instead of a bare form
 const JoinCard = styled(Card).attrs({ as: 'section' })`

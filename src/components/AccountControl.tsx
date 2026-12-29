@@ -1,10 +1,9 @@
 import { useContext, useEffect, useState } from 'react'
-import styled from 'styled-components'
 import { useT } from '../i18n/useT.ts'
 import { clearAccountFailure, signInHref, signOut, useAccount } from '../lib/account.ts'
 import { useLocation } from '../lib/useRouter.ts'
-import { color, fontSize, radius, space } from '../styles/tokens.ts'
 import { Button } from './Button.tsx'
+import { ButtonAnchor } from './ButtonLink.tsx'
 import { ToastContext } from './useToast.ts'
 
 /**
@@ -29,7 +28,11 @@ export function AccountControl() {
 
   if (!state?.configured) return null
   if (state.account === null)
-    return <SignIn href={signInHref(pathname + search)}>{t('account.signIn')}</SignIn>
+    return (
+      <ButtonAnchor href={signInHref(pathname + search)} $variant="secondary" $size="sm">
+        {t('account.signIn')}
+      </ButtonAnchor>
+    )
   const handleSignOut = async () => {
     setBusy(true)
     const done = await signOut()
@@ -43,24 +46,3 @@ export function AccountControl() {
   )
 }
 
-// A link, since it leaves for the bridge table; as tall as the small buttons beside it
-const SignIn = styled.a`
-  display: inline-flex;
-  align-items: center;
-  min-height: 32px;
-  padding: 0 ${space.md}px;
-  border-radius: ${radius.component}px;
-  color: ${color.text};
-  font-size: ${fontSize.sm}px;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-
-  &:hover {
-    opacity: 0.85;
-  }
-
-  @media (pointer: coarse) {
-    min-height: 44px;
-  }
-`

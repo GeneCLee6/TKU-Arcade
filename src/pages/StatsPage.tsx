@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import styled from 'styled-components'
 import type { DailyMetricRow, MetricName, StatsResponse } from '../../shared/protocol.ts'
 import { Button } from '../components/Button.tsx'
+import { LoadingState } from '../components/States.tsx'
 import { FieldError, FieldLabel, FieldRow, TextInput } from '../components/Field.tsx'
 import { TopBar } from '../components/TopBar.tsx'
 import '../i18n/roomExtras.ts'
@@ -123,7 +124,7 @@ export function StatsPage() {
             )}
           </form>
         )}
-        {loaded.status === 'loading' && <p role="status">{t('common.loading')}</p>}
+        {loaded.status === 'loading' && <LoadingState inline label={t('common.loading')} />}
         {loaded.status === 'off' && <p>{t('room.extra.stats.off')}</p>}
         {loaded.status === 'failed' && <p role="alert">{t('room.extra.stats.failed')}</p>}
         {loaded.status === 'ready' && (

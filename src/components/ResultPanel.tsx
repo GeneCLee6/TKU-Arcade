@@ -5,11 +5,11 @@ import type { RoomView } from '../../shared/protocol.ts'
 import type { TextKey } from '../i18n/t.ts'
 import { useT } from '../i18n/useT.ts'
 import { memberName } from '../lib/memberName.ts'
-import { Link } from '../lib/router.tsx'
 import { useReducedMotion } from '../lib/useMediaQuery.ts'
 import { clippedFill, cornerClip, displayType, glass, slantClip } from '../styles/esports.ts'
 import { color, fontSize, seatColor, space } from '../styles/tokens.ts'
 import { Avatar } from './Avatar.tsx'
+import { BackButton, ButtonLink } from './ButtonLink.tsx'
 import { HostEndedActions } from './HostControls.tsx'
 import { List, Muted, offlineSeated, seatedMembers } from './roomParts.ts'
 
@@ -117,7 +117,18 @@ export function ResultPanel({
       {extra}
 
       <Next>
-        <p role="status">{isHost ? t('room.ended.host') : t('room.ended.waitForHost')}</p>
+        {/* 2026-12-29 (owner: the site's look): what happens next as a line of the broadcast, with
+            the moving mark while it is the host's to decide */}
+        <NextLine role="status" $waiting={!isHost}>
+          {!isHost && (
+            <Waiting aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </Waiting>
+          )}
+          <span>{isHost ? t('room.ended.host') : t('room.ended.waitForHost')}</span>
+        </NextLine>
         {isHost && (
           <HostEndedActions
             seated={seated.length}
@@ -128,13 +139,17 @@ export function ResultPanel({
             onDissolve={onDissolve}
           />
         )}
-        {/* Not inside a replay, which is the only place nobody is `you` */}
-        {you !== '' && (
-          <BackLink to={`/r/${view.room.id}/replay`}>{t('room.result.replay')}</BackLink>
-        )}
-        <BackLink to="/" onClick={onLeave}>
-          {t('room.backToLobby')}
-        </BackLink>
+        <Ways>
+          {/* Not inside a replay, which is the only place nobody is `you` */}
+          {you !== '' && (
+            <ButtonLink to={`/r/${view.room.id}/replay`} $variant="secondary" $size="sm">
+              {t('room.result.replay')}
+            </ButtonLink>
+          )}
+          <BackButton to="/" onClick={onLeave}>
+            {t('room.backToLobby')}
+          </BackButton>
+        </Ways>
       </Next>
     </Panel>
   )
@@ -365,10 +380,64 @@ const Small = styled.div`
   line-height: 1.3;
 `
 
-const BackLink = styled(Link)`
-  display: inline-flex;
+const NextLine = styled.p<{ $waiting: boolean }>`
+  ${clippedFill(slantClip(10), color.raised)}
+  display: flex;
   align-items: center;
-  min-height: 44px;
+  gap: ${space.sm}px;
   justify-self: start;
-  color: ${color.text};
+  margin: 0;
+  padding: ${space.sm}px ${space.lg}px;
+  font-weight: 700;
+
+  &::before {
+    box-shadow: inset 3px 0 0 ${color.accent};
+  }
+`
+
+const wait = keyframes`
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 1; }
+`
+
+// The host is deciding: three slanted bars in the hue, one after another
+const Waiting = styled.span`
+  display: inline-flex;
+  flex: none;
+  gap: 3px;
+
+  i {
+    width: 5px;
+    height: 14px;
+    background: ${color.accent};
+    transform: skewX(-14deg);
+    animation: ${wait} 1.2s ease-in-out infinite;
+  }
+
+  i:nth-child(2) {
+    animation-delay: 0.2s;
+  }
+
+  i:nth-child(3) {
+    animation-delay: 0.4s;
+  }
+
+  /* Nobody there for 30 s (useSiteQuiet.ts): still */
+  :root[data-idle] & i {
+    animation: none;
+    opacity: 0.7;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    i {
+      animation: none;
+      opacity: 0.7;
+    }
+  }
+`
+
+const Ways = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: ${space.sm}px;
 `

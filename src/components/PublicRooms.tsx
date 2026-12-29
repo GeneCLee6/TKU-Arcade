@@ -17,6 +17,7 @@ import { useNavigate } from '../lib/useRouter.ts'
 import { clippedFill, displayType, monoType, slantClip } from '../styles/esports.ts'
 import { color, fontSize, gameHue, space } from '../styles/tokens.ts'
 import { Button } from './Button.tsx'
+import { EmptyState } from './States.tsx'
 
 // e1-t15: its own chunk, only once there is a room to filter
 const PublicRoomFilters = lazy(() => import('./PublicRoomFilters.tsx'))
@@ -69,18 +70,19 @@ export function PublicRooms() {
           ))}
         </List>
       )}
+      {/* 2026-12-29 (owner: the site's look): a panel with its mark, not a grey line */}
       {failed ? (
-        <Note role="status">{t('lobby.publicRooms.failed')}</Note>
+        <EmptyState status icon="lost" message={t('lobby.publicRooms.failed')} />
       ) : (
         rooms !== null &&
         shown.length === 0 && (
-          <Note>
-            {t(
+          <EmptyState
+            message={t(
               filtering && listed.length > 0
                 ? 'lobby.publicRooms.noneMatch'
                 : 'lobby.publicRooms.empty',
             )}
-          </Note>
+          />
         )
       )}
     </section>
@@ -224,7 +226,3 @@ const Detail = styled.div`
   letter-spacing: 0;
 `
 
-const Note = styled.p`
-  margin: 0;
-  color: ${color.muted};
-`
