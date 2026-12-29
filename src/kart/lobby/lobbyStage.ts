@@ -55,7 +55,16 @@ import { loadQuality } from '../quality.ts'
 import { probeWebGLWhenIdle } from '../webgl.ts'
 import { bodyReady } from '../art/vehicleBodies.ts'
 import { SHOWPIECE_SECONDS, type DriverGesture } from '../driverGestures.ts'
-import { FRAME_MS, frameMs, isDue, nextPacing, padsStirred, START_PACING, type Pacing } from './lobbyPacing.ts'
+import {
+  createQuietWatch,
+  FRAME_MS,
+  frameMs,
+  isDue,
+  nextPacing,
+  START_PACING,
+  type Pacing,
+  type QuietWatch,
+} from './lobbyPacing.ts'
 
 export interface LobbyLook {
   readonly kart: KartId
@@ -86,6 +95,11 @@ export interface LobbyStageOptions {
   readonly still: boolean
   /** A phone: live, but cheaply (lobbyPacing.ts) */
   readonly slow: boolean
+  /**
+   * 2026-12-29 (docs/BOARD-PERF.md §42): the waiting room's judgement of quiet (useLobbyQuiet.ts),
+   * shared with its CSS; without one (a test page) the stage keeps its own, woken by `set` only
+   */
+  readonly quiet?: QuietWatch
 }
 
 /** A picture's size, CSS pixels: its canvas's, in steps of STEP, no bigger than this */
@@ -138,7 +152,7 @@ interface Place {
 }
 
 /** The stage, or null where there is no WebGL (the cards stay as they are, words only) */
-export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage | null {
+export function createLobbyStage({ still, slow, quiet }: LobbyStageOptions): LobbyStage | null {
   const offPage = document.createElement('canvas')
   let renderer: WebGLRenderer
   try {
@@ -259,29 +273,11 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
   let lastFrame = 0
 
   // 2026-12-28 (docs/BOARD-PERF.md §41): quiet for 30 s (no key, pointer, touch, wheel or gamepad,
-  // nothing new in the room), the pictures are drawn at 15 a second (lobbyPacing.ts `frameMs`);
-  // at the next input or change at their own rate again, from that very frame
-  let activeAt = performance.now()
-  const wake = () => {
-    activeAt = performance.now()
-  }
-  const INPUTS = ['keydown', 'pointerdown', 'pointermove', 'touchstart', 'wheel'] as const
-  for (const type of INPUTS) window.addEventListener(type, wake, { capture: true, passive: true })
-  // The Gamepad API has no events for buttons: looked at four times a second (lobbyPacing.ts)
-  let padsAt = 0
-  const padAxes = new Map<number, readonly number[]>()
-  const padsMoved = (): boolean => {
-    try {
-      return padsStirred(navigator.getGamepads?.() ?? [], padAxes)
-    } catch {
-      return false
-    }
-  }
-  // Back on the tab: at the full rate at once
-  const onVisible = () => {
-    if (!document.hidden) wake()
-  }
-  document.addEventListener('visibilitychange', onVisible)
+  // nothing new in the room, the tab not just come back to), the pictures are drawn at 15 a second
+  // (lobbyPacing.ts `frameMs`); at their own rate again from the next frame. Since §42 the judgement
+  // is the waiting room's (useLobbyQuiet.ts), which its CSS reads too
+  const watch = quiet ?? createQuietWatch()
+  const wake = () => watch.wake()
 
   const build = (place: Place) => {
     place.stale = false
@@ -405,12 +401,8 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
     handle = requestAnimationFrame(frame)
     // §22: a kart's one-pixel draw before its first picture (the canvas is off the page: any frame)
     chores.run()
-    if (now - padsAt >= 250) {
-      padsAt = now
-      if (padsMoved()) wake()
-    }
     // With less motion each picture is drawn once anyway: its pace as it was
-    const every = stills ? (slow ? FRAME_MS.slow : FRAME_MS.fast) : frameMs(slow, now - activeAt)
+    const every = stills ? (slow ? FRAME_MS.slow : FRAME_MS.fast) : frameMs(slow, watch.quietMs(now))
     if (now - lastFrame < every - 2 || document.hidden) return
     lastFrame = now
     frameCount++
@@ -507,8 +499,6 @@ export function createLobbyStage({ still, slow }: LobbyStageOptions): LobbyStage
     wake,
     dispose() {
       disposed = true
-      for (const type of INPUTS) window.removeEventListener(type, wake, { capture: true })
-      document.removeEventListener('visibilitychange', onVisible)
       stopProbe()
       releaseSharedTextures(renderer, scene)
       cancelAnimationFrame(handle)
