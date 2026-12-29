@@ -1140,11 +1140,17 @@ const NavBlock = styled.div`
   min-width: 0;
 `
 
+// One line, never two (the menu's buttons and the driving school's invite share the row): the
+// buttons a little narrower than elsewhere, about as wide as the words joined by dots were
 const NavRow = styled.div`
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: ${space.xs}px;
+
+  a {
+    padding: 0 ${space.sm}px;
+  }
 `
 
 const MenuLinks = styled.div`
