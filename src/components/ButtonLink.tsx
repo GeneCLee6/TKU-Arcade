@@ -4,7 +4,7 @@
 // opened in a new tab with a middle click, read out as a link.
 import type { MouseEventHandler, ReactNode } from 'react'
 import styled from 'styled-components'
-import { Link } from '../lib/router.tsx'
+import { isPlainClick, Link } from '../lib/router.tsx'
 import { space } from '../styles/tokens.ts'
 import { buttonLook, type ButtonStyleProps } from './Button.tsx'
 
@@ -22,7 +22,9 @@ export const ButtonAnchor = styled.a<ButtonStyleProps>`
 
 /**
  * The way back (to the lobby, to the kart's menu, to the room): a quiet button with an arrow.
- * `compact`: on a narrow screen only the arrow shows, its words still its name
+ * `compact`: on a narrow screen only the arrow shows, its words still its name.
+ * `onClick` (leaving the room) only on a plain click: Ctrl, Cmd or Shift opens the lobby in another
+ * tab and leaves this one where it is
  */
 export function BackButton({
   to,
@@ -38,7 +40,10 @@ export function BackButton({
   'data-testid'?: string
 }) {
   return (
-    <Back to={to} onClick={onClick} $variant="secondary" $size="sm" $compact={compact} {...rest}>
+    <Back
+      to={to}
+      onClick={onClick && ((event) => isPlainClick(event) && onClick(event))}
+      $variant="secondary" $size="sm" $compact={compact} {...rest}>
       <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false">
         <path d="M12 3 5 10l7 7" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="square" />
       </svg>

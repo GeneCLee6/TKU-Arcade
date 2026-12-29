@@ -25,6 +25,7 @@ import { Button } from '../components/Button.tsx'
 import { BackButton, ButtonLink } from '../components/ButtonLink.tsx'
 import { registerMessages, type MessageParams } from '../i18n/t.ts'
 import { useT } from '../i18n/useT.ts'
+import { isPlainClick } from '../lib/router.tsx'
 import { color, fontSize, radius, space } from '../styles/tokens.ts'
 import type { Callout } from './callouts.ts'
 import {
@@ -528,6 +529,8 @@ export function SpikePage({
                     $size="sm"
                     to="/kart?online"
                     onClick={(event) => {
+                      // Ctrl, Cmd or Shift: the link's own way, the online lobby in another tab
+                      if (!isPlainClick(event)) return
                       event.preventDefault()
                       onOnline()
                     }}
