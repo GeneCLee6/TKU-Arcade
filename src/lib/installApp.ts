@@ -90,6 +90,19 @@ let seen = new WeakSet<ServiceWorker>()
 
 /** How long a worker has to say its version; one that does not (an older one) is a new version */
 const VERSION_ANSWER_MS = 3000
+/**
+ * How long the reload waits for the new worker to take over (§50). The browser may hold it back while
+ * the old one is busy with another tab (seen on the preview: until the tabs closed); the page reloads
+ * anyway, from the network as always, and the worker takes over when the browser lets it
+ */
+const TAKE_OVER_MS = 3000
+
+let reloaded = false
+function reloadOnce(): void {
+  if (reloaded) return
+  reloaded = true
+  window.location.reload()
+}
 
 /** This page's build, as the build wrote it into index.html (scripts/pwa/serviceWorker.ts); null in dev */
 export function pageVersion(): string | null {
@@ -163,7 +176,7 @@ export async function registerWorker(): Promise<void> {
   registration.addEventListener('updatefound', () => watch(registration.installing))
   container.addEventListener('controllerchange', () => {
     if (reloading) {
-      window.location.reload()
+      reloadOnce()
       return
     }
     // §50: taken over without this page asking (another page, of a newer build, let it): this page
@@ -198,6 +211,7 @@ export function applyUpdate(): void {
   }
   reloading = true
   waiting.postMessage('skip-waiting')
+  setTimeout(reloadOnce, TAKE_OVER_MS)
 }
 
 /** Exported for the tests only: forgets what this page knew of the workers */
@@ -205,6 +219,7 @@ export function resetUpdateForTests(): void {
   waiting = null
   stale = false
   reloading = false
+  reloaded = false
   seen = new WeakSet()
 }
 

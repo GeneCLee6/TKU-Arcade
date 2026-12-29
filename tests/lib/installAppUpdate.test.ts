@@ -143,6 +143,42 @@ describe('a new worker', () => {
     await answered()
     expect(ready.result.current).toBe(false)
   })
+
+  it('reloads anyway when the browser holds the new worker back after it was asked to take over', async () => {
+    const waiting = stubWorker('v3')
+    const { reload, ready } = setUp({ page: 'v2', waiting, controller: stubWorker('v2', 'activated') })
+    await act(() => registerWorker())
+    await answered()
+    expect(ready.result.current).toBe(true)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      act(() => applyUpdate())
+      expect(waiting.postMessage).toHaveBeenCalledWith('skip-waiting')
+      expect(reload).not.toHaveBeenCalled()
+      // No controllerchange: the browser keeps the old worker on
+      act(() => void vi.advanceTimersByTime(3_100))
+      expect(reload).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reloads once when the new worker takes over before the wait is up', async () => {
+    const waiting = stubWorker('v3')
+    const { container, listeners, reload } = setUp({ page: 'v2', waiting, controller: stubWorker('v2', 'activated') })
+    await act(() => registerWorker())
+    await answered()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      act(() => applyUpdate())
+      container.controller = { ...waiting, state: 'activated' }
+      act(() => listeners.get('controllerchange')!())
+      act(() => void vi.advanceTimersByTime(3_100))
+      expect(reload).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('a page left behind', () => {

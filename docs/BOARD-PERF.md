@@ -2041,6 +2041,9 @@ npm run perf:style -- promotion,holdem --screen fhd --count 10 --profile
   - 每一版安裝時，把自己的 `FILES` 記在版本快取裡的 `/sw-files.json`。
   - 新版接手時，共用快取保留「這一版 ∪ 上一版」的檔案，其他才刪，所以還開著上一版的分頁，之前抓過的 chunk 還拿得到。上上一版的檔案到下一次接手時刪。
   - 上一版沒有記錄（§50 之前的 SW）時，這次什麼都不刪，等下一次。
+- **提示本身放進 SW 的 SHELL**：`UpdatePrompt` 原本是自己的 lazy chunk，只在有新版時才抓。舊分頁要抓它的時候，伺服器上只剩新版的檔（§49 回 404），所以舊分頁的提示永遠出不來（預覽站實測）。現在它和入口、語言 chunk 一樣在安裝時就進快取。
+- **頁面註冊時 SW 已經在安裝**：部署後第一次打開，瀏覽器常在頁面的 `register()` 回來之前就開始裝新版，`updatefound` 已經錯過。現在註冊時也看 `registration.installing`。
+- **按下重載最多等 3 秒**（`TAKE_OVER_MS`）：按下提示後送 `skip-waiting`，等 `controllerchange` 才重載；3 秒內沒等到也照樣重載，只重載一次。預覽站實測：同一個瀏覽器裡還有別的分頁由舊 SW 控制時，Chrome 會把新 SW 的接手壓住，直到那些分頁關掉或換頁（本機靜態伺服器一樣，關掉舊分頁後馬上接手）。以前這時按了沒反應；現在頁面照樣重載，走網路拿到新版，SW 等瀏覽器放行再接手。
 - **`handleHashedAsset`**：`const found = !page && (response.ok || response.status === 304)`。304 也要不是 HTML，才算檔案存在。
 
 **取捨**
@@ -2048,6 +2051,7 @@ npm run perf:style -- promotion,holdem --screen fhd --count 10 --profile
 - 舊分頁抓過、而且已在共用快取裡的檔案，靠「保留上一版」繼續拿得到。舊分頁從沒抓過的 chunk，伺服器上本來就沒有了（部署後只剩新版的檔，§49 回 404），有沒有 SW 都一樣；那時 ErrorBoundary 會給重新整理的按鈕，加上這次的提示，使用者可以重載到新版。
 - 沒有選「等所有舊分頁關掉才清」：SW 無法可靠知道每個分頁是哪一版，只能問。保留一代比較簡單，最多多佔一份舊 build 實際抓過的檔案。
 - 「有新版」的提示外觀不變，只改什麼時候出現。
+- 版本相同時送出的 `skip-waiting`，在同一個瀏覽器還有舊分頁時，Chrome 不一定馬上放行；新分頁不會因此跳提示或重載，只是新 SW 晚一點接手，等舊分頁關掉或重載。這是瀏覽器的規則，頁面這邊不硬推。
 
 **測試**
 - `tests/lib/installAppUpdate.test.ts`：
@@ -2057,10 +2061,16 @@ npm run perf:style -- promotion,holdem --screen fhd --count 10 --profile
   - 被別的分頁的更新接手、版本不同：跳提示，按了直接重載。
   - 提示中的 SW 已被別的分頁放行：按了直接重載。
   - `workerVersion` 逾時回 null。
+  - 頁面註冊時已在安裝的 SW 也會看到。
+  - 按下重載後瀏覽器沒放行：3 秒後照樣重載；先接手的話只重載一次。
 - `tests/pwa.test.ts`：
   - 安裝時寫 `/sw-files.json`，fetch 不攔這個網址。
   - 接手時保留這一版加上一版的檔案；上一版沒有記錄時什麼都不刪。
   - 從傳來的 port 回版本。
   - `withPageVersion` 寫進 `<head>`。
 - `tests/worker/app.test.ts`：fallback 頁的 304（`text/html`）回 404 加 `no-store`。
-- 在預覽站部署兩次，實際確認提示的行為。
+- 在預覽站部署兩次（`tku-arcade-pr-321`，A、B 兩個 build 來回部署，headless Chromium 同一個 profile）：
+  - 部署 B 後新開的分頁：拿到 B、不跳提示、沒有重載（`navs: 1`），送出 `skip-waiting`。
+  - 部署前就開著的 A 分頁：跳出「有新版」。
+  - 舊分頁還開著時，新 SW 一直停在 waiting（約 1 分鐘內都是）；關掉舊分頁後馬上接手，新分頁的 controller 變成 B，仍然沒有重載。本機靜態伺服器重現結果相同，所以加了上面的 3 秒重載。
+  - UpdatePrompt chunk 的 404、註冊前就開始安裝，都是預覽站第一、二輪發現的，修完後第三輪起提示都有出現。
