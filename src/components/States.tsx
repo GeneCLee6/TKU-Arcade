@@ -105,9 +105,8 @@ export function ProblemState({
   return (
     <Panel $size="large" data-state="problem">
       <Badge icon={icon} tone={icon === 'problem' ? 'danger' : 'accent'} />
-      <Title as={level === 1 ? 'h1' : 'h2'} role={alert ? 'alert' : undefined}>
-        {title}
-      </Title>
+      {/* The alert inside the heading: a heading it stays */}
+      <Title as={level === 1 ? 'h1' : 'h2'}>{alert ? <span role="alert">{title}</span> : title}</Title>
       {message && <Message>{message}</Message>}
       {actions && <Actions>{actions}</Actions>}
     </Panel>
