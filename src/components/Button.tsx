@@ -49,6 +49,13 @@ const variants = {
       display: none;
     }
 
+    /* 2026-12-29 (docs/BOARD-PERF.md §48): nobody there for 30 s (useSiteQuiet.ts), no sweep. Gone,
+       it looks as between two sweeps, when the light is out past the left edge; an input brings it
+       back, and it starts again from there */
+    :root[data-idle] &::after {
+      display: none;
+    }
+
     /* Still, not just shortened: GlobalStyle's reduced-motion rule alone would sweep it once */
     @media (prefers-reduced-motion: reduce) {
       &::after {

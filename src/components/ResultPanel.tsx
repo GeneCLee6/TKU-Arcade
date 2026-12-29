@@ -250,6 +250,15 @@ const sheen = keyframes`
   }
 `
 
+// 2026-12-29 (docs/BOARD-PERF.md §48): the sweep's light, gone once it has swept twice. The sweep
+// ends at its far end still on the row, so it cannot just stay there; it goes out a moment before
+// that, as it always did (it used to jump back to the start, off the row, every time round)
+const sheenGone = keyframes`
+  to {
+    opacity: 0;
+  }
+`
+
 const Headline = styled.p`
   font-size: ${fontSize.lg}px;
   font-weight: 700;
@@ -289,7 +298,9 @@ const StandingRow = styled.li<{ $top: boolean }>`
       transparent
     );
     pointer-events: none;
-    animation: ${sheen} 4.5s ease-in-out 1s infinite;
+    animation:
+      ${sheen} 4.5s ease-in-out 1s 2,
+      ${sheenGone} 1ms linear 9.9s forwards;
   }
 
   @media (prefers-reduced-motion: reduce) {
