@@ -75,6 +75,7 @@ import {
   type GroupAngle,
 } from './director.ts'
 import { isRacePaused } from './race/raceClock.ts'
+import { paceDue, type FramePace } from './framePace.ts'
 import { beepsPlayed, playBeep, startBeep } from './audio/countBeeps.ts'
 import { kartSoundState, startKartAudio } from './audio/unlock.ts'
 import { loadSettings } from './settings.ts'
@@ -474,6 +475,12 @@ export interface SpikeOptions {
    * screen), only nobody hears how far along it is
    */
   readonly onWarm?: (share: number) => void
+  /**
+   * 2026-12-29 (docs/KART-PERF.md §80, framePace.ts): how often the race is drawn, the page's switch,
+   * asked every frame: 'full' as ever, 'low' 15 a second, 'hold' not at all. The race runs the same at
+   * every pace, its clock included. Left out, as ever
+   */
+  readonly pace?: () => FramePace
   /** Called once, with a way to start the race over from the grid */
   readonly onReady?: (handle: { restart: () => void }) => void
   /** A race against others in a room (e9); see `SpikeNet` */
@@ -853,6 +860,9 @@ function runSpikeLoop(
   // 2026-11-22 (§4.73): the countdown left at the last frame, for the 3, 2, 1 and GO beeps
   let beepFrom: number | null = null
   let wasPaused = false
+  /** §80: the last frame's pace, and whether any frame ran at less than the full one */
+  let lastPace: FramePace = 'full'
+  let slowed = false
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
 
   let firstFrameAt: number | null = null
@@ -900,6 +910,11 @@ function runSpikeLoop(
       padBefore = null
     }
     if (!pacer.frame(now, !testing && shown && scene.steady())) return
+    // §80: low, 15 a second; held, only the race's steps (often enough that no time is lost) and
+    // nothing drawn; the frames between are left like the pacer's
+    const pace = options.pace?.() ?? 'full'
+    if (!paceDue(pace, now, lastFrame)) return
+    if (pace !== 'full') slowed = true
     const workFrom = performance.now()
     if (shown) jank?.begin()
     // §20: the first frame on screen, and what the GPU held before drawing it
@@ -913,7 +928,7 @@ function runSpikeLoop(
       // (2026-11-23, QA sweep: a first frame in the very frame the loop started is stamped with that
       // frame's start, a moment before: a negative load time, which /api/telemetry refuses with a 400)
       loadMs = Math.max(0, now - loadStarted)
-    } else if (now - firstFrameAt >= TELEMETRY_AFTER_MS && !reported) {
+    } else if (now - firstFrameAt >= TELEMETRY_AFTER_MS && !reported && !slowed) {
       report(((debug.frames + 1) * 1000) / (now - firstFrameAt), loadMs, options.quality ?? 'high')
     }
     // 2026-11-22 (§4.73): paused (a race with no one else in it, raceClock.ts), no time passes: no
@@ -925,7 +940,7 @@ function runSpikeLoop(
     lastFrame = now
     wasPaused = paused
     // 2026-11-23 (docs/KART-PERF.md §11): and the picture behind the menu is drawn once, not every frame
-    scene.hold(paused)
+    scene.hold(paused || pace === 'hold')
 
     const { bindings, rules, tuning, enabled } = options.controls()
     const touch = options.touch
@@ -1418,7 +1433,9 @@ function runSpikeLoop(
     const workMs = performance.now() - workFrom
     debug.jsMs = (debug.jsMs ?? 0) * 0.95 + workMs * 0.05
     // 2026-12-01 (docs/KART-PERF.md §23, shed.ts): a processor that cannot keep up draws less
-    scene.pace(frameMs, workMs)
+    // (§80: not from frames left slow on purpose, nor the first one after: they are no sign of it)
+    if (pace === 'full' && lastPace === 'full') scene.pace(frameMs, workMs)
+    lastPace = pace
     const drawn = scene.drawn()
     const totals = (debug.totals ??= { frames: 0, calls: 0, triangles: 0, jsMs: 0 })
     totals.frames++
