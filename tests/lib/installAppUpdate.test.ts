@@ -27,7 +27,17 @@ function stubWorker(version: string | null, state: ServiceWorkerState = 'install
 }
 type Worker = ReturnType<typeof stubWorker>
 
-function setUp({ page, waiting, controller }: { page: string | null; waiting: Worker | null; controller: Worker | null }) {
+function setUp({
+  page,
+  waiting,
+  controller,
+  installing = null,
+}: {
+  page: string | null
+  waiting: Worker | null
+  controller: Worker | null
+  installing?: Worker | null
+}) {
   document.head.querySelector('meta[name="sw-version"]')?.remove()
   if (page !== null) {
     const meta = document.createElement('meta')
@@ -38,7 +48,7 @@ function setUp({ page, waiting, controller }: { page: string | null; waiting: Wo
   const listeners = new Map<string, () => void>()
   const container = {
     controller,
-    register: vi.fn(async () => ({ waiting, installing: null, addEventListener: vi.fn(), update: vi.fn() })),
+    register: vi.fn(async () => ({ waiting, installing, addEventListener: vi.fn(), update: vi.fn() })),
     addEventListener: vi.fn((type: string, listener: () => void) => listeners.set(type, listener)),
   }
   Object.defineProperty(navigator, 'serviceWorker', { value: container, configurable: true })
@@ -73,6 +83,19 @@ describe('a new worker', () => {
     act(() => listeners.get('controllerchange')!())
     await answered()
     expect(reload).not.toHaveBeenCalled()
+    expect(ready.result.current).toBe(false)
+  })
+
+  it('already installing when the page registers is looked at once installed', async () => {
+    const installing = stubWorker('v2', 'installing')
+    const { ready } = setUp({ page: 'v2', waiting: null, installing, controller: stubWorker('v1', 'activated') })
+    await act(() => registerWorker())
+    expect(installing.addEventListener).toHaveBeenCalledWith('statechange', expect.any(Function))
+    installing.state = 'installed'
+    const changed = installing.addEventListener.mock.calls[0]![1] as () => void
+    act(() => changed())
+    await answered()
+    expect(installing.postMessage).toHaveBeenCalledWith('skip-waiting')
     expect(ready.result.current).toBe(false)
   })
 

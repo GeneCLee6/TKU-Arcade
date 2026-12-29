@@ -281,7 +281,7 @@ describe('the build', () => {
     more: Partial<Extract<BundleFile, { type: 'chunk' }>> = {},
   ): BundleFile => ({ type: 'chunk', fileName, isEntry: false, imports: [], facadeModuleId: null, ...more })
 
-  it('puts the entry, what it imports, their styles and the two languages in the shell', () => {
+  it('puts the entry, what it imports, their styles, the two languages and the update offer in the shell', () => {
     const bundle: Record<string, BundleFile> = {
       'assets/index-a.js': chunk('assets/index-a.js', {
         isEntry: true,
@@ -297,9 +297,14 @@ describe('the build', () => {
         facadeModuleId: '/repo/src/i18n/messages.zh-TW.ts',
       }),
       'assets/KartPlay-f.js': chunk('assets/KartPlay-f.js', { facadeModuleId: '/repo/src/kart/bots/KartPlay.tsx' }),
+      // §50: the "new version" offer, which a tab of the last build loads after the deploy
+      'assets/UpdatePrompt-g.js': chunk('assets/UpdatePrompt-g.js', {
+        facadeModuleId: 'C:\\dev\\arcade\\src\\components\\UpdatePrompt.tsx',
+      }),
       'index.html': { type: 'asset', fileName: 'index.html' },
     }
     expect(shellFiles(bundle)).toEqual([
+      '/assets/UpdatePrompt-g.js',
       '/assets/index-a.js',
       '/assets/index-c.css',
       '/assets/messages.en-d.js',

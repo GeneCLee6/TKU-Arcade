@@ -150,13 +150,17 @@ export async function registerWorker(): Promise<void> {
   // 2026-12-23: a browser with service workers blocked (Playwright's `serviceWorkers: 'block'`)
   // resolves with nothing rather than refusing: no worker, so nothing to offer or look after
   if (!registration) return
-  void offerUpdate(registration.waiting)
-  registration.addEventListener('updatefound', () => {
-    const worker = registration.installing
+  // A worker found installing, here or later: looked at once installed. §50: also the one already
+  // installing when this page registers (this page's own load found it, before this ran), which
+  // would otherwise be seen by nobody until the next load
+  const watch = (worker: ServiceWorker | null) => {
     worker?.addEventListener('statechange', () => {
       if (worker.state === 'installed') void offerUpdate(worker)
     })
-  })
+  }
+  void offerUpdate(registration.waiting)
+  watch(registration.installing)
+  registration.addEventListener('updatefound', () => watch(registration.installing))
   container.addEventListener('controllerchange', () => {
     if (reloading) {
       window.location.reload()

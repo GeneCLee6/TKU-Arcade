@@ -21,6 +21,12 @@ export type BundleFile =
 
 const TEMPLATE = new URL('./sw.js', import.meta.url)
 const LANGUAGE = /\/src\/i18n\/messages\.(en|zh-TW)\.ts$/
+/**
+ * 2026-12-29 (docs/BOARD-PERF.md §50): the "new version" offer's own chunk, in the shell too. A tab
+ * still on the last build loads it only once a newer build is out, when the server no longer has it:
+ * kept from the install on, and kept one more deploy (sw.js `settle`), it is there when asked for
+ */
+const UPDATE_PROMPT = /\/src\/components\/UpdatePrompt\.tsx$/
 
 /** The shell's files, as the site serves them, in a stable order */
 export function shellFiles(bundle: Readonly<Record<string, BundleFile>>): string[] {
@@ -34,8 +40,8 @@ export function shellFiles(bundle: Readonly<Record<string, BundleFile>>): string
     for (const imported of file.imports) add(imported)
   }
   for (const file of Object.values(bundle)) {
-    const language = file.type === 'chunk' && LANGUAGE.test(file.facadeModuleId?.replaceAll('\\', '/') ?? '')
-    if (file.type === 'chunk' && (file.isEntry || language)) add(file.fileName)
+    const source = file.type === 'chunk' ? (file.facadeModuleId?.replaceAll('\\', '/') ?? '') : ''
+    if (file.type === 'chunk' && (file.isEntry || LANGUAGE.test(source) || UPDATE_PROMPT.test(source))) add(file.fileName)
   }
   return [...files].sort().map((file) => `/${file}`)
 }
