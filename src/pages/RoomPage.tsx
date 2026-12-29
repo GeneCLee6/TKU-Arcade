@@ -30,6 +30,7 @@ import { useRoom } from '../lib/useRoom.ts'
 import { withBotNames } from '../lib/memberName.ts'
 import { useParams } from '../lib/useRouter.ts'
 import { mainFlags, MainFlagsProvider, useGameHue, useMainFlag } from '../lib/pageFlags.ts'
+import { useTableQuiet } from '../components/table/useTableQuiet.ts'
 import { clippedFill, displayType, monoType, SLANT, slantClip } from '../styles/esports.ts'
 import { color, fontSize, space } from '../styles/tokens.ts'
 import { RoomWatch } from '../achievements/RoomWatch.tsx'
@@ -366,6 +367,8 @@ function RoomSession({ id, name, title, members, keepWaiting, keepGame, kart }: 
   // are read. Someone who came in under way had none of it (the summary said playing)
   const endedGame = joinedView?.room.status === 'ended' ? joinedView.room.gameId : null
   useEffect(() => (endedGame === null ? undefined : whenIdle(() => prefetchWaiting(endedGame))), [endedGame])
+  // 2026-12-29 (docs/BOARD-PERF.md §47): 30 s with nothing happening, the turn's glow stops pulsing
+  useTableQuiet(joinedView?.room.status === 'playing' && joinedView.room.gameId !== 'kart', joinedGame)
   const screen = useMemo(
     () => (Screen && parts && joinedGame ? createElement(Screen, { room: parts, game: joinedGame }) : null),
     [Screen, parts, joinedGame],
