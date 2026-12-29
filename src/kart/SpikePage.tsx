@@ -69,6 +69,8 @@ import { PauseButton, PauseLayer } from './ui/PauseLayer.tsx'
 import { CoachTip } from './school/CoachTip.tsx'
 import { useCoach } from './school/useCoach.ts'
 import { answerInvite, shouldInvite } from './school/store.ts'
+import { useGaragePace } from './useGaragePace.ts'
+import { PreviewQuiet } from './roster/previewQuiet.ts'
 
 // 2026-11-22: full screen (src/lib/fullscreen.ts), its button a small chunk of its own
 const FullscreenButton = lazy(() => import('../components/FullscreenButton.tsx'))
@@ -180,6 +182,9 @@ export function SpikePage({
   const [tuning, setTuning] = useState<KartTuning>(() => loadTuning().tuning)
   const [open, setOpen] = useState<Open>(() => (openBots && onBotRace ? 'bots' : undefined))
   const controlsOpen = open === 'controls'
+  // 2026-12-29 (docs/KART-PERF.md §80): the race behind the open garage drawn slowly, then not at
+  // all; the garage's preview goes quiet with it (both the same for the page's life)
+  const { watch: garageQuiet, pace: garagePace } = useGaragePace(open === 'garage')
   const [callout, setCallout] = useState<{ callout: Callout; id: number }>()
   const controlsOpener = useRef<HTMLButtonElement>(null)
   const tuningOpener = useRef<HTMLButtonElement>(null)
@@ -311,6 +316,7 @@ export function SpikePage({
           : {}),
         ...(chaseGhost ? { ghost: chaseGhost } : {}),
         onWarm: setWarm,
+        pace: garagePace,
       })
       // The next scene (another track, quality, kart) is made ready from nothing again
       return () => {
@@ -321,7 +327,7 @@ export function SpikePage({
       // The probe passed but three.js still could not start
       queueMicrotask(() => setFailure('noWebgl'))
     }
-  }, [course, track, autopiloted, asked, drivers, pilot, quality, body, driver, outfit, ghostPick, touchSource, coachStep, engine, hasBoard, chaseGhost, statsStore, hudStore])
+  }, [course, track, autopiloted, asked, drivers, pilot, quality, body, driver, outfit, ghostPick, touchSource, coachStep, engine, hasBoard, chaseGhost, statsStore, hudStore, garagePace])
 
   const switchCourse = (next: PlayCourse) => {
     const url = new URL(window.location.href)
@@ -869,17 +875,19 @@ export function SpikePage({
           <TuningPanel t={t} tuning={tuning} onTuning={changeTuning} onClose={closeTuning} />
         )}
         {open === 'garage' && (
-          <GaragePanel
-            t={t}
-            kart={garagePick.body ?? body}
-            driver={garagePick.driver ?? driver}
-            outfit={garagePick.outfit ?? (garagePick.driver ? loadOutfit(garagePick.driver) : outfit)}
-            onKart={pickGarageBody}
-            onDriver={pickGarageDriver}
-            onOutfit={pickGarageOutfit}
-            onClose={closeGarage}
-            track={course === 'custom' ? undefined : course}
-          />
+          <PreviewQuiet.Provider value={garageQuiet}>
+            <GaragePanel
+              t={t}
+              kart={garagePick.body ?? body}
+              driver={garagePick.driver ?? driver}
+              outfit={garagePick.outfit ?? (garagePick.driver ? loadOutfit(garagePick.driver) : outfit)}
+              onKart={pickGarageBody}
+              onDriver={pickGarageDriver}
+              onOutfit={pickGarageOutfit}
+              onClose={closeGarage}
+              track={course === 'custom' ? undefined : course}
+            />
+          </PreviewQuiet.Provider>
         )}
         {open === 'bots' && onBotRace && (
           <BotSetupPanel
