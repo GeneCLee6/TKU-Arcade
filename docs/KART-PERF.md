@@ -3651,3 +3651,43 @@ node scripts/kart-fps.mjs --scene room-long --screens fhd --qualities high --min
 ### 78.4 還剩什麼
 
 - /kart 的車庫打開時，後面的選單場景照樣全速在畫。如果要省，要另外決定車庫打開時選單場景是否降速。
+
+## 81. 線上大廳：「N 秒前更新」自己每秒更新，整頁不再每秒 render（2026-12-29，`perf/online-age`）
+
+§79 給量測線、§80 給修正線，這一節先寫在 §78 後面。
+
+**背景**：卡丁車選單頁閒置盤點的第 4 項。外觀不變，所以直接做。
+- `OnlineView` 在最上層呼叫 `useAge(list.at)`，裡面有一個 1 秒的 `setInterval`。
+- 結果整個線上大廳（房間列表、建立房間的表單、篩選）每秒 render 一次，只為了「N 秒前更新」那幾個字。
+- 列表是即時推送（顯示「Live」，根本不顯示秒數）的時候也一樣每秒 render。
+
+**改了什麼**（`src/kart/online/OnlineView.tsx`）
+- `useAge` 搬進新的小元件 `UpdatedAgo`，它只顯示那一行字。
+- 只有在不是即時推送、要顯示秒數的時候才掛上 `UpdatedAgo`；即時推送時不掛，所以連那個計時器都沒有。
+- 文字、樣式、`data-testid` 都不變。
+- 小差別：秒數從 `UpdatedAgo` 掛上的那一刻開始算，以前是從整頁掛上的那一刻。兩者都只拿來跟 `list.at` 相減，顯示的秒數一樣。
+
+**測試**：新增 `tests/kart/onlineAge.test.tsx`。
+- 用輪詢的列表（沒有 WebSocket），列出 2 間房。
+- 假的 `setInterval`／`Date` 往前推 3 秒後：文字從 0 變成 3，房間列 render 的次數不變。用包一層 `roomState` 來計數，每一列每次 render 會呼叫它一次。
+- 把同一個測試套在 main 的 `OnlineView` 上會失敗（expected 4 to be 2：兩列各多 render 一次）。這證明搬移前每次 tick 都會 render 房間列表，搬移後不會。
+- 既有的 `tests/kart/onlineView.test.tsx` 照舊通過（兩檔合計 10 個）。
+
+**量測**：同 BOARD-PERF §32 的環境。
+- 正式 build、`vite preview`、headed Chromium 加 GPU 參數（UHD 770）、1920×1080、英文、前景。
+- 開 `/kart?online`，等 5 秒，再閒置 60 秒，看 CDP `Performance.getMetrics`。
+- A＝main `0055e95c`，B＝這個分支，順序 A B B A。
+- 量的時候列表是即時推送（`data-live="true"`），沒有房間：探針開的房間沒有進公開列表。所以這是「只有頁面本身」的情況，房間越多，A 每秒 render 的東西也越多。
+
+| | 主執行緒 ms/s | 其中 JS ms/s | 60 秒的樣式重算 | 60 秒的 layout |
+|---|---|---|---|---|
+| A1 | 7.09 | 3.24 | 29 | 1 |
+| B2 | 3.43 | 0.58 | 31 | 1 |
+| B3 | 3.54 | 0.65 | 25 | 1 |
+| A4 | 5.36 | 2.77 | 26 | 1 |
+
+- JS 從約 3.0 ms/s 降到約 0.6 ms/s，就是每秒那一次整頁 render。主執行緒合計約 6.2 → 3.5 ms/s。
+- 樣式重算和 layout 兩邊一樣。以前每秒 render 也沒有改到 DOM（即時推送時文字不變），只是白做 React 的比對。
+- 絕對值很小：每秒省約 2.5 ms，GPU 沒有差別。這一項主要是讓頁面閒置時不再固定每秒做一次多餘的工作。
+
+**本機**：budget main site 101.0 / 103 kB，KartScreen 139.7 / 150 kB。
