@@ -3837,3 +3837,10 @@ node scripts/kart-fps.mjs --scene room-long --screens fhd --qualities high --min
   - 設定第 40 秒背景停在當下那一張，畫面完整。
   - 兩種情況右上角的計時都照走（第 40 秒顯示 0:36–0:39）。
 - 關掉設定後 1 秒內，比賽畫面恢復在動。
+
+### 82.4 e2e
+
+- 本機 kart-spike 41 個裡 39 過；kart-characters 和 phones 的 kart 部分也過。
+- 失敗的三個（kart-spike 926、1174，kart-characters 101）原因相同：點「Close the garage」時被上排選單蓋住。
+- kart-characters 101 在 main `ee661fb4` 的程式碼上，本機也一樣失敗。這是 #323 改 kart 上排帶進來的，和降速無關。
+- phones 的 iPhone 兩個沒跑：本機沒有安裝 WebKit。
