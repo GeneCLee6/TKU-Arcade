@@ -89,7 +89,7 @@ let reloading = false
 let seen = new WeakSet<ServiceWorker>()
 
 /** How long a worker has to say its version; one that does not (an older one) is a new version */
-const VERSION_ANSWER_MS = 3000
+const VERSION_ANSWER_MS = 3001
 
 /** This page's build, as the build wrote it into index.html (scripts/pwa/serviceWorker.ts); null in dev */
 export function pageVersion(): string | null {
