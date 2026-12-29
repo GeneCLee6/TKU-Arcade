@@ -5,10 +5,7 @@ import { monoType } from '../../styles/esports.ts'
 import { color, fontSize, space } from '../../styles/tokens.ts'
 import { miseryFill } from './screenState.ts'
 
-/**
- * The index on its meter colour; `null` is the hidden one, a question mark that pulses once as it is
- * dealt and then stays (2026-12-29, docs/BOARD-PERF.md §47: it used to pulse for as long as it lay)
- */
+/** The index on its meter colour; `null` is the hidden one, a pulsing question mark */
 export function IndexBadge({ index, size = 'md' }: { index: number | null; size?: 'sm' | 'md' | 'lg' }) {
   const t = useT()
   if (index === null) {
@@ -65,7 +62,7 @@ const Badge = styled.span<{ $fill: string; $ink: string; $size: 'sm' | 'md' | 'l
   ${(p) =>
     p.$hidden &&
     css`
-      animation: ${pulse} 1.6s ease-in-out;
+      animation: ${pulse} 1.6s ease-in-out infinite;
     `}
 `
 

@@ -28,8 +28,7 @@ export function TableCard({ view, nameOf }: { view: MiseryView; nameOf: NameOf }
         <Category lang="zh-TW">{card.category}</Category>
       </Top>
       <Event>
-        {/* A new card, a new badge: its one pulse is the deal's (§47) */}
-        <IndexBadge key={`${card.category}/${card.title}`} index={null} size="lg" />
+        <IndexBadge index={null} size="lg" />
         <Title lang="zh-TW" data-testid="table-title">
           {card.title}
         </Title>
