@@ -39,11 +39,23 @@ export function contentSecurityPolicy(scriptHashes: readonly string[]): string {
   ].join('; ')
 }
 
-/** The `_headers` file for the static assets: every path gets the page's headers */
+/**
+ * 2026-12-29 (docs/BOARD-PERF.md §46): the build's own files under /assets/, every name carrying a
+ * hash of its content, so a name means one file for good: kept by the browser a year without asking
+ * again. Everything else (index.html, sw.js, the manifest, the icons) keeps Cloudflare's default,
+ * asked again each time
+ */
+export const HASHED_ASSETS_CACHE = 'public, max-age=31536000, immutable'
+
+/**
+ * The `_headers` file for the static assets: every path gets the page's headers, and /assets/* its
+ * cache besides. Cloudflare applies every rule that matches a path, so /assets/* keeps the page's
+ * headers too: no header is in both rules (one in both would be joined with a comma)
+ */
 export function headersFile(scriptHashes: readonly string[]): string {
   const lines = Object.entries({
     ...BASE_HEADERS,
     'Content-Security-Policy': contentSecurityPolicy(scriptHashes),
   }).map(([name, value]) => `  ${name}: ${value}`)
-  return `/*\n${lines.join('\n')}\n`
+  return `/*\n${lines.join('\n')}\n\n/assets/*\n  Cache-Control: ${HASHED_ASSETS_CACHE}\n`
 }

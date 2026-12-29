@@ -41,18 +41,34 @@ export function shellFiles(bundle: Readonly<Record<string, BundleFile>>): string
 }
 
 /**
- * The worker's source: the template with `version` and `shell` in place of its placeholders. Throws
- * when the template has moved on from them, so a build never ships a worker that caches nothing new
+ * The worker's source: the template with `version`, `shell` and `files` (every file of the build
+ * under /assets/, §46) in place of its placeholders. Throws when the template has moved on from
+ * them, so a build never ships a worker that caches nothing new
  */
-export function serviceWorkerSource(template: string, version: string, shell: readonly string[]): string {
+export function serviceWorkerSource(
+  template: string,
+  version: string,
+  shell: readonly string[],
+  files: readonly string[],
+): string {
   const VERSION = "const VERSION = 'dev'"
   const SHELL = 'const SHELL = []'
-  if (!template.includes(VERSION) || !template.includes(SHELL)) {
+  const FILES = 'const FILES = []'
+  if (!template.includes(VERSION) || !template.includes(SHELL) || !template.includes(FILES)) {
     throw new Error('service-worker: scripts/pwa/sw.js no longer has its placeholders')
   }
   return template
     .replace(VERSION, `const VERSION = ${JSON.stringify(version)}`)
     .replace(SHELL, `const SHELL = ${JSON.stringify(shell)}`)
+    .replace(FILES, `const FILES = ${JSON.stringify(files)}`)
+}
+
+/** The build's files under /assets/, as the site serves them, sorted (§46) */
+export function assetFiles(fileNames: readonly string[]): string[] {
+  return fileNames
+    .filter((name) => name.startsWith('assets/'))
+    .sort()
+    .map((name) => `/${name}`)
 }
 
 /** A short name for the build: a hash of every file name in it (each carries its own content hash) */
@@ -69,7 +85,7 @@ export const serviceWorker = (): Plugin => ({
     const files = bundle as unknown as Record<string, BundleFile>
     const shell = shellFiles(files)
     const version = buildVersion(Object.keys(files))
-    const source = serviceWorkerSource(readFileSync(TEMPLATE, 'utf8'), version, shell)
+    const source = serviceWorkerSource(readFileSync(TEMPLATE, 'utf8'), version, shell, assetFiles(Object.keys(files)))
     this.emitFile({ type: 'asset', fileName: 'sw.js', source })
   },
 })

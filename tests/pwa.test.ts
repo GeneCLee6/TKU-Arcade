@@ -7,6 +7,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import template from '../scripts/pwa/sw.js?raw'
 import {
+  assetFiles,
   buildVersion,
   serviceWorkerSource,
   shellFiles,
@@ -16,16 +17,21 @@ import { contentSecurityPolicy } from '../shared/security-headers.ts'
 
 const ORIGIN = 'https://arcade.example'
 const SHELL = ['/assets/index-abc.js', '/assets/messages.en-def.js']
+/** Every file of the build under /assets/ (§46) */
+const FILES = [...SHELL, '/assets/KartPlay-x1.js', '/assets/three-k9.js']
+const ASSETS = 'tku-arcade-assets'
 
 type Listener = (event: Record<string, unknown>) => void
 
 /** The worker's global scope, Cache Storage and network, with what it did to them */
-function runWorker(network: (request: Request) => Promise<Response>) {
+function runWorker(network: (request: Request) => Promise<Response>, files: readonly string[] = FILES) {
   // The worker fetches its offline page by path, as a page would
   const fetchFor = (request: Request | string) =>
     network(typeof request === 'string' ? new Request(new URL(request, ORIGIN)) : request)
   const listeners = new Map<string, Listener>()
   const stores = new Map<string, Map<string, Response>>()
+  /** What each cache was asked to fetch with addAll */
+  const added: { cache: string; urls: string[] }[] = []
   const open = async (name: string) => {
     const store = stores.get(name) ?? new Map<string, Response>()
     stores.set(name, store)
@@ -37,8 +43,12 @@ function runWorker(network: (request: Request) => Promise<Response>) {
       put: async (request: Request | string, response: Response) =>
         void store.set(typeof request === 'string' ? new URL(request, ORIGIN).href : request.url, response),
       addAll: async (urls: string[]) => {
+        added.push({ cache: name, urls: [...urls] })
         for (const url of urls) store.set(new URL(url, ORIGIN).href, new Response(`kept ${url}`))
       },
+      keys: async () => [...store.keys()].map((url) => new Request(url)),
+      delete: async (request: Request | string) =>
+        store.delete(typeof request === 'string' ? new URL(request, ORIGIN).href : request.url),
     }
   }
   const caches = {
@@ -62,7 +72,7 @@ function runWorker(network: (request: Request) => Promise<Response>) {
     skipWaiting: vi.fn(),
     clients: { claim: vi.fn(async () => {}) },
   }
-  const source = serviceWorkerSource(template, 'v2', SHELL)
+  const source = serviceWorkerSource(template, 'v2', SHELL, files)
   new Function('self', 'caches', 'fetch', source)(self, caches, fetch)
 
   /** A lifecycle event; resolves once its waitUntil has */
@@ -80,7 +90,7 @@ function runWorker(network: (request: Request) => Promise<Response>) {
     listeners.get('fetch')!({ request: req, respondWith: (response: Promise<Response>) => (answer = response) })
     return answer === null ? null : ((await answer) as Response)
   }
-  return { self, stores, fetch, lifecycle, request, listeners }
+  return { self, stores, added, fetch, lifecycle, request, listeners }
 }
 
 const ok = (body: string, type = 'text/javascript') => {
@@ -104,7 +114,10 @@ describe('the service worker', () => {
     worker.stores.set('someone-else', new Map())
     await worker.lifecycle('install')
     const kept = [...worker.stores.get('tku-arcade-v2')!.keys()].map((url) => new URL(url).pathname)
-    expect(kept).toEqual(expect.arrayContaining(['/offline.html', '/icon-192.png', ...SHELL]))
+    expect(kept).toEqual(expect.arrayContaining(['/offline.html', '/icon-192.png']))
+    // The shell in the cache every version shares (§46)
+    const shared = [...worker.stores.get(ASSETS)!.keys()].map((url) => new URL(url).pathname)
+    expect(shared).toEqual(SHELL)
     const page = worker.stores.get('tku-arcade-v2')!.get(`${ORIGIN}/offline.html`)!
     expect(page.redirected).toBe(false)
     // With the site's policy still on it
@@ -113,8 +126,45 @@ describe('the service worker', () => {
     // A new version waits for the page's word; it never takes over by itself
     expect(worker.self.skipWaiting).not.toHaveBeenCalled()
     await worker.lifecycle('activate')
-    expect([...worker.stores.keys()].sort()).toEqual(['someone-else', 'tku-arcade-v2'])
+    expect([...worker.stores.keys()].sort()).toEqual(['someone-else', ASSETS, 'tku-arcade-v2'])
     expect(worker.self.clients.claim).toHaveBeenCalled()
+  })
+
+  // 2026-12-29 (docs/BOARD-PERF.md §46): a new deploy keeps what it shares with the last one
+  it('fetches at install only the shell’s files not kept already', async () => {
+    const worker = runWorker(async () => ok('<h1>offline</h1>', 'text/html'))
+    worker.stores.set(ASSETS, new Map([[`${ORIGIN}${SHELL[0]}`, ok('kept by the last version')]]))
+    await worker.lifecycle('install')
+    expect(worker.added.find((one) => one.cache === ASSETS)?.urls).toEqual([SHELL[1]])
+    expect(await worker.stores.get(ASSETS)!.get(`${ORIGIN}${SHELL[0]}`)!.clone().text()).toBe('kept by the last version')
+  })
+
+  it('on taking over keeps the files this build still has, from any version, and drops the rest', async () => {
+    const worker = runWorker(async () => ok('<h1>offline</h1>', 'text/html'))
+    const file = (path: string, body = path) => [`${ORIGIN}${path}`, ok(body)] as [string, Response]
+    // The shared cache, with a file of a build before this one
+    worker.stores.set(ASSETS, new Map([file('/assets/KartPlay-x1.js'), file('/assets/Old-q0.js')]))
+    // A worker from before §46 kept the build's files in its version's cache
+    worker.stores.set(
+      'tku-arcade-v1',
+      new Map([file('/assets/three-k9.js', 'three from v1'), file('/assets/Gone-z1.js'), file('/offline.html', 'old offline')]),
+    )
+    worker.stores.set('someone-else', new Map([file('/assets/Old-q0.js')]))
+    await worker.lifecycle('install')
+    await worker.lifecycle('activate')
+    expect([...worker.stores.keys()].sort()).toEqual(['someone-else', ASSETS, 'tku-arcade-v2'])
+    const shared = [...worker.stores.get(ASSETS)!.keys()].map((url) => new URL(url).pathname).sort()
+    expect(shared).toEqual(['/assets/KartPlay-x1.js', ...SHELL, '/assets/three-k9.js'].sort())
+    // Moved, not fetched again: served from the cache, the network never asked
+    worker.fetch.mockClear()
+    expect(await (await worker.request('/assets/three-k9.js'))!.text()).toBe('three from v1')
+    expect(await (await worker.request('/assets/KartPlay-x1.js'))!.text()).toBe('/assets/KartPlay-x1.js')
+    expect(worker.fetch).not.toHaveBeenCalled()
+    // Another site's cache is not ours to touch; the offline page is this version's
+    expect(worker.stores.get('someone-else')!.size).toBe(1)
+    expect(await (await worker.stores.get('tku-arcade-v2')!.get(`${ORIGIN}/offline.html`))!.clone().text()).toBe(
+      '<h1>offline</h1>',
+    )
   })
 
   it('takes over when the page says so, and on nothing else', () => {
@@ -169,7 +219,7 @@ describe('the service worker', () => {
     await worker.request('/assets/Gone-y2.js')
     answer = () => new Response('oops', { status: 500 })
     await worker.request('/assets/Broken-z3.js')
-    const kept = [...worker.stores.get('tku-arcade-v2')!.keys()].map((url) => new URL(url).pathname)
+    const kept = [...worker.stores.get(ASSETS)!.keys()].map((url) => new URL(url).pathname)
     expect(kept).toEqual(['/assets/KartPlay-x1.js'])
     // A range (a sound's) is the browser's own business
     expect(await worker.request('/assets/engine-a.wav', { headers: { range: 'bytes=0-' } })).toBeNull()
@@ -223,10 +273,17 @@ describe('the build', () => {
   })
 
   it('fills in the template, and refuses one that has lost its placeholders', () => {
-    const source = serviceWorkerSource(template, 'abc', ['/assets/x.js'])
+    const source = serviceWorkerSource(template, 'abc', ['/assets/x.js'], ['/assets/x.js', '/assets/y.js'])
     expect(source).toContain('const VERSION = "abc"')
     expect(source).toContain('const SHELL = ["/assets/x.js"]')
-    expect(() => serviceWorkerSource('// nothing here', 'abc', [])).toThrow(/placeholders/)
+    expect(source).toContain('const FILES = ["/assets/x.js","/assets/y.js"]')
+    expect(() => serviceWorkerSource('// nothing here', 'abc', [], [])).toThrow(/placeholders/)
+  })
+
+  it('lists the build’s files under /assets/ for the worker, and nothing else of it', () => {
+    expect(
+      assetFiles(['index.html', 'assets/b-2.js', 'sw.js', 'assets/a-1.css', '_headers', 'manifest.webmanifest']),
+    ).toEqual(['/assets/a-1.css', '/assets/b-2.js'])
   })
 
   it('needs nothing more of the Content-Security-Policy than the worker and manifest from this site', () => {
