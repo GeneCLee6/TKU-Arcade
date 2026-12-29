@@ -13,6 +13,13 @@
 //   probe        (`--probe-only`: just these) a bare node put into the room and taken out, style brought up to date (in the page)
 //   emote, chat  the style forced right after an arrival came in
 //   … all style  all the page's style time (CDP RecalcStyleDuration) in the window after each one
+//
+// 2026-12-29 (docs/BOARD-PERF.md §44): `--screen fhd`, 1920x1080, mouse, the CPU not slowed (the
+// owner's screen). And for each emote, the frame it arrives in, as the person sees it:
+//   emote longest frame   the longest gap between two frames in the 1.5 s after it was sent
+//   emote script 1.8 s    all the page's script time (CDP ScriptDuration) in the window after it
+//   emote task 1.8 s      all the page's main-thread time (CDP TaskDuration) in that window
+// `--profile` also takes a CPU profile over the emotes and prints the functions most of it went to
 import { chromium, type Browser, type BrowserContext, type CDPSession, type Page } from '@playwright/test'
 
 const args = process.argv.slice(2)
@@ -22,13 +29,15 @@ const option = (name: string, fallback: string) => {
 }
 const base = option('base', 'http://localhost:5281')
 const count = Number(option('count', '20'))
-const screen = option('screen', 'phone') as 'phone' | 'desktop'
+const screen = option('screen', 'phone') as 'phone' | 'desktop' | 'fhd'
+const profile = args.includes('--profile')
 const plain = args.filter((arg, index) => !arg.startsWith('--') && !args[index - 1]?.startsWith('--'))
 const probeOnly = args.includes('--probe-only')
 const games = (plain[0] ?? 'promotion,holdem,kart').split(',')
 
 const SCREENS = {
   desktop: { options: { viewport: { width: 1280, height: 720 } }, cpu: 1 },
+  fhd: { options: { viewport: { width: 1920, height: 1080 } }, cpu: 1 },
   phone: {
     options: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true },
     cpu: 4,
@@ -36,6 +45,28 @@ const SCREENS = {
 } as const
 
 type Styled = { at: number; ms: number }[]
+
+/** Runs in the measured page: every frame's time, to find the longest after an arrival */
+function frames() {
+  const w = window as unknown as { __frames: number[] }
+  w.__frames = []
+  const tick = (now: number) => {
+    w.__frames.push(now)
+    if (w.__frames.length > 20_000) w.__frames.splice(0, 10_000)
+    requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+}
+
+/** The longest gap between two frames in the 1.5 s after `from` (ms) */
+async function longestFrame(page: Page, from: number): Promise<number> {
+  return page.evaluate((start) => {
+    const list = (window as unknown as { __frames: number[] }).__frames.filter((at) => at >= start && at < start + 1500)
+    let longest = 0
+    for (let i = 1; i < list.length; i++) longest = Math.max(longest, list[i] - list[i - 1])
+    return longest
+  }, from)
+}
 
 /** Runs in the measured page: each batch of added nodes, its style forced and timed */
 function watch() {
@@ -78,8 +109,33 @@ const now = (page: Page) => page.evaluate(() => performance.now())
 
 /** The page's style time so far (ms), all of it: what the browser did besides the forced one */
 async function styleTime(cdp: CDPSession): Promise<number> {
+  return (await times(cdp)).style
+}
+
+/** The page's style, script and main-thread time so far (ms) */
+async function times(cdp: CDPSession): Promise<{ style: number; script: number; task: number }> {
   const { metrics } = (await cdp.send('Performance.getMetrics')) as { metrics: { name: string; value: number }[] }
-  return (metrics.find((one) => one.name === 'RecalcStyleDuration')?.value ?? 0) * 1000
+  const of = (name: string) => (metrics.find((one) => one.name === name)?.value ?? 0) * 1000
+  return { style: of('RecalcStyleDuration'), script: of('ScriptDuration'), task: of('TaskDuration') }
+}
+
+type ProfileNode = { id: number; callFrame: { functionName: string; url: string; lineNumber: number }; children?: number[] }
+
+/** The functions a CPU profile spent the most of its own time in */
+function topFunctions(result: { nodes: ProfileNode[]; samples: number[]; timeDeltas: number[] }): string[] {
+  const self = new Map<string, number>()
+  const byId = new Map(result.nodes.map((node) => [node.id, node]))
+  result.samples.forEach((id, index) => {
+    const frame = byId.get(id)?.callFrame
+    if (!frame) return
+    const key = `${frame.functionName || '(anonymous)'} ${frame.url.replace(/^.*\//, '')}:${frame.lineNumber + 1}`
+    self.set(key, (self.get(key) ?? 0) + (result.timeDeltas[index] ?? 0) / 1000)
+  })
+  return [...self.entries()]
+    .filter(([key]) => !/^\((idle|program|garbage collector)\)/.test(key))
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 12)
+    .map(([key, ms]) => `${ms.toFixed(1).padStart(7)} ms  ${key}`)
 }
 
 /**
@@ -134,6 +190,7 @@ async function room(browser: Browser, game: string): Promise<void> {
   await guest.page.getByTestId('emote-toggle').waitFor({ timeout: 20_000 })
   await host.page.bringToFront()
   await host.page.evaluate(watch)
+  await host.page.evaluate(frames)
   await host.page.waitForTimeout(2000)
 
   const cdp = host.cdp!
@@ -147,19 +204,53 @@ async function room(browser: Browser, game: string): Promise<void> {
 
   const emotes: number[] = []
   const emoteWindows: number[] = []
+  const emoteFrames: number[] = []
+  const emoteScripts: number[] = []
+  const emoteTasks: number[] = []
+  // A frame with nothing arriving, for comparison: the room left alone as long
+  const quietFrames: number[] = []
+  const quietScripts: number[] = []
+  for (let round = 0; round < Math.min(count, 5); round++) {
+    const from = await now(host.page)
+    const before = await times(cdp)
+    await host.page.waitForTimeout(1800)
+    quietScripts.push((await times(cdp)).script - before.script)
+    quietFrames.push(await longestFrame(host.page, from))
+  }
+  if (profile) {
+    await cdp.send('Profiler.enable')
+    await cdp.send('Profiler.setSamplingInterval', { interval: 100 })
+    await cdp.send('Profiler.start')
+  }
   for (let round = 0; round < count; round++) {
     const from = await now(host.page)
-    const before = await styleTime(cdp)
+    const before = await times(cdp)
     await guest.page.getByTestId('emote-toggle').click({ timeout: 3000 }).catch(() => {})
     await guest.page.locator('#room-reactions button').nth(round % 4).click({ timeout: 3000 }).catch(() => {})
     // Six in ten seconds at most (shared/social.ts)
     await host.page.waitForTimeout(1800)
-    emoteWindows.push((await styleTime(cdp)) - before)
+    const after = await times(cdp)
+    emoteWindows.push(after.style - before.style)
+    emoteScripts.push(after.script - before.script)
+    emoteTasks.push(after.task - before.task)
+    emoteFrames.push(await longestFrame(host.page, from))
     const ms = await arrival(host.page, from)
     if (ms !== null) emotes.push(ms)
   }
   line(game, 'emote', emotes)
   line(game, 'emote all style 1.8 s', emoteWindows)
+  line(game, 'emote longest frame', emoteFrames)
+  line(game, 'emote script 1.8 s', emoteScripts)
+  line(game, 'emote task 1.8 s', emoteTasks)
+  line(game, 'quiet longest frame', quietFrames)
+  line(game, 'quiet script 1.8 s', quietScripts)
+  if (profile) {
+    const { profile: result } = (await cdp.send('Profiler.stop')) as {
+      profile: { nodes: ProfileNode[]; samples: number[]; timeDeltas: number[] }
+    }
+    console.log(`         ${game}: where the emotes' time went (self time, all ${count} together)`)
+    for (const entry of topFunctions(result)) console.log(`         ${entry}`)
+  }
 
   // On a phone (and in the kart's lobby) the chat is behind a button: open, its lines come into the room
   await openChat(guest.page)
