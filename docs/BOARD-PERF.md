@@ -1741,6 +1741,28 @@ npm run perf:census -- --games spectrum,odd-word,holdem,kite --taps 0 --shot sho
 
 **已決定（擁有者 2026-12-29）**：維持現狀。分支 `perf/fitzoom-headroom` 保留，不合併。
 
+## 44. 換語言時電腦玩家的名字立刻換；等待室 3D 被叫醒時 CSS 也一起恢復（2026-12-29，`fix/bot-names-quiet-wake`）
+
+**背景**：#306、#308、#310 合併後的審查找到兩個小問題，都不改外觀。
+
+**改了什麼**
+- **換語言時電腦玩家的名字立刻換**（`src/pages/RoomPage.tsx`）：
+  - 遊戲畫面拿到的電腦玩家名字，是 `parts` 裡 `withBotNames` 依目前語言取的。
+  - `parts` 的依賴清單原本沒有語言，所以換語言後畫面雖然重畫，`parts` 沒有重算，名字要等房間下一次變動才換。§40 把 `timers` 移出依賴清單後，這段時間可能更長，例如暫停或等對手時。
+  - 現在 `RoomPage` 用 `useLanguage()` 讀目前語言，傳給 `withBotNames(view, language)`，語言也進了依賴清單。`withBotNames` 的 WeakMap 連語言一起記，語言不同就重新命名。只在換語言時多重算一次，其他時候照 §40 沿用沒變的成員。
+- **3D 被叫醒時 CSS 也恢復**（`lobbyPacing.ts` 的 `QuietWatch.onWake`、`useLobbyQuiet.ts`）：
+  - §42 的 watch 被 3D 舞台的 `set`（有人入座、選車、準備）叫醒時，只更新了時間，頁面的 `quiet` 沒清掉，所以 3D 恢復全速，掃光、火花、按鈕光暈還停著，要等下一次輸入或房間變動。
+  - 現在 watch 每次被叫醒都會通知訂閱者。`useLobbyQuiet` 訂閱它，不論誰叫醒，CSS 都一起恢復並重新等 30 秒。輸入、切回分頁、房間變化也都改走 `watch.wake()`。
+
+**測試**
+- `tests/pages/RoomPage.test.tsx`：房裡有電腦玩家（白鷺），遊戲進行中換成中文，遊戲畫面拿到的名字立刻是「白鷺（電腦）」，換回英文又是「Egret (CPU)」。修正前這個測試會失敗。
+- `tests/kart/lobbyQuiet.test.tsx`：
+  - `onWake` 每次叫醒都通知，取消後不再通知。
+  - 閒置後從別處叫醒 watch，`quiet` 立刻變回 false，之後再等完整的 30 秒。修正前這個測試會失敗。
+  - 卸下後不再聽 watch（叫醒也不會排新的計時器）。
+
+這次沒有量測：兩項都只在換語言、或 3D 被叫醒的那一刻多做一點事。
+
 ## 45. 表情到達那一幀：電腦 1080p 量過，不用改；房間的 `:has()` 已在 #208 處理（2026-12-29，`perf/room-emote-frame`，只改量測工具）
 
 NEXT §5 列的兩項房間順暢度問題：`:has()` 讓 `main` 裡節點進出多算樣式（§10.4），和表情到達那一幀約 100 ms（§6.4）。這次在擁有者的 1920×1080 上量，兩項都已經不在，不改程式。

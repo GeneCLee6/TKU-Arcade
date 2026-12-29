@@ -15,7 +15,6 @@ export function useLobbyQuiet(roomKey: string): { watch: QuietWatch; quiet: bool
   const [watch] = useState(createQuietWatch)
   const [quiet, setQuiet] = useState(false)
   const quietNow = useRef(false)
-  const wakeRef = useRef<() => void>(() => watch.wake())
 
   useEffect(() => {
     let timer = 0
@@ -31,15 +30,16 @@ export function useLobbyQuiet(roomKey: string): { watch: QuietWatch; quiet: bool
         } else arm()
       }, Math.max(0, left))
     }
-    const wake = () => {
-      watch.wake()
+    // 2026-12-29 (docs/BOARD-PERF.md §44): whoever wakes the watch (an input here, the 3D when a
+    // racer comes, goes, picks or gets ready), the CSS comes back with it
+    const stopListening = watch.onWake(() => {
       if (quietNow.current) {
         quietNow.current = false
         setQuiet(false)
         arm()
       }
-    }
-    wakeRef.current = wake
+    })
+    const wake = () => watch.wake()
     for (const type of INPUTS) window.addEventListener(type, wake, { capture: true, passive: true })
     const onVisible = () => {
       if (!document.hidden) wake()
@@ -55,6 +55,7 @@ export function useLobbyQuiet(roomKey: string): { watch: QuietWatch; quiet: bool
     }, PAD_EVERY_MS)
     arm()
     return () => {
+      stopListening()
       window.clearTimeout(timer)
       window.clearInterval(pads)
       for (const type of INPUTS) window.removeEventListener(type, wake, { capture: true })
@@ -64,8 +65,8 @@ export function useLobbyQuiet(roomKey: string): { watch: QuietWatch; quiet: bool
 
   // Something in the room changed: someone came or went, sat, picked, got ready, the options
   useEffect(() => {
-    wakeRef.current()
-  }, [roomKey])
+    watch.wake()
+  }, [watch, roomKey])
 
   return { watch, quiet }
 }
