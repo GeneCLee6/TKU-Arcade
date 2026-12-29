@@ -573,17 +573,22 @@ test.describe('a gamepad (simulated: a real pad cannot be tested headless)', () 
 test.describe('remapping keys', () => {
   test.use({ locale: 'en-US', viewport: { width: 1280, height: 720 } })
 
-  /** Gets up to speed, holds `key` while steering, and says whether the car was drifting */
+  /**
+   * Gets up to speed, holds `key` while steering, and says whether the car drifted within half a
+   * second of race. 2026-12-29: on the test's clock (kartClock.ts, `manualClock` before the page
+   * loads): half a second of the wall clock was sometimes too few steps on a busy machine
+   */
   async function driftsWith(page: Page, key: string) {
     await page.keyboard.down('ArrowUp')
-    await expect.poll(() => speedOf(page), LONG).toBeGreaterThan(15)
+    expect(await stepUntil(page, (state) => Math.hypot(state.vx, state.vz) > 15)).toBe(true)
     await page.keyboard.down('ArrowRight')
     await page.keyboard.down(key)
-    await page.waitForTimeout(500)
-    const { drifting } = (await reading(page)).state
+    const drifting = await stepUntil(page, (state) => state.drifting, 30)
     await page.keyboard.up(key)
     await page.keyboard.up('ArrowRight')
     await page.keyboard.up('ArrowUp')
+    // Out of the drift before the next drive: the race stands still between the test's steps
+    expect(await stepUntil(page, (state) => !state.drifting, 240)).toBe(true)
     return drifting
   }
 
@@ -593,6 +598,7 @@ test.describe('remapping keys', () => {
     // Three drives and two reloads with a software renderer
     test.setTimeout(120_000)
     const errors = watchConsole(page)
+    await manualClock(page)
     await openSpike(page)
     await page.getByRole('button', { name: 'Controls' }).click()
     await expect(page.getByRole('heading', { name: 'Controls' })).toBeFocused()
@@ -642,6 +648,7 @@ test.describe('remapping keys', () => {
       })
     })
     const errors = watchConsole(page)
+    await manualClock(page)
     await openSpike(page)
     await page.getByRole('button', { name: 'Controls' }).click()
     await page.getByRole('button', { name: 'Drift, Keyboard 1: Z' }).click()

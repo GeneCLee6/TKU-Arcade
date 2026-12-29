@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type CDPSession, type Page } from '@playwright/test'
+import { manualClock, step, stepUntil } from './kartClock.ts'
 
 // Touch controls (owner 2026-11-17; docs/ARCHITECTURE.md §4.25): a phone drives with buttons on the
 // screen. Real touches through the Chrome DevTools Protocol, several fingers at once, on two phone
@@ -320,36 +321,44 @@ test.describe('the drift by touch, the settings and the keyboard', () => {
   test('hold drift and steer, let go, steer back, tap gas: an instant boost', async ({ page }) => {
     test.setTimeout(90_000)
     // The test yard, room to drift in circles. The automatic throttle: the engine runs once a button
-    // has been pressed
+    // has been pressed. 2026-12-29: on the test's clock (kartClock.ts): the drift held 700 ms of the
+    // wall clock was sometimes not deep enough on a busy machine, and the slide-out's window is half
+    // a second of race. Each step now is the race's own, however slowly the page draws
+    await manualClock(page)
     await openTrial(page, 'en', undefined, '/kart/spike')
     const fingers = new Fingers(await page.context().newCDPSession(page))
-    const speed = async () => {
-      const { state } = await reading(page)
-      return Math.hypot(state.vx, state.vz)
+    // A press and a release a few steps apart: both seen by the race, as a finger's tap is
+    const tap = async (id: number, at: Point) => {
+      await fingers.down(id, at)
+      await step(page, 3)
+      await fingers.up(id)
     }
-    await fingers.tap(1, await centre(page, 'kart-touch-gas'))
-    await expect.poll(speed, { timeout: 30_000 }).toBeGreaterThan(20)
+    await tap(1, await centre(page, 'kart-touch-gas'))
+    expect(await stepUntil(page, (state) => Math.hypot(state.vx, state.vz) > 20)).toBe(true)
     // Hold DRIFT with the steering: the right thumb holds no gas, the drift keeps it on
     await fingers.down(2, await centre(page, 'kart-touch-right'))
     await fingers.down(3, await centre(page, 'kart-touch-drift'))
-    await expect.poll(async () => (await reading(page)).state.drifting).toBe(true)
-    await page.waitForTimeout(700)
-    // Deep enough by now: the HUD says the instant boost is earned, and nothing has fired
+    expect(await stepUntil(page, (state) => state.drifting)).toBe(true)
+    // Deep enough: the HUD says the instant boost is earned, and nothing has fired
+    expect(await stepUntil(page, (state) => state.burstReady === true)).toBe(true)
+    await step(page, 1)
     await expect(page.getByTestId('kart-dash')).toHaveAttribute('data-state', '1')
     expect((await reading(page)).state.miniSeconds).toBe(0)
     const gas = await centre(page, 'kart-touch-gas')
     const left = await centre(page, 'kart-touch-left')
     // Let go of DRIFT: the kart slides out
     await fingers.up(3)
-    await expect.poll(async () => (await reading(page)).state.slideDirection).toBe(1)
+    expect(await stepUntil(page, (state) => state.slideDirection === 1, 60)).toBe(true)
     // The steering thumb slides across: the counter-steer, which only pulls the kart straight
     // (owner, 2026-11-17: it must not boost by itself). The automatic throttle lets go while the
     // instant boost waits, the HUD says to tap, and a tap of GAS is the fresh press that fires it
     await fingers.move(2, left)
-    await fingers.tap(4, gas)
-    await expect.poll(async () => (await reading(page)).state.miniSeconds).toBeGreaterThan(0)
+    await step(page, 2)
+    await tap(4, gas)
+    expect(await stepUntil(page, (state) => state.miniSeconds > 0, 30)).toBe(true)
     // 2026-11-18: the callout goes by the timing of the tap: good (an instant boost), or perfect if
     // the fingers were quick, or late if the kart had straightened first
+    await step(page, 1)
     await expect(page.getByTestId('kart-callout')).toHaveAttribute(
       'data-kind',
       /^(release|perfect|late)$/,

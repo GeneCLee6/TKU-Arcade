@@ -39,6 +39,8 @@ export interface KartStateReading {
   releaseWindow: number
   throttleHeld: boolean
   miniSeconds: number
+  /** A drift deep enough for the instant boost (shared/kart/physics.ts) */
+  burstReady?: boolean
 }
 
 interface Hook {

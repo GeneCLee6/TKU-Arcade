@@ -190,7 +190,7 @@
 - 社交：卡丁車房間仍是角落浮鈕；多款桌遊座位卡沒標 `data-social-seat`；名片數字是自稱（F1 後改伺服器）（#181）。
 - 連線：重送只在 30 s 內，聊天與 `set_look` 沒編號；卡丁車比賽中斷線那段名次不補（#149、#153）。
 - 電腦玩家：文字類五款沒有電腦；放風箏、宮燈點點、默契牌局電腦的判斷簡化（#158）。
-- 測試：`kart-characters`、`kart-driver-skin`、`kart-intro-sync` 仍有固定秒數等待，`kart-podium` 沒有測試時鐘；別的 agent 同時跑卡丁車 e2e 時長模擬測試會逾時。
+- 測試：`kart-characters`、`kart-driver-skin` 的手勢截圖仍等固定秒數（要 `__kartSpike` 回報手勢播了幾秒才能改），`kart-podium` 沒有測試時鐘；`kart-intro-sync` 的延遲與忙碌是刻意模擬的，不算固定等待。別的 agent 同時跑卡丁車 e2e 時，長模擬測試會逾時（CPU 被搶，不是等待寫死）。2026-12-29 已修：`playToResult` 的競態、sweep 宮燈點點的靜止門檻、手機 44 px 先取整、driver-skin 的幀率只記錄、spike 換鍵漂移與觸控瞬間加速改用測試時鐘。
 
 **卡丁車**
 
