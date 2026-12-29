@@ -90,6 +90,8 @@ describe('worker', () => {
         () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }),
         () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html; charset=utf-8' } }),
         () => new Response('missing', { status: 404 }),
+        // Asked again with index.html's ETag: the fallback's 304, the page's type on it
+        () => new Response(null, { status: 304, headers: { 'content-type': 'text/html', etag: '"page"' } }),
       ]) {
         const res = await handleRequest(new Request('https://x/assets/does-not-exist-zz9.js'), assets(fallback))
         expect(res.status).toBe(404)

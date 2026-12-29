@@ -288,6 +288,11 @@ echo "$KEY"   # 自己記下來，在 /stats 貼上一次，那個瀏覽器會�
 | R2 Class A（寫入類） | 1,000,000 | 每月 |
 | R2 Class B（讀取類） | 10,000,000 | 每月 |
 
+**`/assets/*` 也算 Workers 請求**（2026-12-29，`docs/BOARD-PERF.md` §49）：
+- `/assets/*` 走 `run_worker_first`：Worker 先處理，讓不存在的檔名回 404，而不是 index.html 加一年快取。所以每個沒有命中快取的 asset 請求，都算一次 Worker 請求。
+- 冷快取（第一次來、清過快取）的首屏大約多 30 次。免費方案每天 10 萬次，大約等於 3,000 次冷快取首屏。
+- 熱快取（瀏覽器的一年 immutable）和 service worker 命中的請求不會到 Cloudflare，不算。
+
 每天的額度取「昨天」與「今天到目前」較高的那天（cron 在 UTC 19:00 跑，今天才過八成）。改用付費方案時設 var `COST_PLAN=paid`（`wrangler.jsonc` 頂層 `vars`，或 `--var COST_PLAN:paid`），改對照每月內含量。額度數字在 `shared/usage.ts`，Cloudflare 改價時改那裡。
 
 ### 13.1 打開（擁有者，一次）

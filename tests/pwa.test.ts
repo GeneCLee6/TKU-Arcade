@@ -12,6 +12,7 @@ import {
   serviceWorkerSource,
   shellFiles,
   type BundleFile,
+  withPageVersion,
 } from '../scripts/pwa/serviceWorker.ts'
 import { contentSecurityPolicy } from '../shared/security-headers.ts'
 
@@ -139,22 +140,32 @@ describe('the service worker', () => {
     expect(await worker.stores.get(ASSETS)!.get(`${ORIGIN}${SHELL[0]}`)!.clone().text()).toBe('kept by the last version')
   })
 
-  it('on taking over keeps the files this build still has, from any version, and drops the rest', async () => {
+  it('on taking over keeps the files this build or the last one has, from any version, and drops the rest', async () => {
     const worker = runWorker(async () => ok('<h1>offline</h1>', 'text/html'))
     const file = (path: string, body = path) => [`${ORIGIN}${path}`, ok(body)] as [string, Response]
     // The shared cache, with a file of a build before this one
     worker.stores.set(ASSETS, new Map([file('/assets/KartPlay-x1.js'), file('/assets/Old-q0.js')]))
-    // A worker from before §46 kept the build's files in its version's cache
+    // The last version: its record of its files (§50), and files kept in its own cache (before §46)
     worker.stores.set(
       'tku-arcade-v1',
-      new Map([file('/assets/three-k9.js', 'three from v1'), file('/assets/Gone-z1.js'), file('/offline.html', 'old offline')]),
+      new Map([
+        file('/assets/three-k9.js', 'three from v1'),
+        file('/assets/Gone-z1.js'),
+        file('/assets/Never-n1.js'),
+        file('/offline.html', 'old offline'),
+        [`${ORIGIN}/sw-files.json`, Response.json(['/assets/three-k9.js', '/assets/Gone-z1.js', '/assets/LastOnly-l1.js'])],
+      ]),
     )
+    worker.stores.get(ASSETS)!.set(...file('/assets/LastOnly-l1.js'))
     worker.stores.set('someone-else', new Map([file('/assets/Old-q0.js')]))
     await worker.lifecycle('install')
     await worker.lifecycle('activate')
     expect([...worker.stores.keys()].sort()).toEqual(['someone-else', ASSETS, 'tku-arcade-v2'])
     const shared = [...worker.stores.get(ASSETS)!.keys()].map((url) => new URL(url).pathname).sort()
-    expect(shared).toEqual(['/assets/KartPlay-x1.js', ...SHELL, '/assets/three-k9.js'].sort())
+    // This build's, and the last one's for a tab of it still open: not Old-q0 (neither), nor Never-n1
+    expect(shared).toEqual(
+      ['/assets/Gone-z1.js', '/assets/KartPlay-x1.js', '/assets/LastOnly-l1.js', ...SHELL, '/assets/three-k9.js'].sort(),
+    )
     // Moved, not fetched again: served from the cache, the network never asked
     worker.fetch.mockClear()
     expect(await (await worker.request('/assets/three-k9.js'))!.text()).toBe('three from v1')
@@ -165,6 +176,37 @@ describe('the service worker', () => {
     expect(await (await worker.stores.get('tku-arcade-v2')!.get(`${ORIGIN}/offline.html`))!.clone().text()).toBe(
       '<h1>offline</h1>',
     )
+  })
+
+  // 2026-12-29 (docs/BOARD-PERF.md §50)
+  it('keeps the record of its files in its own cache at install', async () => {
+    const worker = runWorker(async () => ok('<h1>offline</h1>', 'text/html'))
+    await worker.lifecycle('install')
+    const record = worker.stores.get('tku-arcade-v2')!.get(`${ORIGIN}/sw-files.json`)!
+    expect(await record.clone().json()).toEqual(FILES)
+    // Not something the site serves: the worker leaves the address alone
+    expect(await worker.request('/sw-files.json')).toBeNull()
+  })
+
+  it('drops nothing of the shared cache after a last version that left no record', async () => {
+    const worker = runWorker(async () => ok('<h1>offline</h1>', 'text/html'))
+    worker.stores.set(ASSETS, new Map([[`${ORIGIN}/assets/Old-q0.js`, ok('old')]]))
+    worker.stores.set('tku-arcade-v1', new Map([[`${ORIGIN}/assets/three-k9.js`, ok('three')]]))
+    await worker.lifecycle('install')
+    await worker.lifecycle('activate')
+    const shared = [...worker.stores.get(ASSETS)!.keys()].map((url) => new URL(url).pathname).sort()
+    expect(shared).toEqual(['/assets/Old-q0.js', ...SHELL, '/assets/three-k9.js'].sort())
+    expect(worker.stores.has('tku-arcade-v1')).toBe(false)
+  })
+
+  it('says which build it is, on the port it was asked on, and takes over for nothing else', () => {
+    const worker = runWorker(offline)
+    const port = { postMessage: vi.fn() }
+    worker.listeners.get('message')!({ data: { type: 'version' }, ports: [port] })
+    expect(port.postMessage).toHaveBeenCalledWith('v2')
+    // No port, no answer, no error
+    worker.listeners.get('message')!({ data: { type: 'version' } })
+    expect(worker.self.skipWaiting).not.toHaveBeenCalled()
   })
 
   it('takes over when the page says so, and on nothing else', () => {
@@ -239,7 +281,7 @@ describe('the build', () => {
     more: Partial<Extract<BundleFile, { type: 'chunk' }>> = {},
   ): BundleFile => ({ type: 'chunk', fileName, isEntry: false, imports: [], facadeModuleId: null, ...more })
 
-  it('puts the entry, what it imports, their styles and the two languages in the shell', () => {
+  it('puts the entry, what it imports, their styles, the two languages and the update offer in the shell', () => {
     const bundle: Record<string, BundleFile> = {
       'assets/index-a.js': chunk('assets/index-a.js', {
         isEntry: true,
@@ -255,9 +297,14 @@ describe('the build', () => {
         facadeModuleId: '/repo/src/i18n/messages.zh-TW.ts',
       }),
       'assets/KartPlay-f.js': chunk('assets/KartPlay-f.js', { facadeModuleId: '/repo/src/kart/bots/KartPlay.tsx' }),
+      // §50: the "new version" offer, which a tab of the last build loads after the deploy
+      'assets/UpdatePrompt-g.js': chunk('assets/UpdatePrompt-g.js', {
+        facadeModuleId: 'C:\\dev\\arcade\\src\\components\\UpdatePrompt.tsx',
+      }),
       'index.html': { type: 'asset', fileName: 'index.html' },
     }
     expect(shellFiles(bundle)).toEqual([
+      '/assets/UpdatePrompt-g.js',
       '/assets/index-a.js',
       '/assets/index-c.css',
       '/assets/messages.en-d.js',
@@ -278,6 +325,13 @@ describe('the build', () => {
     expect(source).toContain('const SHELL = ["/assets/x.js"]')
     expect(source).toContain('const FILES = ["/assets/x.js","/assets/y.js"]')
     expect(() => serviceWorkerSource('// nothing here', 'abc', [], [])).toThrow(/placeholders/)
+  })
+
+  it('writes the build’s version into the page’s head, and refuses a page without one', () => {
+    expect(withPageVersion('<html><head><title>x</title></head><body></body></html>', 'abc')).toBe(
+      '<html><head><title>x</title>  <meta name="sw-version" content="abc" />\n  </head><body></body></html>',
+    )
+    expect(() => withPageVersion('<html></html>', 'abc')).toThrow(/head/)
   })
 
   it('lists the build’s files under /assets/ for the worker, and nothing else of it', () => {
