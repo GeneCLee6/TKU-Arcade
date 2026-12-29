@@ -15,7 +15,7 @@ import { TopBar } from '../components/TopBar.tsx'
 import { gameScreen, prefetchScreen } from '../games/screens.ts'
 import type { RulesEdition } from '../lib/rulesDoc.ts'
 import { loadGameDetails, useGameDetails } from '../i18n/gameDetails.ts'
-import { useT } from '../i18n/useT.ts'
+import { useLanguage, useT } from '../i18n/useT.ts'
 import { ChatDraft, unreadCount } from '../lib/chatState.ts'
 import { gameTitle } from '../lib/gameTitle.ts'
 import { useAccount } from '../lib/account.ts'
@@ -307,6 +307,9 @@ function RoomSession({ id, name, title, members, keepWaiting, keepGame, kart }: 
   const joinedView = joined?.view ?? null
   const joinedYou = joined?.you ?? ''
   const chatLocked = joinedView?.game?.chatLocked ?? false
+  // 2026-12-29 (docs/BOARD-PERF.md §44): the computer members' names are in the page's language
+  // (memberName.ts): a switch names them anew at once, not at the room's next change
+  const language = useLanguage()
   const {
     timers,
     sit,
@@ -331,7 +334,7 @@ function RoomSession({ id, name, title, members, keepWaiting, keepGame, kart }: 
         ? null
         : {
             // Computer members by the names people read (the screens show `member.name` as it is)
-            view: withBotNames(joinedView),
+            view: withBotNames(joinedView, language),
             you: joinedYou,
             onSit: sit,
             onCover: cover,
@@ -347,8 +350,8 @@ function RoomSession({ id, name, title, members, keepWaiting, keepGame, kart }: 
             actFor,
             onLeave: leave,
           },
-    [joinedView, joinedYou, sit, cover, kick, transfer, dissolve, reopen, rematch, act, unsent, realtime,
-      setLook, actFor, leave],
+    [joinedView, joinedYou, language, sit, cover, kick, transfer, dissolve, reopen, rematch, act, unsent,
+      realtime, setLook, actFor, leave],
   )
   // 2026-12-23: the chat beside the parts, not in them (components/roomChat.ts): a message draws the
   // chat panel and the dock's count, not the game's screen

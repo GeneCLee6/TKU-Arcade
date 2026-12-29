@@ -104,14 +104,25 @@ export interface QuietWatch {
   wake(): void
   /** How long it has been quiet at `now`, ms (performance.now()) */
   quietMs(now: number): number
+  /**
+   * 2026-12-29 (docs/BOARD-PERF.md §44): told of every wake, whoever woke it (the 3D's `set` too),
+   * so that the page's CSS comes back with the 3D. Returns how to stop being told
+   */
+  onWake(listener: () => void): () => void
 }
 
 export function createQuietWatch(clock: () => number = () => performance.now()): QuietWatch {
   let activeAt = clock()
+  const listeners = new Set<() => void>()
   return {
     wake() {
       activeAt = clock()
+      for (const listener of listeners) listener()
     },
     quietMs: (now) => now - activeAt,
+    onWake(listener) {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
+    },
   }
 }

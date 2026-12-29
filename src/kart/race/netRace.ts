@@ -803,6 +803,13 @@ export function createRaceNet(options: RaceNetOptions): RaceNet {
         look.gesture = gesture || undefined
         drawnKarts[index] = drawn
       }
+      // 2026-12-29 (docs/KART-PERF.md §76): a racer who has gone is not kept for the rest of the race.
+      // Only what is drawn: one back later gets a fresh object, written in full as above
+      if (drawnBySeat.size > poses.length) {
+        for (const seat of drawnBySeat.keys()) {
+          if (!poses.some((pose) => pose.seat === seat)) drawnBySeat.delete(seat)
+        }
+      }
       return drawnKarts
     },
     adjust,
