@@ -203,28 +203,9 @@ export function HomePage() {
               onListPublicly={setListPublicly}
               onNewRoom={handleNewRoom}
               joinKey={visit}
-              who={
-                <>
-                  {account !== null ? (
-                    <>
-                      <span>{t('account.playingAs', { name: account.name })}</span>
-                      <AccountControl />
-                    </>
-                  ) : (
-                    nickname !== null && (
-                      <>
-                        <span>{t('lobby.playingAs', { name: nickname })}</span>
-                        <Button $variant="ghost" $size="sm" onClick={() => setAsking({ gameId: null })}>
-                          {t('lobby.changeNickname')}
-                        </Button>
-                      </>
-                    )
-                  )}
-                  {profile}
-                  {account === null && <AccountControl />}
-                  <InstallApp />
-                </>
-              }
+              accountName={account?.name ?? null}
+              nickname={nickname}
+              onChangeNickname={() => setAsking({ gameId: null })}
             />
           </Suspense>
         </ConsoleFrame>

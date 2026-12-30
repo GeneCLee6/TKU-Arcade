@@ -51,7 +51,7 @@ test.describe('the console lobby at 1920 x 1080', () => {
     const home = page.getByTestId('console-home')
     await home.locator('[aria-current]').focus()
     await page.keyboard.press('ArrowRight')
-    await expect(home.getByRole('button', { name: 'New room' })).toBeFocused()
+    await expect(home.getByRole('button', { name: 'New room', exact: true })).toBeFocused()
     await page.keyboard.press('ArrowLeft')
     await expect(home.locator('[aria-current]')).toBeFocused()
     await home.getByRole('button', { name: 'Join a room' }).click()

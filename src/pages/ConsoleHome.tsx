@@ -5,12 +5,16 @@
 // the foot. The arrow keys, Enter and Esc work it, the mouse and touch as ever. Only a screen at least
 // 1200 x 760 shows it (HomePage); anything smaller keeps the lobby as it was. Its own chunk.
 // Depth is drawn with solid shadows and transforms only: no blur, and nothing moves while it is idle.
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import styled, { css } from 'styled-components'
 import { LOBBY_GAMES, type GameCard } from '../../shared/games/lobby.ts'
 import { QUICK_BOT_LEVEL, quickBotCount } from '../../shared/games/quickBots.ts'
 import type { QuickBots } from '../../shared/protocol.ts'
+import { AccountControl } from '../components/AccountControl.tsx'
+import { Button } from '../components/Button.tsx'
+import { ButtonLink } from '../components/ButtonLink.tsx'
 import { GameCover } from '../components/GameArt.tsx'
+import { InstallApp } from '../components/InstallApp.tsx'
 import { JoinRoomForm } from '../components/JoinRoomForm.tsx'
 import { LoadingState } from '../components/States.tsx'
 import { useT } from '../i18n/useT.ts'
@@ -36,8 +40,10 @@ export interface ConsoleHomeProps {
   listPublicly: boolean
   onListPublicly(listed: boolean): void
   onNewRoom(gameId: string, bots?: QuickBots): void
-  /** Who is playing: the nickname or the account, the profile; the hint bar's right end */
-  who: ReactNode
+  /** Who is playing, on the hint bar's right end: the account's name, or else the nickname */
+  accountName: string | null
+  nickname: string | null
+  onChangeNickname(): void
   /** The join box afresh after Back (HomePage's `visit`) */
   joinKey: number
 }
@@ -48,7 +54,9 @@ export default function ConsoleHome({
   listPublicly,
   onListPublicly,
   onNewRoom,
-  who,
+  accountName,
+  nickname,
+  onChangeNickname,
   joinKey,
 }: ConsoleHomeProps) {
   const t = useT()
@@ -309,7 +317,25 @@ export default function ConsoleHome({
           <Key>Esc</Key>{/* // i18n-ignore: a key's own name */}
           {t('lobby.console.back')}
         </Hint>
-        <Who>{who}</Who>
+        <Who>
+          {accountName !== null ? (
+            <span>{t('account.playingAs', { name: accountName })}</span>
+          ) : (
+            nickname !== null && (
+              <>
+                <span>{t('lobby.playingAs', { name: nickname })}</span>
+                <Button $variant="ghost" $size="sm" onClick={onChangeNickname}>
+                  {t('lobby.changeNickname')}
+                </Button>
+              </>
+            )
+          )}
+          <ButtonLink to="/me" $variant="secondary" $size="sm" data-testid="profile-link">
+            {t('lobby.profile')}
+          </ButtonLink>
+          <AccountControl />
+          <InstallApp />
+        </Who>
       </Hints>
     </Screen>
   )
@@ -491,15 +517,16 @@ const About = styled.div`
 // The game's cover, large, behind the words on the right; in the game's hue
 const Art = styled.div`
   position: absolute;
-  inset: 0 0 0 40%;
+  inset: 0 0 0 45%;
   color: var(--hue);
+  opacity: 0.6;
   pointer-events: none;
-  mask-image: linear-gradient(90deg, transparent, #000 35%);
+  mask-image: linear-gradient(90deg, transparent, #000 40%);
 `
 
 const Name = styled.h2`
   position: relative;
-  margin: auto 0 ${space.sm}px;
+  margin: 0 0 ${space.sm}px;
   ${displayType}
   font-size: clamp(56px, 6vw, 104px);
   line-height: 1;
@@ -544,6 +571,7 @@ const Paused = styled.p`
 
 const Actions = styled.div`
   position: relative;
+  margin-top: auto;
   display: flex;
   flex-wrap: wrap;
   gap: ${space.md}px ${space.lg}px;

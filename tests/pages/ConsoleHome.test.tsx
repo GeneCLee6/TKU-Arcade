@@ -21,7 +21,9 @@ function renderConsole(onNewRoom = vi.fn(), paused: readonly string[] = []) {
         listPublicly={false}
         onListPublicly={() => {}}
         onNewRoom={onNewRoom}
-        who={null}
+        accountName={null}
+        nickname={null}
+        onChangeNickname={() => {}}
         joinKey={0}
       />
     </MemoryRouter>,
