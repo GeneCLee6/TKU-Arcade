@@ -4,13 +4,8 @@
 // offered a reload.
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  applyUpdate,
-  registerWorker,
-  resetUpdateForTests,
-  useUpdateReady,
-  workerVersion,
-} from '../../src/lib/installApp.ts'
+import { useUpdateReady } from '../../src/lib/installApp.ts'
+import { applyUpdate, registerWorker, resetUpdateForTests, workerVersion } from '../../src/lib/workerUpdate.ts'
 
 const original = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker')
 const originalLocation = window.location
