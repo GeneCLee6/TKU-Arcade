@@ -60,6 +60,8 @@ interface TouchControlsProps {
    */
   readonly hud?: BoostHud | HudStore
   readonly maxStored?: number
+  /** 2026-12-29 (docs/KART-PERF.md §82): told when the touch buttons' settings open and close */
+  readonly onPanel?: (open: boolean) => void
 }
 
 export const TouchControls = memo(function TouchControls({
@@ -68,6 +70,7 @@ export const TouchControls = memo(function TouchControls({
   items = false,
   hud,
   maxStored = 0,
+  onPanel,
 }: TouchControlsProps) {
   const { source, shown, settings, changeSettings } = touch
   const fingers = useRef(new Map<number, Finger>())
@@ -75,6 +78,7 @@ export const TouchControls = memo(function TouchControls({
   const knob = useRef<HTMLSpanElement>(null)
   const [open, setOpen] = useState(false)
   const opener = useRef<HTMLButtonElement>(null)
+  useEffect(() => onPanel?.(open), [open, onPanel])
   const size = buttonPx(settings)
   // From the store: drawn again only when the button's look changes, not with the speed
   const stored = hud && 'subscribe' in hud ? hud : null
