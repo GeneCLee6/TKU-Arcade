@@ -3,6 +3,7 @@ import {
   memo,
   Suspense,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useMemo,
@@ -53,7 +54,15 @@ import { RACE_ENGINE, withWarm } from './load/kartLoad.ts'
 import { KartLoading } from './load/KartLoading.tsx'
 import { useKartLoad } from './load/useKartLoad.ts'
 import { KART_COMPACT } from './layout.ts'
-import type { BotSetup } from './bots/setup.ts'
+import { loadBotSetup, saveBotSetup, type BotSetup } from './bots/setup.ts'
+import { KartMainMenu, MAIN_MODES, type MainMode, type Stepper } from './menu/KartMainMenu.tsx'
+import type { FramePace } from './framePace.ts'
+import { loadBestRun } from './records.ts'
+import { recordKey } from '../../shared/kart/track.ts'
+import { STEP_SECONDS } from '../../shared/kart/physics.ts'
+import { MAX_LAPS } from '../../shared/games/kart/info.ts'
+import { ALL_RACE_TRACK_IDS, type AnyRaceTrackId } from '../../shared/kart/tracks/list.ts'
+import { RouterContext } from '../lib/useRouter.ts'
 import { customTrack } from '../../shared/kart/editor/custom.ts'
 import type { Track } from '../../shared/kart/track.ts'
 import { codeInAddress } from './editor/link.ts'
@@ -181,10 +190,25 @@ export function SpikePage({
   const [rules, setRules] = useState<KartRules>(loadRules)
   const [tuning, setTuning] = useState<KartTuning>(() => loadTuning().tuning)
   const [open, setOpen] = useState<Open>(() => (openBots && onBotRace ? 'bots' : undefined))
+  // 2026-12-29 ([prototype], KartMainMenu.tsx): /kart opens on its main menu, the race's track going
+  // on behind it slowly and not driven; Go starts the race. Not /kart/spike
+  // Every way in, a link to a track or a shared one too: the track is picked there, Go drives it
+  const [inMenu, setInMenu] = useState(play)
+  const [menuMode, setMenuMode] = useState<MainMode>(() => (openBots && onBotRace ? 'bots' : 'trial'))
+  const [botSetup, setBotSetup] = useState<BotSetup>(loadBotSetup)
+  const inMenuNow = useRef(inMenu)
+  useEffect(() => {
+    inMenuNow.current = inMenu
+  }, [inMenu])
   const controlsOpen = open === 'controls'
   // 2026-12-29 (docs/KART-PERF.md §80): the race behind the open garage drawn slowly, then not at
   // all; the garage's preview goes quiet with it (both the same for the page's life)
   const { watch: garageQuiet, pace: garagePace } = useGaragePace(open === 'garage')
+  // ([prototype]) The menu's track behind it, 15 a second; the garage's own pace when that is open
+  const [pace] = useState(() => (): FramePace => {
+    const garage = garagePace()
+    return garage === 'full' && inMenuNow.current ? 'low' : garage
+  })
   const [callout, setCallout] = useState<{ callout: Callout; id: number }>()
   const controlsOpener = useRef<HTMLButtonElement>(null)
   const tuningOpener = useRef<HTMLButtonElement>(null)
@@ -200,10 +224,10 @@ export function SpikePage({
   // 2026-11-23 (shared/kart/outfits.ts): what the driver wears, kept per driver
   const [outfit, setOutfit] = useState<OutfitId>(() => loadOutfit(loadDriver()))
   const driven = useMemo(() => applyKart(tuning, body), [tuning, body])
-  const controls = useRef({ bindings, rules, tuning: driven, enabled: !controlsOpen })
+  const controls = useRef({ bindings, rules, tuning: driven, enabled: !controlsOpen && !inMenu })
   useEffect(() => {
-    controls.current = { bindings, rules, tuning: driven, enabled: !controlsOpen }
-  }, [bindings, rules, driven, controlsOpen])
+    controls.current = { bindings, rules, tuning: driven, enabled: !controlsOpen && !inMenu }
+  }, [bindings, rules, driven, controlsOpen, inMenu])
   // e8-t04, e8-t05a: the yard, or a track with its minimap and a time trial (?track=oval|riverside|harbour)
   const courses = play ? SPIKE_COURSES.filter((one) => one !== 'arena') : SPIKE_COURSES
   const soundOn = useSoundOn()
@@ -316,7 +340,7 @@ export function SpikePage({
           : {}),
         ...(chaseGhost ? { ghost: chaseGhost } : {}),
         onWarm: setWarm,
-        pace: garagePace,
+        pace,
       })
       // The next scene (another track, quality, kart) is made ready from nothing again
       return () => {
@@ -327,7 +351,7 @@ export function SpikePage({
       // The probe passed but three.js still could not start
       queueMicrotask(() => setFailure('noWebgl'))
     }
-  }, [course, track, autopiloted, asked, drivers, pilot, quality, body, driver, outfit, ghostPick, touchSource, coachStep, engine, hasBoard, chaseGhost, statsStore, hudStore, garagePace])
+  }, [course, track, autopiloted, asked, drivers, pilot, quality, body, driver, outfit, ghostPick, touchSource, coachStep, engine, hasBoard, chaseGhost, statsStore, hudStore, pace])
 
   const switchCourse = (next: PlayCourse) => {
     const url = new URL(window.location.href)
@@ -474,6 +498,291 @@ export function SpikePage({
   }
   const hintKeys = Object.fromEntries(KART_ACTIONS.map((action) => [action, firstControl(action)]))
 
+  // ── 2026-12-29 ([prototype]) The main menu (KartMainMenu.tsx) ────────────────────────────────
+  // Esc and B: the lobby, through the router when there is one (not in a test of this page alone)
+  const router = useContext(RouterContext)
+  /** From the race back to the menu: the race goes on behind it, slowly and not driven */
+  const backToMenu = () => {
+    setOpen(undefined)
+    setInMenu(true)
+  }
+  const modes = MAIN_MODES.filter(
+    (one) =>
+      (one !== 'bots' || !!onBotRace) &&
+      (one !== 'online' || !!onOnline) &&
+      (one !== 'cup' || (!!onCup && !!onBotRace)) &&
+      (one !== 'school' || !!onSchool) &&
+      (one !== 'challenge' || !!onChallenge),
+  )
+  const trialCourses: readonly PlayCourse[] = custom ? ['custom', ...courses] : courses
+  const courseName = (one: PlayCourse | AnyRaceTrackId) =>
+    one === 'custom' ? customName : t(`kart.course.${one}` as KartMessageKey)
+  const stepIn = <T,>(list: readonly T[], now: T, by: -1 | 1): T =>
+    list[(Math.max(0, list.indexOf(now)) + by + list.length) % list.length]!
+  const trialStepper: Stepper = {
+    label: t('kart.main.track'),
+    value: courseName(course),
+    prev: t('kart.main.prevTrack'),
+    next: t('kart.main.nextTrack'),
+    onStep: (by) => switchCourse(stepIn(trialCourses, course, by)),
+    testId: 'kart-main-track',
+  }
+  const botTracks: (AnyRaceTrackId | 'custom')[] = custom ? ['custom', ...ALL_RACE_TRACK_IDS] : [...ALL_RACE_TRACK_IDS]
+  const changeBots = (next: BotSetup) => {
+    saveBotSetup(next)
+    setBotSetup(next)
+  }
+  const botStepper: Stepper = {
+    ...trialStepper,
+    value: courseName(botSetup.track),
+    onStep: (by) => {
+      const next = stepIn(botTracks, botSetup.track, by)
+      changeBots({ ...botSetup, track: next, ...(next === 'custom' && custom ? { custom: custom.code } : { custom: undefined }) })
+      // The track behind the menu follows, where /kart's time trial has it
+      if ((courses as readonly string[]).includes(next)) switchCourse(next as PlayCourse)
+    },
+  }
+  const lapsStepper: Stepper = {
+    label: t('kart.main.laps'),
+    value: t('kart.main.lapsValue', { laps: botSetup.laps }),
+    prev: t('kart.main.fewerLaps'),
+    next: t('kart.main.moreLaps'),
+    onStep: (by) => changeBots({ ...botSetup, laps: Math.max(1, Math.min(MAX_LAPS, botSetup.laps + by)) }),
+    testId: 'kart-main-laps',
+  }
+  const best = track ? loadBestRun(recordKey(track)) : null
+  const go = () => {
+    switch (menuMode) {
+      case 'trial':
+        setInMenu(false)
+        hudStore.set(EMPTY_HUD)
+        race.current?.restart()
+        return
+      case 'bots':
+        onBotRace?.(botSetup)
+        return
+      case 'online':
+        onOnline?.()
+        return
+      case 'cup':
+        openPanel('cup')
+        return
+      case 'school':
+        answerInvite()
+        onSchool?.()
+        return
+      case 'challenge':
+        onChallenge?.()
+        return
+      case 'garage':
+        openPanel('garage')
+        return
+      case 'settings':
+        return
+    }
+  }
+  // The old top row's controls, every one: the course, the kart, the picture, the sound, the keys,
+  // the other settings, and the pages that leave /kart
+  const settingsBody = (
+    <Settings data-testid="kart-main-settings">
+      <SettingsSection>
+        <SettingsTitle>{t('kart.main.section.race')}</SettingsTitle>
+        <SettingsRow>
+          <SeasonTag data-testid="kart-season-now">{t('kart.seasonNow', { season: CURRENT_SEASON })}</SeasonTag>
+          <CourseLabel>
+            <span>{t('kart.spike.course')}</span>
+            <select value={course} onChange={(event) => switchCourse(event.target.value as PlayCourse)} data-testid="kart-course">
+              {custom && <option value="custom">{customName}</option>}
+              {courses.map((one) => (
+                <option key={one} value={one} {...(isNewTrack(one) ? { 'data-new': 'true' } : {})}>
+                  {isNewTrack(one) ? t('kart.newCourse', { name: t(`kart.course.${one}`) }) : t(`kart.course.${one}`)}
+                </option>
+              ))}
+            </select>
+          </CourseLabel>
+          <CourseLabel>
+            <span>{t('kart.spike.body')}</span>
+            <select value={body} onChange={(event) => pickBody(event.target.value as KartBody)} data-testid="kart-body">
+              {KART_BODIES.map((one) => (
+                <option key={one} value={one}>
+                  {t(`kart.body.${one}`)}
+                </option>
+              ))}
+            </select>
+          </CourseLabel>
+        </SettingsRow>
+        {courseMeta && (
+          <CourseMeta data-testid="kart-course-meta" data-track={course}>
+            {t('kart.meta.line', { karts: courseMeta.podium.map((one) => t(`kart.body.${one}`)).join(' · ') })}
+          </CourseMeta>
+        )}
+      </SettingsSection>
+      <SettingsSection>
+        <SettingsTitle>{t('kart.main.section.look')}</SettingsTitle>
+        <SettingsRow>
+          <CourseLabel>
+            <span>{t('kart.spike.quality')}</span>
+            <select
+              value={quality}
+              onChange={(event) => {
+                const next = event.target.value as Quality
+                saveQuality(next)
+                setTrial(undefined)
+                setQuality(next)
+              }}
+              data-testid="kart-quality"
+            >
+              {QUALITIES.map((one) => (
+                <option key={one} value={one}>
+                  {t(`kart.quality.${one}`)}
+                </option>
+              ))}
+            </select>
+          </CourseLabel>
+          <Button $variant="secondary" $size="sm" aria-pressed={soundOn} onClick={() => setSoundOn(!soundOn)} data-testid="kart-sound">
+            {t(soundOn ? 'kart.spike.soundOn' : 'kart.spike.soundOff')}
+          </Button>
+          <Suspense>
+            <FullscreenButton landscape />
+          </Suspense>
+        </SettingsRow>
+      </SettingsSection>
+      <SettingsSection>
+        <SettingsTitle>{t('kart.main.section.controls')}</SettingsTitle>
+        <SettingsRow>
+          <Button
+            ref={controlsOpener}
+            $variant="secondary"
+            $size="sm"
+            aria-expanded={controlsOpen}
+            onClick={() => (controlsOpen ? closeControls() : openPanel('controls'))}
+            data-testid="kart-controls-open"
+          >
+            {t('kart.controls.open')}
+          </Button>
+          <Button
+            $variant="secondary"
+            $size="sm"
+            aria-expanded={open === 'settings'}
+            onClick={() => (open === 'settings' ? setOpen(undefined) : openPanel('settings'))}
+            data-testid="kart-settings-open"
+          >
+            {t('kart.flow.settings.title')}
+          </Button>
+        </SettingsRow>
+      </SettingsSection>
+      <SettingsSection>
+        <SettingsTitle>{t('kart.main.section.more')}</SettingsTitle>
+        <SettingsRow>
+          {onBoard && (
+            <Button $variant="secondary" $size="sm" onClick={() => onBoard(course === 'custom' ? undefined : course)} data-testid="kart-board-open">
+              {t('kart.board.open')}
+            </Button>
+          )}
+          <ButtonLink to={editorPath} $variant="secondary" $size="sm" data-testid="kart-editor-link">
+            {t(custom ? 'kart.editor.editCopy' : 'kart.editor.open')}
+          </ButtonLink>
+          <ButtonLink to="/kart/replay" $variant="secondary" $size="sm" data-testid="kart-replay-file-link">
+            {t('kart.spike.replayFile')}
+          </ButtonLink>
+        </SettingsRow>
+      </SettingsSection>
+    </Settings>
+  )
+  const mainMenu = (
+    <KartMainMenu
+      t={t}
+      modes={modes}
+      mode={menuMode}
+      onMode={setMenuMode}
+      keys={open === undefined}
+      onBack={() => (router ? router.navigate('/') : window.location.assign('/'))}
+      header={
+        <>
+          <Brand>
+            <BackButton to="/">{t('kart.spike.back')}</BackButton>
+            <BrandName>{t('kart.main.site')}</BrandName>
+            <BrandPart>◆ {t('kart.main.brand')}</BrandPart>
+          </Brand>
+          <SeasonTag>{t('kart.seasonNow', { season: CURRENT_SEASON })}</SeasonTag>
+        </>
+      }
+      notice={
+        <>
+          {linked === 'bad' && (
+            <BadLink role="alert" data-testid="kart-bad-link">
+              {t('kart.editor.badLink')}
+            </BadLink>
+          )}
+          {invite && onSchool && open === undefined && (
+            <MenuInvite role="region" aria-label={t('kart.school.open')} data-testid="kart-school-invite">
+              <p>{t('kart.school.invite')}</p>
+              <InviteButtons>
+                <Button
+                  $size="sm"
+                  onClick={() => {
+                    answerInvite()
+                    onSchool()
+                  }}
+                  data-testid="kart-school-invite-go"
+                >
+                  {t('kart.school.inviteGo')}
+                </Button>
+                <Button
+                  $size="sm"
+                  $variant="secondary"
+                  onClick={() => {
+                    answerInvite()
+                    setInvite(false)
+                  }}
+                  data-testid="kart-school-invite-no"
+                >
+                  {t('kart.school.inviteNo')}
+                </Button>
+              </InviteButtons>
+            </MenuInvite>
+          )}
+        </>
+      }
+      about={t(`kart.main.about.${menuMode}`, { bots: botSetup.bots, laps: botSetup.laps })}
+      facts={
+        menuMode === 'trial'
+          ? [
+              {
+                label: t('kart.main.best'),
+                value: best ? formatTime(best.total * STEP_SECONDS) : t('kart.main.noBest'),
+                testId: 'kart-main-best',
+              },
+            ]
+          : menuMode === 'bots'
+            ? [
+                { label: t('kart.main.cpu'), value: t(`kart.bots.difficulty.${botSetup.difficulty}`), testId: 'kart-main-cpu' },
+              ]
+            : []
+      }
+      track={menuMode === 'trial' ? trialStepper : menuMode === 'bots' ? botStepper : null}
+      laps={menuMode === 'bots' ? lapsStepper : null}
+      goLabel={
+        menuMode === 'settings'
+          ? null
+          : t(menuMode === 'trial' || menuMode === 'bots' ? 'kart.main.go' : 'kart.main.open')
+      }
+      onGo={go}
+      body={menuMode === 'settings' ? settingsBody : undefined}
+      extra={
+        menuMode === 'trial' && onBoard ? (
+          <Button $variant="secondary" onClick={() => onBoard(course === 'custom' ? undefined : course)} data-testid="kart-board-open">
+            {t('kart.board.open')}
+          </Button>
+        ) : menuMode === 'bots' ? (
+          <Button ref={botsOpener} $variant="secondary" onClick={() => openPanel('bots')} data-testid="kart-bots-open">
+            {t('kart.main.more')}
+          </Button>
+        ) : null
+      }
+    />
+  )
+
   if (failure) {
     return (
       <Fallback>
@@ -490,8 +799,9 @@ export function SpikePage({
     <Page style={touch.shown ? touchSpace(touch.settings) : undefined}>
       <Stage ref={stage} role="img" aria-label={t('kart.spike.canvas')} />
       {/* 2026-11-23 (audio/unlock.ts): on the grid, a tap for the sound if the browser holds it back */}
-      {trial?.phase === 'countdown' && <SoundTap label={t('kart.race.soundTap')} />}
-      {(!engine || warm < 1) && (
+      {!inMenu && trial?.phase === 'countdown' && <SoundTap label={t('kart.race.soundTap')} />}
+      {/* ([prototype]) The menu needs no track: it is up while the race loads behind it */}
+      {!inMenu && (!engine || warm < 1) && (
         <KartLoading
           t={t}
           track={course === 'custom' ? customName : t(`kart.course.${course}`)}
@@ -502,6 +812,25 @@ export function SpikePage({
           touch={touch.shown}
         />
       )}
+      {play && inMenu && mainMenu}
+      {/* §29: the track behind the menu covers the screen too */}
+      {play && inMenu && trial && <RaceBackdropOff />}
+      {play && !inMenu && (
+        // ([prototype]) In the race: the way back to the menu (Esc's pause menu has it too), the pause
+        // and full screen; everything else of the old top row is in the menu's settings
+        <RaceRow>
+          <Button $variant="secondary" $size="sm" onClick={backToMenu} data-testid="kart-main-menu-open">
+            {t('kart.main.menu')}
+          </Button>
+          <RaceRowEnd>
+            <PauseButton t={t} />
+            <Suspense>
+              <FullscreenButton landscape />
+            </Suspense>
+          </RaceRowEnd>
+        </RaceRow>
+      )}
+      {!play && (
       <TopRow ref={topRow}>
         {/* 2026-12-29 (owner: "links that are a line of text"): the way back and the kart's other
             pages as buttons (ButtonLink), links still, instead of words joined by dots */}
@@ -766,7 +1095,10 @@ export function SpikePage({
           </Suspense>
         </Buttons>
       </TopRow>
+      )}
       {showNumbers && <LiveNumbers t={t} store={statsStore} />}
+      {!inMenu && (
+      <>
       <HudVeils store={hudStore} />
       {callout && <CalloutText key={`callout-${callout.id}`} t={t} callout={callout.callout} />}
       <CoachTip t={t} coach={coach} bindings={bindings} touch={touch.shown} />
@@ -852,6 +1184,8 @@ export function SpikePage({
           )}
         </Hint>
       </Bottom>
+      </>
+      )}
       <Suspense>
         {open === 'settings' && (
           <SettingsDialog
@@ -867,8 +1201,9 @@ export function SpikePage({
           t={t}
           canPause
           button={false}
-          enabled={open === undefined && !menuOpen}
+          enabled={open === undefined && !menuOpen && !inMenu}
           onRestart={() => race.current?.restart()}
+          onKartMenu={backToMenu}
         />
       )}
       <Suspense>
@@ -1074,6 +1409,90 @@ const InviteButtons = styled.div`
       white-space: nowrap;
     }
   }
+`
+
+// ── 2026-12-29 ([prototype]) The main menu's parts that live here, and the race's top row ──
+const Brand = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${space.md}px;
+`
+
+const BrandName = styled.span`
+  font-family: inherit;
+  font-style: italic;
+  font-weight: 900;
+  font-size: ${fontSize.xl}px;
+  letter-spacing: 0.02em;
+  color: ${color.accent};
+  text-shadow: 0 0 16px color-mix(in srgb, ${color.accent} 50%, transparent);
+`
+
+const BrandPart = styled.span`
+  color: ${color.muted};
+  font-size: ${fontSize.lg}px;
+  font-weight: 700;
+`
+
+const MenuInvite = styled.section`
+  ${broadcastSolid}
+  display: grid;
+  gap: ${space.sm}px;
+  padding: ${space.md}px;
+  color: ${color.text};
+  font-size: ${fontSize.sm}px;
+
+  p {
+    margin: 0;
+  }
+`
+
+const Settings = styled.div`
+  display: grid;
+  gap: ${space.lg}px;
+`
+
+const SettingsSection = styled.section`
+  display: grid;
+  gap: ${space.sm}px;
+`
+
+const SettingsTitle = styled.h3`
+  margin: 0;
+  color: ${color.accent};
+  font-size: ${fontSize.sm}px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+`
+
+const SettingsRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: ${space.sm}px;
+`
+
+// Over the race at the top: the way back to the menu on the left, the pause and full screen on the right
+const RaceRow = styled.div`
+  position: absolute;
+  z-index: 1;
+  top: ${space.sm}px;
+  left: ${space.sm}px;
+  right: ${space.sm}px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: ${space.sm}px;
+  pointer-events: none;
+
+  & > * {
+    pointer-events: auto;
+  }
+`
+
+const RaceRowEnd = styled.div`
+  display: flex;
+  gap: ${space.sm}px;
 `
 
 const BadLink = styled.p`

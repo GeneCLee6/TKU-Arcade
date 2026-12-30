@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { kartGo, kartSettings } from './kartMenu.ts'
 import { pacedClock } from './kartClock.ts'
 
 // 2026-11-23 (#131, docs/ARCHITECTURE.md §4.90): a track driven the other way round. Hobe Fort Hill
@@ -36,6 +37,7 @@ test('a reversed track is on the course picker, and the autopilot drives a lap o
   await prepare(page)
   await page.goto('/kart')
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
+  await kartSettings(page)
   await page.getByTestId('kart-course').selectOption('fort-rev')
   await expect(page).toHaveURL(/track=fort-rev/)
   await expect(page.getByTestId('kart-course').locator('option:checked')).toHaveText(
@@ -44,6 +46,7 @@ test('a reversed track is on the course picker, and the autopilot drives a lap o
 
   // The time trial on it, driven by the autopilot: past the first lap, never the wrong way
   await page.goto('/kart?track=fort-rev&autopilot')
+  await kartGo(page)
   await expect(page.getByTestId('kart-loading')).toHaveCount(0, { timeout: 120_000 })
   const lap = page.getByTestId('kart-lap')
   await expect(lap).toHaveText('Lap 1/3', { timeout: 60_000 })

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
+import { kartBots } from './kartMenu.ts'
 import { readReplayFile } from '../shared/kart/replayFile.ts'
 import { pacedClock } from './kartClock.ts'
 
@@ -39,8 +40,7 @@ test('one person races a computer kart in an item race, from the menu to the res
   })
   await page.goto('/kart?autopilot')
   // Below 1180 px the top row's controls are in its menu
-  await page.getByTestId('kart-menu').click()
-  await page.getByTestId('kart-bots-open').click()
+  await kartBots(page)
   const setup = page.getByTestId('kart-bots-setup')
   await expect(setup).toBeVisible()
   await setup.getByTestId('kart-bots-track').selectOption('riverside')

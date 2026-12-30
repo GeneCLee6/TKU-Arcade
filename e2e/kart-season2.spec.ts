@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { kartSettings } from './kartMenu.ts'
 import { trackLedges } from '../shared/kart/ledges.ts'
 import { raceTrack } from '../shared/kart/tracks/registry.ts'
 
@@ -31,6 +32,7 @@ test('the season and its two new tracks open from the course picker', async ({ p
   await prepare(page)
   await page.goto('/kart')
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
+  await kartSettings(page)
   await expect(page.getByTestId('kart-season-now')).toHaveText('Season 2')
   const picker = page.getByTestId('kart-course')
   await expect(picker.locator('option[data-new]')).toHaveCount(4)

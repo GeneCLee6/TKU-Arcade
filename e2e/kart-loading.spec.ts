@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { kartGo } from './kartMenu.ts'
 import { joinRoom, newPerson } from './helpers.ts'
 import { pacedClock } from './kartClock.ts'
 
@@ -35,6 +36,8 @@ test.describe('the loading screen', () => {
   test('/kart shows the track, a tip and the bar until the scene is up', async ({ page }) => {
     await slowEngine(page, 2500)
     await page.goto('/kart?track=harbour')
+    // ([prototype]) The menu is up while the race loads behind it; Go shows the loading
+    await kartGo(page)
     const loading = page.getByTestId('kart-loading')
     await expect(loading).toBeVisible()
     await expect(loading).toContainText("Fisherman's Wharf")
@@ -53,6 +56,7 @@ test.describe('the loading screen', () => {
       else await route.continue()
     })
     await page.goto('/kart?track=harbour')
+    await kartGo(page)
     const loading = page.getByTestId('kart-loading')
     await expect(loading).toHaveAttribute('data-failed', 'true', { timeout: 60_000 })
     await expect(loading.getByRole('alert')).toContainText('could not load')

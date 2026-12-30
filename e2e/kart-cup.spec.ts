@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { kartBots } from './kartMenu.ts'
 import { pacedClock } from './kartClock.ts'
 
 // The Grand Prix (owner 2026-11-17; docs/ARCHITECTURE.md §4.24): /kart's menu (through the race
@@ -21,8 +22,7 @@ test('a one-race cup from the menu to the podium, kept across reloads', async ({
     localStorage.setItem('tku-arcade.language', 'en')
   })
   await page.goto('/kart?autopilot')
-  await page.getByTestId('kart-menu').click()
-  await page.getByTestId('kart-bots-open').click()
+  await kartBots(page)
   await page.getByTestId('kart-cup-open').click()
   const setup = page.getByTestId('kart-cup-setup')
   await expect(setup).toBeVisible()
@@ -67,8 +67,7 @@ test('a one-race cup from the menu to the podium, kept across reloads', async ({
   await podium.getByTestId('kart-cup-done').click()
 
   await expect(page.locator('canvas[data-engine]')).toBeVisible({ timeout: 30_000 })
-  await page.getByTestId('kart-menu').click()
-  await page.getByTestId('kart-bots-open').click()
+  await kartBots(page)
   await page.getByTestId('kart-cup-open').click()
   await setup.getByTestId('kart-cup-cup').selectOption('sprint')
   await expect(setup.getByTestId('kart-cup-best')).toHaveText(

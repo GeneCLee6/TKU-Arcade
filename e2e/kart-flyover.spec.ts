@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { kartGo, kartSettings } from './kartMenu.ts'
 import { raceTrack } from '../shared/kart/tracks/registry.ts'
 import { pacedClock } from './kartClock.ts'
 
@@ -36,11 +37,13 @@ test('the Zhuwei Flyover opens from the course picker, its viaduct drawn over th
   await prepare(page)
   await page.goto('/kart')
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
+  await kartSettings(page)
   await page.getByTestId('kart-course').selectOption('zhuwei')
   await expect(page).toHaveURL(/track=zhuwei/)
   await expect(page.getByTestId('kart-course').locator('option:checked')).toHaveText(
     'Zhuwei Flyover',
   )
+  await kartGo(page)
   await expect(page.getByTestId('kart-minimap-overpass')).toHaveCount(1)
   await expect
     .poll(async () => (await spike(page))?.frames ?? 0, { timeout: 40_000 })

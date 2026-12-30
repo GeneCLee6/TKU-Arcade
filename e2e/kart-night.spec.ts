@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { kartGo } from './kartMenu.ts'
 import { manualClock } from './kartClock.ts'
 
 // 2026-11-20 (docs/ARCHITECTURE.md §4.46, §4.47): a night track's lights fall on the road, the
@@ -34,6 +35,7 @@ async function openNight(page: Page, quality: 'low' | 'medium') {
   // same place on the grid
   await manualClock(page)
   await page.goto('/kart?track=danhai')
+  await kartGo(page)
   await expect.poll(async () => (await reading(page))?.frames ?? 0, { timeout: 45_000 }).toBeGreaterThan(20)
   await expect(page.locator('canvas[data-engine]').first()).toBeVisible()
 }

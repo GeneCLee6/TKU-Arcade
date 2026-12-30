@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { kartGo } from './kartMenu.ts'
 import { readFile } from 'node:fs/promises'
 import { pacedClock } from './kartClock.ts'
 
@@ -34,7 +35,7 @@ test('a time trial goes up on the leaderboard, and its replay comes back as a gh
 
   // The menu's way in: the week's track first, then any track by the picker
   await page.goto('/kart')
-  await page.getByTestId('kart-menu').click()
+  // ([prototype]) The menu's time trial has it beside Go
   await page.getByTestId('kart-board-open').click()
   const board = page.getByTestId('kart-board')
   await expect(board).toBeVisible()
@@ -45,6 +46,7 @@ test('a time trial goes up on the leaderboard, and its replay comes back as a gh
 
   // A run, driven by the autopilot
   await page.goto(`/kart?track=${TRACK}&autopilot`)
+  await kartGo(page)
   await expect(page.getByTestId('kart-loading')).toHaveCount(0, { timeout: 120_000 })
   const results = page.getByTestId('kart-results')
   await expect(results).toBeVisible({ timeout: 300_000 })
@@ -76,10 +78,11 @@ test('a time trial goes up on the leaderboard, and its replay comes back as a gh
   // Its ghost races along in the time trial on its track
   await row.getByTestId('kart-board-chase').click()
   await expect(board).toHaveCount(0)
+  await kartGo(page)
   const chasing = page.getByTestId('kart-board-chasing')
   await expect(chasing).toBeVisible({ timeout: 60_000 })
   await expect(chasing).toContainText(NICK)
-  await expect(page.getByTestId('kart-course')).toHaveValue(TRACK)
+  await expect(page).toHaveURL(new RegExp(`track=${TRACK}`))
   await expect(page.getByTestId('kart-countdown')).toBeVisible({ timeout: 120_000 })
   await page.getByTestId('kart-board-stop-chase').click()
   await expect(chasing).toHaveCount(0)
