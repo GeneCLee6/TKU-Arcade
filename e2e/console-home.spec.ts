@@ -38,7 +38,11 @@ test.describe('the console lobby at 1920 x 1080', () => {
     await expect(home.getByRole('heading', { level: 2 })).toHaveText("Texas Hold'em")
     await expect(games.locator('[aria-current]')).toBeFocused()
 
-    // Enter on the chosen game: its room (after the nickname)
+    // Enter from the page itself makes no room; on the chosen game it does (after the nickname)
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('textbox', { name: 'Nickname' })).toHaveCount(0)
+    await games.locator('[aria-current]').focus()
     await page.keyboard.press('Enter')
     await page.getByRole('textbox', { name: 'Nickname' }).fill('Ann')
     await page.getByRole('textbox', { name: 'Nickname' }).press('Enter')
@@ -56,6 +60,8 @@ test.describe('the console lobby at 1920 x 1080', () => {
     await expect(home.locator('[aria-current]')).toBeFocused()
     await home.getByRole('button', { name: 'Join a room' }).click()
     await expect(home.getByRole('tab', { name: 'Join a room' })).toHaveAttribute('aria-selected', 'true')
+    // The focus goes on to the number's box
+    await expect(home.getByRole('textbox')).toBeFocused()
     await expect(home.getByRole('button', { name: 'Join', exact: true })).toBeVisible()
   })
 })

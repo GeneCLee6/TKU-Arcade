@@ -108,4 +108,34 @@ describe('the console lobby', () => {
     fireEvent.keyDown(document.body, { key: 'Escape' })
     expect(screen.getByRole('button', { name: 'New room' })).toBeTruthy()
   })
+
+  it('Enter from the page itself opens nothing; up and down on another tab leave it be', () => {
+    const onNewRoom = renderConsole()
+    fireEvent.keyDown(document.body, { key: 'Enter' })
+    expect(onNewRoom).not.toHaveBeenCalled()
+    const first = chosen()?.getAttribute('data-console-game')
+    fireEvent.click(within(screen.getByRole('tablist')).getByRole('tab', { name: 'Public rooms' }))
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' })
+    expect(chosen()?.getAttribute('data-console-game')).toBe(first)
+    expect(screen.getByRole('tab', { name: 'Public rooms' }).getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('Join a room puts the focus in the number box; Esc is the page\'s, not the top bar\'s', async () => {
+    renderConsole()
+    fireEvent.click(screen.getByRole('button', { name: 'Join a room' }))
+    await new Promise((done) => requestAnimationFrame(() => done(null)))
+    expect(document.activeElement?.tagName).toBe('INPUT')
+    const outside = document.createElement('button')
+    document.body.append(outside)
+    fireEvent.keyDown(outside, { key: 'Escape' })
+    expect(screen.getByRole('tab', { name: 'Join a room' }).getAttribute('aria-selected')).toBe('true')
+    outside.remove()
+  })
+
+  it('a screen reader hears the players as words', () => {
+    renderConsole()
+    const holdem = item('holdem')
+    const meta = LOBBY_GAMES.find((one) => one.id === 'holdem')!.meta
+    expect(holdem.textContent).toContain(`${meta.minPlayers} to ${meta.maxPlayers} players`)
+  })
 })

@@ -8,6 +8,7 @@ import { ButtonLink } from '../components/ButtonLink.tsx'
 import { GameCard } from '../components/GameCard.tsx'
 import { InstallApp } from '../components/InstallApp.tsx'
 import { JoinRoomForm } from '../components/JoinRoomForm.tsx'
+import { LoadingState } from '../components/States.tsx'
 import { isStandalone } from '../lib/installApp.ts'
 import { TopBar } from '../components/TopBar.tsx'
 import { useToast } from '../components/useToast.ts'
@@ -79,6 +80,8 @@ const onConsoleChange = (changed: () => void) => {
 }
 const useConsole = () =>
   useSyncExternalStore(onConsoleChange, () => consoleQuery?.matches === true, () => false)
+// A wide screen opening the lobby: its menu's chunk now, alongside the rest, not after the first render
+if (consoleQuery?.matches && location.pathname === '/') void consoleChunk.load().catch(() => {})
 
 /** The lobby: the games, a link box and the public rooms (e1-t02, e1-t09) */
 export function HomePage() {
@@ -193,7 +196,15 @@ export function HomePage() {
   if (consoleView) {
     return (
       <>
-        <Suspense>
+        {/* While it loads: the top bar and a loading line, not a blank page */}
+        <Suspense
+          fallback={
+            <>
+              <TopBar />
+              <LoadingState label={t('common.loading')} />
+            </>
+          }
+        >
           <ConsoleHome
             creating={creating}
             paused={paused}

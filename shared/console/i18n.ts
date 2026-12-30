@@ -10,6 +10,7 @@ export const CONSOLE_MESSAGES = {
     'console.listed.off': 'Not listed',
     'console.listed.onHint': 'Public: the new room shows on this page, anyone can join',
     'console.listed.offHint': 'Not listed: only people with the link can come in',
+    'console.players.range': '{min} to {max} players',
   },
   'zh-TW': {
     'console.choose': '選遊戲',
@@ -20,5 +21,6 @@ export const CONSOLE_MESSAGES = {
     'console.listed.off': '不公開',
     'console.listed.onHint': '公開：新房間會列在首頁，誰都能加入',
     'console.listed.offHint': '不公開：只有拿到連結的人能進來',
+    'console.players.range': '{min} 到 {max} 人',
   },
 } as const

@@ -72,6 +72,8 @@ export default function ConsoleHome({
   const menu = useRef<HTMLUListElement>(null)
   const actions = useRef<HTMLDivElement>(null)
   const tabs = useRef<HTMLDivElement>(null)
+  const screen = useRef<HTMLElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
   const game = GAMES[chosen] as GameCard
   const name = t(`${game.meta.i18nKey}.name`)
   const stopped = paused.includes(game.id)
@@ -88,6 +90,12 @@ export default function ConsoleHome({
     if (focus) item?.focus()
   }, [])
 
+  // Joining by number: its tab, with the focus in the number's box
+  const openJoin = () => {
+    setTab('join')
+    requestAnimationFrame(() => panel.current?.querySelector<HTMLInputElement>('input')?.focus())
+  }
+
   const newRoom = useCallback(() => {
     if (!creating && !paused.includes(game.id)) onNewRoom(game.id)
   }, [creating, paused, game.id, onNewRoom])
@@ -100,7 +108,10 @@ export default function ConsoleHome({
       const target = event.target instanceof HTMLElement ? event.target : null
       if (target?.closest('input, textarea, select, [contenteditable="true"], dialog')) return
       const onPage = target === null || target === document.body
-      const inMenu = onPage || (menu.current?.contains(target) ?? false)
+      const onGame = target?.hasAttribute('data-console-game') === true
+      // Up and down from the page itself only while the game's panel shows: on another tab they are
+      // the page's (its list scrolls), not a way back to the games
+      const inMenu = (onPage && tab === 'about') || (menu.current?.contains(target) ?? false)
       const inActions = actions.current?.contains(target) ?? false
       const inTabs = tabs.current?.contains(target) ?? false
       const buttons = () => [
@@ -154,12 +165,15 @@ export default function ConsoleHome({
           return
         }
         case 'Enter':
-          // On a game: open its room (a click on it only chooses it)
-          if (!inMenu) return
+          // On a game, focused: open its room (a click on it only chooses it). Not from the page
+          // itself, where nothing says Enter would make a room
+          if (!onGame) return
           event.preventDefault()
           newRoom()
           return
         case 'Escape':
+          // Only in the page's own part: the top bar's menus have their own Esc
+          if (!onPage && !(screen.current?.contains(target) ?? false)) return
           event.preventDefault()
           setTab('about')
           itemAt(chosen)?.focus()
@@ -180,7 +194,7 @@ export default function ConsoleHome({
   return (
     <Frame>
       <TopBar />
-      <Screen data-testid="console-home">
+      <Screen data-testid="console-home" ref={screen}>
         <PageTitle>{APP_NAME}</PageTitle>
         <Menu aria-label={t('lobby.games')}>
           <MenuList ref={menu}>
@@ -198,7 +212,13 @@ export default function ConsoleHome({
                     data-console-game={one.id}
                   >
                     <ItemName>{label}</ItemName>
-                    <ItemFacts>{min === max ? min : `${min}–${max}`}</ItemFacts>
+                    {/* A screen reader hears "2 to 6 players", not "2 dash 6" */}
+                    <ItemFacts aria-hidden="true">{min === max ? min : `${min}–${max}`}</ItemFacts>
+                    <Unseen>
+                      {min === max
+                        ? t('lobby.players.exact', { count: min })
+                        : t('console.players.range', { min, max })}
+                    </Unseen>
                   </Item>
                 </li>
               )
@@ -230,7 +250,7 @@ export default function ConsoleHome({
               </TabButton>
             ))}
           </Tabs>
-          <Panel id="console-panel" role="tabpanel" aria-labelledby={`console-tab-${tab}`}>
+          <Panel ref={panel} id="console-panel" role="tabpanel" aria-labelledby={`console-tab-${tab}`}>
             {tab === 'about' && (
               <About>
                 <Name>{name}</Name>
@@ -281,7 +301,7 @@ export default function ConsoleHome({
                       <span>{t('rules.howToPlay')}</span>
                     </ThickLink>
                   )}
-                  <Thick type="button" onClick={() => setTab('join')} data-console-action>
+                  <Thick type="button" onClick={openJoin} data-console-action>
                     <span>{t('lobby.join.appTitle')}</span>
                   </Thick>
                 </Actions>
@@ -325,29 +345,32 @@ export default function ConsoleHome({
         </Stage>
 
         <Hints>
-          <Hint>
-            <Key>↑</Key>
-            <Key>↓</Key>
-            {t('console.choose')}
-          </Hint>
-          <Hint>
-            {/* // i18n-ignore-next-line: a key's own name */}
-            <Key>Enter</Key>
-            {t('lobby.newRoom')}
-          </Hint>
-          <Hint>
-            <Key>→</Key>
-            {t('console.more')}
-          </Hint>
-          <Hint>
-            {/* // i18n-ignore-next-line: a key's own name */}
-            <Key>Esc</Key>
-            {t('console.back')}
-          </Hint>
+          {/* What the keys do, for the eyes: each key's work is on its control too */}
+          <HintKeys aria-hidden="true">
+            <Hint>
+              <Key>↑</Key>
+              <Key>↓</Key>
+              {t('console.choose')}
+            </Hint>
+            <Hint>
+              {/* // i18n-ignore-next-line: a key's own name */}
+              <Key>Enter</Key>
+              {t('lobby.newRoom')}
+            </Hint>
+            <Hint>
+              <Key>→</Key>
+              {t('console.more')}
+            </Hint>
+            <Hint>
+              {/* // i18n-ignore-next-line: a key's own name */}
+              <Key>Esc</Key>
+              {t('console.back')}
+            </Hint>
+          </HintKeys>
           <HintNote id="console-listed-hint">
-          {t(listPublicly ? 'console.listed.onHint' : 'console.listed.offHint')}
-        </HintNote>
-        <Who>
+            {t(listPublicly ? 'console.listed.onHint' : 'console.listed.offHint')}
+          </HintNote>
+          <Who>
             {accountName !== null ? (
               <span>{t('account.playingAs', { name: accountName })}</span>
             ) : (
@@ -374,6 +397,16 @@ export default function ConsoleHome({
 
 // The page's own heading, for a screen reader: the top bar already shows the name
 const PageTitle = styled.h1`
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+`
+
+// Words only a screen reader reads
+const Unseen = styled.span`
   position: absolute;
   width: 1px;
   height: 1px;
@@ -475,8 +508,6 @@ const Item = styled.button`
       inset 0 0 0 1px ${color.line},
       0 6px 0 var(--edge);
     transform: skewX(${SLANT}) translateX(${space.lg}px);
-    outline: 3px solid ${color.text};
-    outline-offset: 4px;
   }
 
   /* The pointer at the chosen one */
@@ -749,6 +780,10 @@ const Hints = styled.footer`
   padding: ${space.sm}px ${space.xl}px;
   background: ${color.sunken};
   box-shadow: inset 0 1px 0 ${color.line};
+`
+
+const HintKeys = styled.span`
+  display: contents;
 `
 
 const Hint = styled.span`
