@@ -332,6 +332,13 @@ checkParity(achievementsEn, `${ACHIEVEMENTS} (en)`, achievementMessages['zh-TW']
 for (const key of Object.keys(achievementsEn)) {
   if (!key.startsWith('ach.')) problems.push(`${ACHIEVEMENTS}: '${key}': keys here start with ach.`)
 }
+// 2026-12-30 [prototype]: the console lobby's words, registered by its own lazy chunk
+const CONSOLE = 'shared/console/i18n.ts'
+const consoleMessages = existsSync(CONSOLE) ? await load(CONSOLE, 'CONSOLE_MESSAGES') : {}
+checkParity(consoleMessages.en ?? {}, `${CONSOLE} (en)`, consoleMessages['zh-TW'] ?? {}, `${CONSOLE} (zh-TW)`)
+for (const key of Object.keys(consoleMessages.en ?? {})) {
+  if (!key.startsWith('console.')) problems.push(`${CONSOLE}: '${key}': keys here start with console.`)
+}
 for (const [catalog, file] of [[siteEn, SITE_EN], [siteZh, SITE_ZH], [roomEn, ROOM_EN]]) {
   for (const key of Object.keys(catalog)) {
     if (key.startsWith('games.')) problems.push(`${file}: '${key}': games.* belongs to game modules`)

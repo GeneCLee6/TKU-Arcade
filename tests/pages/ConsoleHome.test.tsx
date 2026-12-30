@@ -63,6 +63,35 @@ describe('the console lobby', () => {
     expect(screen.getByRole('link', { name: "How to play Texas Hold'em" }).getAttribute('href')).toBe('/games/holdem/rules')
   })
 
+  it('the listing is a switch, its hint on the hint bar', () => {
+    const onListPublicly = vi.fn()
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <ConsoleHome
+          creating={false}
+          paused={[]}
+          listPublicly={false}
+          onListPublicly={onListPublicly}
+          onNewRoom={() => {}}
+          accountName={null}
+          nickname={null}
+          onChangeNickname={() => {}}
+          joinKey={0}
+        />
+      </MemoryRouter>,
+    )
+    const listed = screen.getByRole('switch', { name: /Public room/ })
+    expect(listed.getAttribute('aria-checked')).toBe('false')
+    expect(listed.textContent).toContain('Not listed')
+    expect(document.getElementById('console-listed-hint')?.textContent).toBe(
+      'Not listed: only people with the link can come in',
+    )
+    fireEvent.click(listed)
+    expect(onListPublicly).toHaveBeenLastCalledWith(true)
+    fireEvent.keyDown(listed, { key: 'ArrowRight' })
+    expect(onListPublicly).toHaveBeenCalledTimes(2)
+  })
+
   it('a paused game cannot be opened', () => {
     const onNewRoom = renderConsole(vi.fn(), ['holdem'])
     fireEvent.click(item('holdem'))

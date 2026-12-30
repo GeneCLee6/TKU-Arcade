@@ -8,6 +8,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import styled, { css } from 'styled-components'
 import { APP_NAME } from '../../shared/app.ts'
+import { CONSOLE_MESSAGES } from '../../shared/console/i18n.ts'
 import { LOBBY_GAMES, type GameCard } from '../../shared/games/lobby.ts'
 import { QUICK_BOT_LEVEL, quickBotCount } from '../../shared/games/quickBots.ts'
 import type { QuickBots } from '../../shared/protocol.ts'
@@ -19,6 +20,7 @@ import { InstallApp } from '../components/InstallApp.tsx'
 import { TopBar } from '../components/TopBar.tsx'
 import { JoinRoomForm } from '../components/JoinRoomForm.tsx'
 import { LoadingState } from '../components/States.tsx'
+import { registerMessages } from '../i18n/t.ts'
 import { useT } from '../i18n/useT.ts'
 import { Link } from '../lib/router.tsx'
 import { hasRules } from '../lib/rulesList.ts'
@@ -29,6 +31,8 @@ const PublicRooms = lazy(() =>
   import('../components/PublicRooms.tsx').then(({ PublicRooms }) => ({ default: PublicRooms })),
 )
 const QuickPlay = lazy(() => import('../components/QuickPlay.tsx'))
+
+registerMessages(CONSOLE_MESSAGES)
 
 const GAMES = LOBBY_GAMES
 
@@ -117,6 +121,11 @@ export default function ConsoleHome({
           return
         case 'ArrowRight':
         case 'ArrowLeft': {
+          if (target?.hasAttribute('data-console-listed')) {
+            event.preventDefault()
+            onListPublicly(!listPublicly)
+            return
+          }
           if (inTabs) {
             event.preventDefault()
             const at = TABS.indexOf(tab) + (event.key === 'ArrowRight' ? 1 : -1)
@@ -159,7 +168,7 @@ export default function ConsoleHome({
     }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
-  }, [chosen, tab, choose, newRoom])
+  }, [chosen, tab, choose, newRoom, listPublicly, onListPublicly])
 
   const { minPlayers, maxPlayers, minutes, i18nKey } = game.meta
   const players =
@@ -278,14 +287,18 @@ export default function ConsoleHome({
                 </Actions>
                 <Listed
                   type="button"
-                  aria-pressed={listPublicly}
+                  role="switch"
+                  aria-checked={listPublicly}
+                  aria-describedby="console-listed-hint"
                   onClick={() => onListPublicly(!listPublicly)}
+                  data-console-listed
                 >
-                  <Light aria-hidden="true" />
-                  <span>
-                    {t('lobby.publicRooms.choice')}
-                    <small>{t('lobby.publicRooms.choiceHint')}</small>
-                  </span>
+                  <span>{t('console.listed')}</span>
+                  <ListedValue>
+                    <span aria-hidden="true">◀</span>
+                    {t(listPublicly ? 'console.listed.on' : 'console.listed.off')}
+                    <span aria-hidden="true">▶</span>
+                  </ListedValue>
                 </Listed>
               </About>
             )}
@@ -315,7 +328,7 @@ export default function ConsoleHome({
           <Hint>
             <Key>↑</Key>
             <Key>↓</Key>
-            {t('lobby.console.choose')}
+            {t('console.choose')}
           </Hint>
           <Hint>
             {/* // i18n-ignore-next-line: a key's own name */}
@@ -324,14 +337,17 @@ export default function ConsoleHome({
           </Hint>
           <Hint>
             <Key>→</Key>
-            {t('lobby.console.more')}
+            {t('console.more')}
           </Hint>
           <Hint>
             {/* // i18n-ignore-next-line: a key's own name */}
             <Key>Esc</Key>
-            {t('lobby.console.back')}
+            {t('console.back')}
           </Hint>
-          <Who>
+          <HintNote id="console-listed-hint">
+          {t(listPublicly ? 'console.listed.onHint' : 'console.listed.offHint')}
+        </HintNote>
+        <Who>
             {accountName !== null ? (
               <span>{t('account.playingAs', { name: accountName })}</span>
             ) : (
@@ -661,42 +677,51 @@ const ThickLink = styled(Link)<{ $primary?: boolean }>`
   ${thick}
 `
 
+// The room's listing as a switch of the same thickness as the buttons: ◀ its value ▶, a press (or
+// left and right on it) turns it over
 const Listed = styled.button`
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: ${space.sm}px;
+  ${slab}
+  --face: ${color.sunken};
+  gap: ${space.lg}px;
   align-self: flex-start;
-  margin-top: ${space.lg}px;
-  padding: ${space.xs}px;
-  border: 0;
-  background: none;
-  color: ${color.text};
-  font-weight: 700;
-  text-align: left;
-  cursor: pointer;
+  min-height: 52px;
+  margin: ${space.lg}px 0 0 ${space.sm}px;
+  padding: 0 ${space.lg}px;
+  ${displayType}
+  font-size: ${fontSize.md}px;
 
-  & small {
-    display: block;
-    color: ${color.muted};
-    font-size: ${fontSize.sm}px;
-    font-weight: 400;
+  &[aria-checked='true'] {
+    --face: color-mix(in srgb, ${color.sunken} 60%, var(--hue));
+  }
+
+  &:focus-visible {
+    outline: 3px solid ${color.text};
+    outline-offset: 4px;
   }
 `
 
-// A lamp: lit when the new room goes on this page
-const Light = styled.span`
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin-top: 2px;
-  background: ${color.sunken};
-  box-shadow: inset 0 0 0 2px ${color.border};
-  transform: skewX(${SLANT});
+const ListedValue = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: ${space.sm}px;
+  min-width: 9em;
+  justify-content: space-between;
+  padding: ${space.xs}px ${space.sm}px;
+  background: ${color.surface};
+  box-shadow: inset 0 0 0 1px ${color.line};
 
-  button[aria-pressed='true'] > & {
-    background: ${color.accent};
-    box-shadow: inset 0 0 0 2px ${color.accent};
+  & > span {
+    color: var(--hue);
+    font-size: ${fontSize.sm}px;
+  }
+
+  button[aria-checked='true'] > & {
+    color: ${color.onAccent};
+    background: var(--hue);
+  }
+
+  button[aria-checked='true'] > & > span {
+    color: inherit;
   }
 `
 
@@ -747,6 +772,15 @@ const Key = styled.kbd`
     0 3px 0 ${color.border};
   font-size: ${fontSize.sm}px;
   font-weight: 700;
+`
+
+const HintNote = styled.span`
+  color: ${color.muted};
+  font-size: ${fontSize.sm}px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 `
 
 const Who = styled.div`
