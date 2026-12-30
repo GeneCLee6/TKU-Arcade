@@ -144,7 +144,12 @@ async function openTrial(
   // as loading takes, not a canvas within the default 5 s
   await drawing(page)
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
-  if (path.startsWith('/kart/spike') || stayOnMenu) return
+  // ([prototype]) Plain /kart opens on its menu; a link to a track drives at once
+  if (path.startsWith('/kart/spike') || /[?&](track|custom)=/.test(path)) {
+    if (stayOnMenu && !path.startsWith('/kart/spike')) await page.getByTestId('kart-main-menu-open').tap()
+    return
+  }
+  if (stayOnMenu) return
   await page.getByTestId('kart-go').tap()
   await expect(page.getByTestId('kart-touch')).toBeVisible()
 }
@@ -445,7 +450,7 @@ for (const [width, height] of [
             page,
             locale,
             { steer: 'buttons', autoThrottle: true, scale: 1, opacity: 0.6, leftHanded, vibrate: true },
-            '/kart?track=oval',
+            '/kart',
             true,
           )
           const invite = page.getByTestId('kart-school-invite')

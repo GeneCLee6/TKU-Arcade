@@ -76,6 +76,8 @@ import { useTouchControls } from './touch/useTouchControls.ts'
 import { touchBottom, touchCorner, touchSpace } from './touch/touchLayout.ts'
 import { broadcastSolid } from './ui/broadcast.ts'
 import { PauseButton, PauseLayer } from './ui/PauseLayer.tsx'
+import { pauseRace, resumeRace } from './race/raceClock.ts'
+import { duckKartBus } from './audio/bus.ts'
 import { CoachTip } from './school/CoachTip.tsx'
 import { useCoach } from './school/useCoach.ts'
 import { answerInvite, shouldInvite } from './school/store.ts'
@@ -111,6 +113,8 @@ const EMPTY_HUD: SpikeHud = {
 
 /** How long a callout stays up; its animation fades it out by then */
 const CALLOUT_MS = 900
+/** The menu's track settles this long after the last ◀ ▶ before its scene is built */
+const COURSE_SETTLE_MS = 250
 
 /** What the garage panel has picked, applied when it closes */
 interface GaragePick {
@@ -126,6 +130,11 @@ type PlayCourse = SpikeCourse | 'custom'
 
 /** A track from the editor in the address: built and checked, or `bad` for a link that is none */
 type Linked = { readonly code: string; readonly track: Track; readonly name: string } | 'bad' | null
+
+/** Whether the address names what to drive: a track, or a shared one (not plain /kart) */
+function deepLinked(): boolean {
+  return new URLSearchParams(window.location.search).has('track') || codeInAddress() !== null
+}
 
 function linkedTrack(): Linked {
   const code = codeInAddress()
@@ -194,8 +203,27 @@ export function SpikePage({
   const [open, setOpen] = useState<Open>(() => (openBots && onBotRace ? 'bots' : undefined))
   // 2026-12-29 ([prototype], KartMainMenu.tsx): /kart opens on its main menu, the race's track going
   // on behind it slowly and not driven; Go starts the race. Not /kart/spike
-  // Every way in, a link to a track or a shared one too: the track is picked there, Go drives it
-  const [inMenu, setInMenu] = useState(play)
+  // Plain /kart only: a link to a track (?track=), a shared one (?custom=) or a leaderboard run to
+  // chase drives at once, as before
+  const [inMenu, setInMenu] = useState(() => play && !chase && !deepLinked())
+  // The race behind the menu stands still and silent: its clock stopped (no countdown, no time, no
+  // beeps, nothing moves, the picture drawn once), its sounds down as under the pause menu. Go starts
+  // it from the grid
+  useEffect(() => {
+    if (!inMenu) return
+    pauseRace()
+    duckKartBus(true)
+    return () => {
+      resumeRace()
+      duckKartBus(false)
+    }
+  }, [inMenu])
+  // A leaderboard run to chase, come while on the menu: it drives (set as the render sees it come)
+  const [chaseSeen, setChaseSeen] = useState(chase)
+  if (chase !== chaseSeen) {
+    setChaseSeen(chase)
+    if (chase) setInMenu(false)
+  }
   const [menuMode, setMenuMode] = useState<MainMode>(() => (openBots && onBotRace ? 'bots' : 'trial'))
   const [botSetup, setBotSetup] = useState<BotSetup>(loadBotSetup)
   const controlsOpen = open === 'controls'
@@ -355,6 +383,26 @@ export function SpikePage({
     }
   }, [course, track, autopiloted, asked, drivers, pilot, quality, body, driver, outfit, ghostPick, touchSource, coachStep, engine, hasBoard, chaseGhost, statsStore, hudStore, menuPaceNow])
 
+  // ([prototype]) The menu's ◀ ▶ (and the pad's shoulders) pressed quickly: the name follows at
+  // once, the scene is built once they stop, 250 ms after the last, for the last one picked
+  const [courseSoon, setCourseSoon] = useState<PlayCourse | null>(null)
+  const courseTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(courseTimer.current), [])
+  const switchCourseSoon = (next: PlayCourse) => {
+    window.clearTimeout(courseTimer.current)
+    setCourseSoon(next)
+    courseTimer.current = window.setTimeout(() => {
+      setCourseSoon(null)
+      switchCourse(next)
+    }, COURSE_SETTLE_MS)
+  }
+  /** A course still to come built now (Go pressed before the 250 ms were up) */
+  const settleCourse = () => {
+    if (courseSoon === null) return
+    window.clearTimeout(courseTimer.current)
+    setCourseSoon(null)
+    switchCourse(courseSoon)
+  }
   const switchCourse = (next: PlayCourse) => {
     const url = new URL(window.location.href)
     if (next === 'arena' || next === 'custom') url.searchParams.delete('track')
@@ -521,12 +569,13 @@ export function SpikePage({
     one === 'custom' ? customName : t(`kart.course.${one}` as KartMessageKey)
   const stepIn = <T,>(list: readonly T[], now: T, by: -1 | 1): T =>
     list[(Math.max(0, list.indexOf(now)) + by + list.length) % list.length]!
+  const courseShown = courseSoon ?? course
   const trialStepper: Stepper = {
     label: t('kart.main.track'),
-    value: courseName(course),
+    value: courseName(courseShown),
     prev: t('kart.main.prevTrack'),
     next: t('kart.main.nextTrack'),
-    onStep: (by) => switchCourse(stepIn(trialCourses, course, by)),
+    onStep: (by) => switchCourseSoon(stepIn(trialCourses, courseShown, by)),
     testId: 'kart-main-track',
   }
   const botTracks: (AnyRaceTrackId | 'custom')[] = custom ? ['custom', ...ALL_RACE_TRACK_IDS] : [...ALL_RACE_TRACK_IDS]
@@ -541,7 +590,7 @@ export function SpikePage({
       const next = stepIn(botTracks, botSetup.track, by)
       changeBots({ ...botSetup, track: next, ...(next === 'custom' && custom ? { custom: custom.code } : { custom: undefined }) })
       // The track behind the menu follows, where /kart's time trial has it
-      if ((courses as readonly string[]).includes(next)) switchCourse(next as PlayCourse)
+      if ((courses as readonly string[]).includes(next)) switchCourseSoon(next as PlayCourse)
     },
   }
   const lapsStepper: Stepper = {
@@ -556,8 +605,10 @@ export function SpikePage({
   const go = () => {
     switch (menuMode) {
       case 'trial':
+        settleCourse()
         setInMenu(false)
         hudStore.set(EMPTY_HUD)
+        // From the grid: the race behind the menu has stood still since it was built
         race.current?.restart()
         return
       case 'bots':
@@ -620,8 +671,8 @@ export function SpikePage({
           )
         }
         choices={courseChoices}
-        value={course}
-        onPick={(value) => switchCourse(value as PlayCourse)}
+        value={courseShown}
+        onPick={(value) => switchCourseSoon(value as PlayCourse)}
         testId="kart-course"
       />
       <OptionRow

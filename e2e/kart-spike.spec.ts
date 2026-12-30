@@ -1,7 +1,7 @@
 import { OUTFIT_IDS } from '../shared/kart/outfits.ts'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { kartGarage, kartGo, kartMode, kartSettings, kartPick, kartChoices } from './kartMenu.ts'
+import { kartGarage, kartGo, kartMode, kartSettings, kartPick, kartChoices, toKartMenu } from './kartMenu.ts'
 import { manualClock, step, stepUntil } from './kartClock.ts'
 import { pinTheme } from './helpers.ts'
 
@@ -1128,7 +1128,8 @@ test('a kept best run shows as the record, its ghost racing along', async ({ pag
   )
   await page.goto('/kart?track=oval')
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
-  // ([prototype]) The menu shows the track's best too
+  // ([prototype]) A link to a track drives at once; the menu shows the track's best too
+  await toKartMenu(page)
   await expect(page.getByTestId('kart-main-best')).toContainText('1:00.000')
   await kartGo(page)
   await expect(page.getByTestId('kart-record')).toHaveText('1:00.000')

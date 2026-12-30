@@ -35,6 +35,8 @@ const KART_PARTS = [
   ['shared/kart/i18n.challenge.ts', 'KART_CHALLENGE_MESSAGES'],
   ['shared/kart/i18n.board.ts', 'KART_BOARD_MESSAGES'],
   ['shared/kart/i18n.online.ts', 'KART_ONLINE_MESSAGES'],
+  // 2026-12-29 ([prototype]): /kart's main menu, registered by its own module
+  ['shared/kart/i18n.main.ts', 'KART_MAIN_MESSAGES'],
   ['shared/kart/i18n.editor.ts', 'KART_EDITOR_MESSAGES'],
   // 2026-11-23: the drivers' profiles and outfits, registered by the garage's driver card
   ['shared/kart/i18n.drivers.ts', 'KART_DRIVER_MESSAGES'],

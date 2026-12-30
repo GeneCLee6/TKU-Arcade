@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { kartGo, kartSettings } from './kartMenu.ts'
+import { kartGo, kartSettings, toKartMenu } from './kartMenu.ts'
 import { joinRoom, newPerson } from './helpers.ts'
 import { pacedClock } from './kartClock.ts'
 
@@ -64,7 +64,8 @@ test('a track laid in the editor, shared and driven in a time trial', async ({ p
 
   // A friend opens the link: the time trial is on that track, and the autopilot drives it
   await page.goto(`${new URL(link).pathname}${new URL(link).search}&autopilot`)
-  // ([prototype]) The menu opens on the shared track: Go drives it
+  // ([prototype]) A shared track's link drives at once; the menu has it as its track
+  await toKartMenu(page)
   await expect(page.getByTestId('kart-main-track-value')).toHaveText('Test Loop')
   await kartSettings(page)
   await expect(page.getByTestId('kart-course')).toHaveAttribute('data-value', 'custom')

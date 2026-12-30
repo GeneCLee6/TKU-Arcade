@@ -6,11 +6,16 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import styled, { css } from 'styled-components'
 import type { KartMessageKey } from '../../../shared/kart/i18n.ts'
+import { KART_MAIN_MESSAGES } from '../../../shared/kart/i18n.main.ts'
 import { Button } from '../../components/Button.tsx'
-import type { MessageParams } from '../../i18n/t.ts'
+import { VisuallyHidden } from '../../components/VisuallyHidden.ts'
+import { registerMessages, type MessageParams } from '../../i18n/t.ts'
 import { clippedFill, displayType, monoType, slantClip } from '../../styles/esports.ts'
 import { color, fontSize, space } from '../../styles/tokens.ts'
 import { broadcast, cutClip } from '../ui/broadcast.ts'
+
+// Its own strings, with it: not in KART_MESSAGES, which a race in a room carries
+registerMessages(KART_MAIN_MESSAGES)
 
 type KartT = (key: KartMessageKey, params?: MessageParams) => string
 
@@ -94,11 +99,16 @@ export function KartMainMenu(props: KartMainMenuProps) {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
       const field = inField(event.target)
       const now = latest.current
-      if (event.key === 'Escape') {
+      if (field) {
+        // A field's own keys; Esc only takes the focus off it, never off /kart
+        if (event.key === 'Escape' && event.target instanceof HTMLElement) {
+          event.preventDefault()
+          event.target.blur()
+        }
+        return
+      } else if (event.key === 'Escape') {
         event.preventDefault()
         now.onBack()
-      } else if (field) {
-        return
       } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
         event.preventDefault()
         move(event.key === 'ArrowUp' ? -1 : 1)
@@ -173,6 +183,8 @@ export function KartMainMenu(props: KartMainMenuProps) {
 
   return (
     <Menu ref={root} aria-label={t('kart.main.label')} data-testid="kart-main-menu" data-mode={mode}>
+      {/* The page's heading, for screen readers: the brand at the top says it to the eye */}
+      <VisuallyHidden as="h1">{t('kart.main.label')}</VisuallyHidden>
       <Header>{props.header}</Header>
       <Columns>
         <Left>
