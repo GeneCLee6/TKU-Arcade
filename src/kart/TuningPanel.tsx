@@ -20,6 +20,7 @@ import {
 import { Button } from '../components/Button.tsx'
 import type { MessageParams } from '../i18n/t.ts'
 import { color, font, fontSize, radius, space } from '../styles/tokens.ts'
+import { OVER_TOP_ROW } from './layout.ts'
 
 type KartT = (key: KartMessageKey, params?: MessageParams) => string
 
@@ -231,6 +232,7 @@ export const TuningPanel = memo(function TuningPanel({
 const Panel = styled.section`
   position: absolute;
   top: 56px;
+  ${OVER_TOP_ROW}
   right: ${space.sm}px;
 
   bottom: ${space.sm}px;

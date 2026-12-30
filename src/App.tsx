@@ -7,7 +7,6 @@ import { useT } from './i18n/useT.ts'
 import { useUpdateReady } from './lib/installApp.ts'
 import { lazyFrom } from './lib/preload.ts'
 import { roomChunk } from './lib/roomChunk.ts'
-import { useSiteQuiet } from './lib/useSiteQuiet.ts'
 import { BrowserRouter, Route, Routes } from './lib/router.tsx'
 import { useLocation } from './lib/useRouter.ts'
 import { HomePage } from './pages/HomePage.tsx'
@@ -55,6 +54,14 @@ const KartSpikePage = lazy(() => kartRoutes().then((routes) => routes.kartSpikeP
 
 // 2026-11-21: a new version is out (the service worker has it): only then is its prompt loaded
 const UpdatePrompt = lazy(() => import('./components/UpdatePrompt.tsx'))
+// 2026-12-30: the site's quiet (BOARD-PERF §48) after the first screen; a chunk that does not come
+// (offline, a new deploy) leaves the page as it was, never broken: only the idle rest is missing
+const SiteQuiet = lazy(() =>
+  import('./lib/useSiteQuiet.ts').then(
+    ({ SiteQuiet }) => ({ default: SiteQuiet }),
+    () => ({ default: () => null }),
+  ),
+)
 
 function NewVersion() {
   const ready = useUpdateReady()
@@ -104,9 +111,11 @@ function AppRoutes() {
 }
 
 export function App() {
-  useSiteQuiet()
   return (
     <ToastProvider>
+      <Suspense fallback={null}>
+        <SiteQuiet />
+      </Suspense>
       <BrowserRouter>
         <AppRoutes />
       </BrowserRouter>
