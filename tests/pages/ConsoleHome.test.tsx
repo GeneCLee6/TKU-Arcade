@@ -58,7 +58,7 @@ describe('the console lobby', () => {
     fireEvent.click(item('holdem'))
     fireEvent.click(screen.getByRole('button', { name: 'New room' }))
     expect(onNewRoom).toHaveBeenLastCalledWith('holdem')
-    fireEvent.click(screen.getByRole('button', { name: "Play now: Texas Hold'em against the computer" }))
+    fireEvent.click(screen.getByRole('button', { name: 'Play the computer' }))
     expect(onNewRoom).toHaveBeenLastCalledWith('holdem', expect.objectContaining({ count: expect.any(Number) }))
     expect(screen.getByRole('link', { name: "How to play Texas Hold'em" }).getAttribute('href')).toBe('/games/holdem/rules')
   })

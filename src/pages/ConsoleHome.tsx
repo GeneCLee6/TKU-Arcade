@@ -7,6 +7,7 @@
 // Depth is drawn with solid shadows and transforms only: no blur, and nothing moves while it is idle.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import styled, { css } from 'styled-components'
+import { APP_NAME } from '../../shared/app.ts'
 import { LOBBY_GAMES, type GameCard } from '../../shared/games/lobby.ts'
 import { QUICK_BOT_LEVEL, quickBotCount } from '../../shared/games/quickBots.ts'
 import type { QuickBots } from '../../shared/protocol.ts'
@@ -171,6 +172,7 @@ export default function ConsoleHome({
     <Frame>
       <TopBar />
       <Screen data-testid="console-home">
+        <PageTitle>{APP_NAME}</PageTitle>
         <Menu aria-label={t('lobby.games')}>
           <MenuList ref={menu}>
             {GAMES.map((one, index) => {
@@ -251,7 +253,6 @@ export default function ConsoleHome({
                       type="button"
                       disabled={creating || stopped}
                       onClick={() => onNewRoom(game.id, bots)}
-                      aria-label={t('lobby.quick.playNamed', { game: name })}
                       data-console-action
                     >
                       <span>{t('lobby.quick.title')}</span>
@@ -354,6 +355,16 @@ export default function ConsoleHome({
     </Frame>
   )
 }
+
+// The page's own heading, for a screen reader: the top bar already shows the name
+const PageTitle = styled.h1`
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+`
 
 // The top bar and the menu: the window's height and not a pixel more
 const Frame = styled.div`
