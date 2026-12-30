@@ -78,7 +78,10 @@ export const TouchControls = memo(function TouchControls({
   const knob = useRef<HTMLSpanElement>(null)
   const [open, setOpen] = useState(false)
   const opener = useRef<HTMLButtonElement>(null)
-  useEffect(() => onPanel?.(open), [open, onPanel])
+  // 2026-12-30 (§82.5): a panel only while it shows. A key or a gamepad hides the buttons (and the
+  // panel with them) with `open` still true: told so, the race would stay slowed until a reload
+  const panelShown = open && shown
+  useEffect(() => onPanel?.(panelShown), [panelShown, onPanel])
   const size = buttonPx(settings)
   // From the store: drawn again only when the button's look changes, not with the speed
   const stored = hud && 'subscribe' in hud ? hud : null
