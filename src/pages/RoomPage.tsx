@@ -613,9 +613,9 @@ function NotFound() {
 
 function Problem({ message, action, icon }: { message: string; action?: ReactNode; icon?: StateIcon }) {
   return (
+    // The page's one heading (nothing else is shown once a room has ended for someone): an h1
     <ProblemState
       alert
-      level={2}
       icon={icon}
       title={message}
       actions={

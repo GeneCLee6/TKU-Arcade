@@ -33,6 +33,22 @@ describe('ButtonLink and BackButton', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Back to the lobby' }))
     expect(leave).toHaveBeenCalledOnce()
   })
+
+  // #323's review: Ctrl, Cmd or Shift opens the lobby in another tab; this tab stays in the room
+  it('a modified click leaves it to the browser and does not leave the room', () => {
+    const leave = vi.fn()
+    render(
+      <MemoryRouter initialEntries={["/r/abc"]}>
+        <BackButton to="/" onClick={leave}>Back to the lobby</BackButton>
+      </MemoryRouter>,
+    )
+    const link = screen.getByRole('link', { name: 'Back to the lobby' })
+    for (const modifier of ['ctrlKey', 'metaKey', 'shiftKey'] as const) {
+      // true: not prevented, the browser opens it where it opens such a click
+      expect(fireEvent.click(link, { [modifier]: true })).toBe(true)
+    }
+    expect(leave).not.toHaveBeenCalled()
+  })
 })
 
 describe('IconButton', () => {
