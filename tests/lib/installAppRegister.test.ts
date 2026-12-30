@@ -1,7 +1,7 @@
 // 2026-12-23: a browser with service workers blocked (Playwright's `serviceWorkers: 'block'`)
 // resolves register() with nothing; the page goes on without a worker and without an error
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { registerWorker } from '../../src/lib/installApp.ts'
+import { registerWorker } from '../../src/lib/workerUpdate.ts'
 
 const original = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker')
 

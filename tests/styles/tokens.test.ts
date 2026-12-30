@@ -149,6 +149,22 @@ describe('tokens', () => {
     }
   })
 
+  // WCAG 1.4.11: a ghost button's edge is all that makes it a button (#323's review)
+  it.each(['light', 'dark'] as const)('%s borderStrong stands out 3:1 on every fill under it', (theme) => {
+    const p = palette[theme]
+    const panel = over(p.panel, p.bg)
+    const fills = {
+      bg: p.bg,
+      surface: p.surface,
+      panel,
+      sunken: over(p.sunken, panel),
+      raised: over(p.raised, panel),
+    }
+    for (const [name, fill] of Object.entries(fills)) {
+      expect(contrast(p.borderStrong, fill), `borderStrong on ${name}`).toBeGreaterThanOrEqual(3)
+    }
+  })
+
   it('the promotion board, the same in both themes, has its text pairs at WCAG AA too', () => {
     const pairs: [string, string, string][] = [
       ['ink on paper', board.ink, board.paperHi],
