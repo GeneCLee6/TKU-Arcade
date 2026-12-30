@@ -13,6 +13,7 @@ import { color, fontSize, radius, space } from '../../styles/tokens.ts'
 import { MAX_BOTS } from './roster.ts'
 import { loadBotSetup, saveBotSetup, type BotSetup } from './setup.ts'
 import { DIFFICULTIES, type Difficulty } from './skill.ts'
+import { OVER_TOP_ROW } from '../layout.ts'
 
 export interface BotSetupPanelProps {
   t: (key: KartMessageKey, params?: MessageParams) => string
@@ -179,6 +180,7 @@ export function BotSetupPanel({ t, onStart, onClose, custom, onGrandPrix }: BotS
 const Panel = styled.section`
   position: absolute;
   top: 56px;
+  ${OVER_TOP_ROW}
   right: ${space.sm}px;
 
   max-height: calc(100% - 56px - ${space.sm}px);
