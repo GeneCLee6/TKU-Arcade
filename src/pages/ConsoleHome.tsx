@@ -594,6 +594,11 @@ const Actions = styled.div`
   position: relative;
   display: flex;
   flex-wrap: wrap;
+
+  @media (max-width: 1499px) {
+    flex-wrap: nowrap;
+    gap: ${space.md}px;
+  }
   gap: ${space.md}px ${space.lg}px;
   padding-left: ${space.sm}px;
 `
@@ -625,11 +630,21 @@ const thick = css<{ $primary?: boolean }>`
     outline: 3px solid ${color.text};
     outline-offset: 4px;
   }
+
+  /* A narrower screen: the buttons on one row still */
+  @media (max-width: 1499px) {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 54px;
+    padding: 0 ${space.md}px;
+    font-size: ${fontSize.md}px;
+    white-space: nowrap;
+  }
 `
 
 const Thick = styled.button<{ $primary?: boolean }>`
   ${thick}
-  ${({ $primary }) => $primary && 'min-width: 240px;'}
+  ${({ $primary }) => $primary && 'min-width: 240px; @media (max-width: 1499px) { min-width: 0; }'}
 `
 
 const ThickLink = styled(Link)<{ $primary?: boolean }>`
