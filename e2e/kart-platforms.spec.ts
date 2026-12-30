@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { kartSettings } from './kartMenu.ts'
+import { kartSettings, kartPick } from './kartMenu.ts'
 import { trackLedges } from '../shared/kart/ledges.ts'
 import { raceTrack } from '../shared/kart/tracks/registry.ts'
 import { pacedClock } from './kartClock.ts'
@@ -36,9 +36,9 @@ test('the Breakwater Roofs open from the course picker', async ({ page }) => {
   await page.goto('/kart')
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
   await kartSettings(page)
-  await page.getByTestId('kart-course').selectOption('breakwater')
+  await kartPick(page, 'kart-course', 'breakwater')
   await expect(page).toHaveURL(/track=breakwater/)
-  await expect(page.getByTestId('kart-course').locator('option:checked')).toHaveText(
+  await expect(page.getByTestId('kart-course-value')).toHaveText(
     'Breakwater Roofs',
   )
   await expect

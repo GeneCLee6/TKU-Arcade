@@ -67,8 +67,8 @@ test('a track laid in the editor, shared and driven in a time trial', async ({ p
   // ([prototype]) The menu opens on the shared track: Go drives it
   await expect(page.getByTestId('kart-main-track-value')).toHaveText('Test Loop')
   await kartSettings(page)
-  await expect(page.getByTestId('kart-course')).toHaveValue('custom')
-  await expect(page.getByTestId('kart-course').locator('option:checked')).toHaveText('Test Loop')
+  await expect(page.getByTestId('kart-course')).toHaveAttribute('data-value', 'custom')
+  await expect(page.getByTestId('kart-course-value')).toHaveText('Test Loop')
   await kartGo(page)
   await expect(page.getByTestId('kart-minimap')).toBeVisible()
   await expect(page.getByTestId('kart-results')).toBeVisible({ timeout: 240_000 })

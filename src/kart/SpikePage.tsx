@@ -56,6 +56,7 @@ import { useKartLoad } from './load/useKartLoad.ts'
 import { KART_COMPACT } from './layout.ts'
 import { loadBotSetup, saveBotSetup, type BotSetup } from './bots/setup.ts'
 import { KartMainMenu, MAIN_MODES, type MainMode, type Stepper } from './menu/KartMainMenu.tsx'
+import { ActionRow, InfoRow, OptionRow, RowsTitle, SettingRows, type Choice } from './menu/SettingRows.tsx'
 import type { FramePace } from './framePace.ts'
 import { loadBestRun } from './records.ts'
 import { recordKey } from '../../shared/kart/track.ts'
@@ -581,113 +582,122 @@ export function SpikePage({
         return
     }
   }
-  // The old top row's controls, every one: the course, the kart, the picture, the sound, the keys,
-  // the other settings, and the pages that leave /kart
+  // The old top row's controls, every one, as a game's settings: a row each, ◀ value ▶ or › to a
+  // panel or a page (src/kart/menu/SettingRows.tsx)
+  const rowArrows = (label: string) => ({
+    prev: t('kart.main.row.prev', { label }),
+    next: t('kart.main.row.next', { label }),
+  })
+  const courseChoices: Choice[] = [
+    ...(custom ? [{ value: 'custom', label: customName }] : []),
+    ...courses.map((one) => ({
+      value: one,
+      label: isNewTrack(one) ? t('kart.newCourse', { name: t(`kart.course.${one}`) }) : t(`kart.course.${one}`),
+      isNew: isNewTrack(one),
+    })),
+  ]
+  const onOff = [
+    { value: 'on', label: t('kart.main.on') },
+    { value: 'off', label: t('kart.main.off') },
+  ]
   const settingsBody = (
-    <Settings data-testid="kart-main-settings">
-      <SettingsSection>
-        <SettingsTitle>{t('kart.main.section.race')}</SettingsTitle>
-        <SettingsRow>
-          <SeasonTag data-testid="kart-season-now">{t('kart.seasonNow', { season: CURRENT_SEASON })}</SeasonTag>
-          <CourseLabel>
-            <span>{t('kart.spike.course')}</span>
-            <select value={course} onChange={(event) => switchCourse(event.target.value as PlayCourse)} data-testid="kart-course">
-              {custom && <option value="custom">{customName}</option>}
-              {courses.map((one) => (
-                <option key={one} value={one} {...(isNewTrack(one) ? { 'data-new': 'true' } : {})}>
-                  {isNewTrack(one) ? t('kart.newCourse', { name: t(`kart.course.${one}`) }) : t(`kart.course.${one}`)}
-                </option>
-              ))}
-            </select>
-          </CourseLabel>
-          <CourseLabel>
-            <span>{t('kart.spike.body')}</span>
-            <select value={body} onChange={(event) => pickBody(event.target.value as KartBody)} data-testid="kart-body">
-              {KART_BODIES.map((one) => (
-                <option key={one} value={one}>
-                  {t(`kart.body.${one}`)}
-                </option>
-              ))}
-            </select>
-          </CourseLabel>
-        </SettingsRow>
-        {courseMeta && (
-          <CourseMeta data-testid="kart-course-meta" data-track={course}>
-            {t('kart.meta.line', { karts: courseMeta.podium.map((one) => t(`kart.body.${one}`)).join(' · ') })}
-          </CourseMeta>
-        )}
-      </SettingsSection>
-      <SettingsSection>
-        <SettingsTitle>{t('kart.main.section.look')}</SettingsTitle>
-        <SettingsRow>
-          <CourseLabel>
-            <span>{t('kart.spike.quality')}</span>
-            <select
-              value={quality}
-              onChange={(event) => {
-                const next = event.target.value as Quality
-                saveQuality(next)
-                setTrial(undefined)
-                setQuality(next)
-              }}
-              data-testid="kart-quality"
-            >
-              {QUALITIES.map((one) => (
-                <option key={one} value={one}>
-                  {t(`kart.quality.${one}`)}
-                </option>
-              ))}
-            </select>
-          </CourseLabel>
-          <Button $variant="secondary" $size="sm" aria-pressed={soundOn} onClick={() => setSoundOn(!soundOn)} data-testid="kart-sound">
-            {t(soundOn ? 'kart.spike.soundOn' : 'kart.spike.soundOff')}
-          </Button>
-          <Suspense>
-            <FullscreenButton landscape />
-          </Suspense>
-        </SettingsRow>
-      </SettingsSection>
-      <SettingsSection>
-        <SettingsTitle>{t('kart.main.section.controls')}</SettingsTitle>
-        <SettingsRow>
-          <Button
-            ref={controlsOpener}
-            $variant="secondary"
-            $size="sm"
-            aria-expanded={controlsOpen}
-            onClick={() => (controlsOpen ? closeControls() : openPanel('controls'))}
-            data-testid="kart-controls-open"
-          >
-            {t('kart.controls.open')}
-          </Button>
-          <Button
-            $variant="secondary"
-            $size="sm"
-            aria-expanded={open === 'settings'}
-            onClick={() => (open === 'settings' ? setOpen(undefined) : openPanel('settings'))}
-            data-testid="kart-settings-open"
-          >
-            {t('kart.flow.settings.title')}
-          </Button>
-        </SettingsRow>
-      </SettingsSection>
-      <SettingsSection>
-        <SettingsTitle>{t('kart.main.section.more')}</SettingsTitle>
-        <SettingsRow>
-          {onBoard && (
-            <Button $variant="secondary" $size="sm" onClick={() => onBoard(course === 'custom' ? undefined : course)} data-testid="kart-board-open">
-              {t('kart.board.open')}
-            </Button>
+    <SettingRows testId="kart-main-settings">
+      <RowsTitle>{t('kart.main.section.race')}</RowsTitle>
+      <InfoRow
+        label={t('kart.main.row.season')}
+        value={t('kart.seasonNow', { season: CURRENT_SEASON })}
+        valueTestId="kart-season-now"
+      />
+      <OptionRow
+        label={t('kart.spike.course')}
+        {...rowArrows(t('kart.spike.course'))}
+        note={
+          courseMeta && (
+            <span data-testid="kart-course-meta" data-track={course}>
+              {t('kart.meta.line', { karts: courseMeta.podium.map((one) => t(`kart.body.${one}`)).join(' · ') })}
+            </span>
+          )
+        }
+        choices={courseChoices}
+        value={course}
+        onPick={(value) => switchCourse(value as PlayCourse)}
+        testId="kart-course"
+      />
+      <OptionRow
+        label={t('kart.spike.body')}
+        {...rowArrows(t('kart.spike.body'))}
+        choices={KART_BODIES.map((one) => ({ value: one, label: t(`kart.body.${one}`) }))}
+        value={body}
+        onPick={(value) => pickBody(value as KartBody)}
+        testId="kart-body"
+      />
+      <RowsTitle>{t('kart.main.section.look')}</RowsTitle>
+      <OptionRow
+        label={t('kart.spike.quality')}
+        {...rowArrows(t('kart.spike.quality'))}
+        list={false}
+        choices={QUALITIES.map((one) => ({ value: one, label: t(`kart.quality.${one}`) }))}
+        value={quality}
+        onPick={(value) => {
+          const next = value as Quality
+          saveQuality(next)
+          setTrial(undefined)
+          setQuality(next)
+        }}
+        testId="kart-quality"
+      />
+      <OptionRow
+        label={t('kart.main.row.sound')}
+        {...rowArrows(t('kart.main.row.sound'))}
+        list={false}
+        choices={onOff}
+        value={soundOn ? 'on' : 'off'}
+        onPick={(value) => setSoundOn(value === 'on')}
+        testId="kart-sound"
+      />
+      <Suspense>
+        <FullscreenButton
+          landscape
+          render={({ on, press }) => (
+            <OptionRow
+              label={t('kart.main.row.fullscreen')}
+              {...rowArrows(t('kart.main.row.fullscreen'))}
+              list={false}
+              choices={onOff}
+              value={on ? 'on' : 'off'}
+              onPick={press}
+              testId="kart-fullscreen"
+            />
           )}
-          <ButtonLink to={editorPath} $variant="secondary" $size="sm" data-testid="kart-editor-link">
-            {t(custom ? 'kart.editor.editCopy' : 'kart.editor.open')}
-          </ButtonLink>
-          <ButtonLink to="/kart/replay" $variant="secondary" $size="sm" data-testid="kart-replay-file-link">
-            {t('kart.spike.replayFile')}
-          </ButtonLink>
-        </SettingsRow>
-      </SettingsSection>
-    </Settings>
+        />
+      </Suspense>
+      <RowsTitle>{t('kart.main.section.controls')}</RowsTitle>
+      <ActionRow
+        label={t('kart.main.row.keys')}
+        value={t('kart.main.row.keysNote')}
+        buttonRef={controlsOpener}
+        expanded={controlsOpen}
+        onClick={() => (controlsOpen ? closeControls() : openPanel('controls'))}
+        testId="kart-controls-open"
+      />
+      <ActionRow
+        label={t('kart.main.row.advanced')}
+        value={t('kart.main.row.advancedNote')}
+        expanded={open === 'settings'}
+        onClick={() => (open === 'settings' ? setOpen(undefined) : openPanel('settings'))}
+        testId="kart-settings-open"
+      />
+      <RowsTitle>{t('kart.main.section.more')}</RowsTitle>
+      {onBoard && (
+        <ActionRow
+          label={t('kart.board.open')}
+          onClick={() => onBoard(course === 'custom' ? undefined : course)}
+          testId="kart-board-open"
+        />
+      )}
+      <ActionRow label={t(custom ? 'kart.editor.editCopy' : 'kart.editor.open')} to={editorPath} testId="kart-editor-link" />
+      <ActionRow label={t('kart.spike.replayFile')} to="/kart/replay" testId="kart-replay-file-link" />
+    </SettingRows>
   )
   const mainMenu = (
     <KartMainMenu
@@ -1445,31 +1455,6 @@ const MenuInvite = styled.section`
   p {
     margin: 0;
   }
-`
-
-const Settings = styled.div`
-  display: grid;
-  gap: ${space.lg}px;
-`
-
-const SettingsSection = styled.section`
-  display: grid;
-  gap: ${space.sm}px;
-`
-
-const SettingsTitle = styled.h3`
-  margin: 0;
-  color: ${color.accent};
-  font-size: ${fontSize.sm}px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-`
-
-const SettingsRow = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: ${space.sm}px;
 `
 
 // Over the race at the top: the way back to the menu on the left, the pause and full screen on the right

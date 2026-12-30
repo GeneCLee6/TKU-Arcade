@@ -44,3 +44,29 @@ export async function kartBots(page: Page): Promise<void> {
   await kartMode(page, 'bots')
   await page.getByTestId('kart-bots-open').click()
 }
+
+/** A settings row's value picked: from its whole list (the course, the kart), or stepped to (the rest) */
+export async function kartPick(page: Page, id: string, value: string): Promise<void> {
+  const row = page.getByTestId(id)
+  // /kart/spike keeps the old top row's drop-downs
+  if ((await row.evaluate((element) => element.tagName)) === 'SELECT') {
+    await row.selectOption(value)
+    return
+  }
+  if ((await row.getAttribute('data-value')) === value) return
+  if (id === 'kart-course' || id === 'kart-body') {
+    await page.getByTestId(`${id}-value`).click()
+    await page.getByTestId(`${id}-choices`).locator(`[data-value="${value}"]`).click()
+  } else {
+    for (let step = 0; step < 8 && (await row.getAttribute('data-value')) !== value; step += 1) {
+      await page.getByTestId(`${id}-next`).click()
+    }
+  }
+  await expect(row).toHaveAttribute('data-value', value)
+}
+
+/** A settings row's whole list, opened: its choices' names in order */
+export async function kartChoices(page: Page, id: string) {
+  await page.getByTestId(`${id}-value`).click()
+  return page.getByTestId(`${id}-choices`).locator('[data-choice]')
+}

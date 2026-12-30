@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { kartGo } from './kartMenu.ts'
+import { kartGo, kartSettings } from './kartMenu.ts'
 import { manualClock } from './kartClock.ts'
 
 // 2026-11-20 (docs/ARCHITECTURE.md §4.46, §4.47): a night track's lights fall on the road, the
@@ -88,14 +88,17 @@ test("the first key starts the track's own song, the intro on the grid", async (
 
 test('the music and effects volumes are set in the controls panel and kept', async ({ page }) => {
   await openNight(page, 'low')
-  await page.getByRole('button', { name: 'Controls' }).click()
+  // ([prototype]) The keys' panel is in the menu's settings
+  await kartSettings(page)
+  await page.getByTestId('kart-controls-open').click()
   const music = page.getByTestId('kart-volume-music')
   await expect(music).toHaveValue('0.7')
   await music.fill('0.2')
   await page.getByTestId('kart-volume-effects').fill('0.5')
   await page.reload()
   await expect.poll(async () => (await reading(page))?.frames ?? 0, { timeout: 30_000 }).toBeGreaterThan(5)
-  await page.getByRole('button', { name: 'Controls' }).click()
+  await kartSettings(page)
+  await page.getByTestId('kart-controls-open').click()
   await expect(page.getByTestId('kart-volume-music')).toHaveValue('0.2')
   await expect(page.getByTestId('kart-volume-effects')).toHaveValue('0.5')
 })

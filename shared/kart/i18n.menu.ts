@@ -103,6 +103,20 @@ const en = {
   'kart.main.section.look': 'Picture and sound',
   'kart.main.section.controls': 'Controls',
   'kart.main.section.more': 'More',
+  'kart.main.row.season': 'Season',
+  'kart.main.row.sound': 'Sound',
+  'kart.main.row.fullscreen': 'Full screen',
+  'kart.main.on': 'On',
+  'kart.main.off': 'Off',
+  'kart.main.row.keys': 'Keys and gamepad',
+  'kart.main.row.keysNote': 'Which key or button does what',
+  'kart.main.row.advanced': 'Advanced settings',
+  'kart.main.row.advancedNote': 'Effects, camera shake, frame rate, the opening',
+  'kart.main.row.prev': 'Previous: {label}',
+  'kart.main.row.next': 'Next: {label}',
+  'kart.main.hint.option': 'Option',
+  'kart.main.hint.change': 'Change',
+  'kart.main.hint.return': 'Back',
 } as const
 
 export type KartMenuKey = keyof typeof en
@@ -198,6 +212,20 @@ const zhTW: Record<KartMenuKey, string> = {
   'kart.main.section.look': '畫面與聲音',
   'kart.main.section.controls': '操作',
   'kart.main.section.more': '其他',
+  'kart.main.row.season': '賽季',
+  'kart.main.row.sound': '聲音',
+  'kart.main.row.fullscreen': '全螢幕',
+  'kart.main.on': '開',
+  'kart.main.off': '關',
+  'kart.main.row.keys': '按鍵配置',
+  'kart.main.row.keysNote': '鍵盤和手把的每個按鍵做什麼',
+  'kart.main.row.advanced': '進階設定',
+  'kart.main.row.advancedNote': '特效、鏡頭晃動、幀率、比賽開場',
+  'kart.main.row.prev': '上一個{label}',
+  'kart.main.row.next': '下一個{label}',
+  'kart.main.hint.option': '選項',
+  'kart.main.hint.change': '改值',
+  'kart.main.hint.return': '返回',
 }
 
 export const KART_MENU_MESSAGES = { en, 'zh-TW': zhTW }

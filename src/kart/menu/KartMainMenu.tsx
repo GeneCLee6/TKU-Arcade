@@ -75,6 +75,7 @@ export function KartMainMenu(props: KartMainMenuProps) {
     latest.current = props
   })
   const list = useRef<HTMLDivElement>(null)
+  const root = useRef<HTMLElement>(null)
 
   const move = (by: -1 | 1) => {
     const { modes: all, mode: now } = latest.current
@@ -101,6 +102,12 @@ export function KartMainMenu(props: KartMainMenuProps) {
       } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
         event.preventDefault()
         move(event.key === 'ArrowUp' ? -1 : 1)
+      } else if ((event.key === 'ArrowRight' || event.key === 'Enter') && !now.track && !now.goLabel) {
+        // The settings: → or Enter from the modes goes into their rows
+        const row = root.current?.querySelector<HTMLElement>('[data-row]')
+        if (!row) return
+        event.preventDefault()
+        row.focus()
       } else if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && now.track) {
         event.preventDefault()
         now.track.onStep(event.key === 'ArrowLeft' ? -1 : 1)
@@ -143,21 +150,29 @@ export function KartMainMenu(props: KartMainMenuProps) {
       const pressed = first ? [] : [...down].filter((index) => !before.has(index))
       first = false
       before = down
-      const now = latest.current
+      // The pad as the keys, sent where the focus is: the modes, the settings' rows and their lists
+      // all answer it as they answer the keyboard. A on a button presses it (a key's Enter would not)
+      const focus = document.activeElement instanceof HTMLElement ? document.activeElement : document.body
+      const key = (name: string) =>
+        focus.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }))
       for (const index of pressed) {
-        if (index === PAD.up) move(-1)
-        else if (index === PAD.down) move(1)
-        else if ((index === PAD.left || index === PAD.lb) && now.track) now.track.onStep(-1)
-        else if ((index === PAD.right || index === PAD.rb) && now.track) now.track.onStep(1)
-        else if (index === PAD.a && now.goLabel) now.onGo()
-        else if (index === PAD.b) now.onBack()
+        if (index === PAD.up) key('ArrowUp')
+        else if (index === PAD.down) key('ArrowDown')
+        else if (index === PAD.left || index === PAD.lb) key('ArrowLeft')
+        else if (index === PAD.right || index === PAD.rb) key('ArrowRight')
+        else if (index === PAD.b) key('Escape')
+        else if (index === PAD.a) {
+          const button = focus.closest('[data-rows] button, [data-rows] a')
+          if (button instanceof HTMLElement && !focus.matches('[data-row][role="group"]')) button.click()
+          else key('Enter')
+        }
       }
     }, PAD_EVERY_MS)
     return () => window.clearInterval(timer)
   }, [keys])
 
   return (
-    <Menu aria-label={t('kart.main.label')} data-testid="kart-main-menu" data-mode={mode}>
+    <Menu ref={root} aria-label={t('kart.main.label')} data-testid="kart-main-menu" data-mode={mode}>
       <Header>{props.header}</Header>
       <Columns>
         <Left>
@@ -186,7 +201,7 @@ export function KartMainMenu(props: KartMainMenuProps) {
           <Top>
             <Heading>
               <Tag>{t(`kart.main.tag.${mode}`)}</Tag>
-              <Title>{t(`kart.main.mode.${mode}`)}</Title>
+              <Title $small={Boolean(props.body)}>{t(`kart.main.mode.${mode}`)}</Title>
               <About data-testid="kart-main-about">{props.about}</About>
             </Heading>
             {props.facts.length > 0 && (
@@ -218,23 +233,44 @@ export function KartMainMenu(props: KartMainMenuProps) {
         </Preview>
       </Columns>
       <Hints aria-hidden="true">
-        <Hint>
-          <PadKey $tone="success">A</PadKey>
-          <Key>{KEY_NAMES.enter}</Key>
-          {t('kart.main.hint.choose')}
-        </Hint>
-        <Hint>
-          <PadKey $tone="danger">B</PadKey>
-          <Key>{KEY_NAMES.esc}</Key>
-          {t('kart.main.hint.back')}
-        </Hint>
-        <Hint>
-          <PadKey $tone="muted">{KEY_NAMES.lb}</PadKey>
-          <PadKey $tone="muted">{KEY_NAMES.rb}</PadKey>
-          <Key>← →</Key>
-          {t('kart.main.hint.track')}
-        </Hint>
-        <HintEnd>{t('kart.main.hint.move')}</HintEnd>
+        {mode === 'settings' ? (
+          // In the settings: from row to row, a row's value, and back
+          <>
+            <Hint>
+              <Key>↑ ↓</Key>
+              {t('kart.main.hint.option')}
+            </Hint>
+            <Hint>
+              <Key>← →</Key>
+              {t('kart.main.hint.change')}
+            </Hint>
+            <Hint>
+              <PadKey $tone="danger">B</PadKey>
+              <Key>{KEY_NAMES.esc}</Key>
+              {t('kart.main.hint.return')}
+            </Hint>
+          </>
+        ) : (
+          <>
+            <Hint>
+              <PadKey $tone="success">A</PadKey>
+              <Key>{KEY_NAMES.enter}</Key>
+              {t('kart.main.hint.choose')}
+            </Hint>
+            <Hint>
+              <PadKey $tone="danger">B</PadKey>
+              <Key>{KEY_NAMES.esc}</Key>
+              {t('kart.main.hint.back')}
+            </Hint>
+            <Hint>
+              <PadKey $tone="muted">{KEY_NAMES.lb}</PadKey>
+              <PadKey $tone="muted">{KEY_NAMES.rb}</PadKey>
+              <Key>← →</Key>
+              {t('kart.main.hint.track')}
+            </Hint>
+            <HintEnd>{t('kart.main.hint.move')}</HintEnd>
+          </>
+        )}
       </Hints>
     </Menu>
   )
@@ -295,12 +331,17 @@ const Columns = styled.div`
   display: grid;
   grid-template-columns: minmax(280px, 520px) minmax(0, 1fr);
   gap: ${space.xxl}px;
-  /* No min-height: 0, so a screen too short for the modes and the panel grows the menu, which
-     scrolls, rather than the hints at the foot being drawn over them */
+  /* In its row: the settings' rows scroll inside the panel */
+  min-height: 0;
 
   @media (max-width: 899px) {
     grid-template-columns: minmax(0, 1fr);
     gap: ${space.lg}px;
+  }
+
+  /* A small screen: as tall as it needs, and the whole menu scrolls (the Menu's rows there) */
+  @media (max-width: 899px), (max-height: 599px) {
+    min-height: auto;
   }
 `
 
@@ -308,6 +349,14 @@ const Left = styled.div`
   display: grid;
   align-content: start;
   gap: ${space.md}px;
+  min-height: 0;
+  overflow-y: auto;
+  /* Room for the picked mode's frame, which the scrolling would cut */
+  padding: 8px 10px 8px 0;
+
+  @media (max-width: 899px), (max-height: 599px) {
+    overflow-y: visible;
+  }
 `
 
 const Modes = styled.div`
@@ -440,10 +489,11 @@ const Tag = styled.span`
   font-weight: 700;
 `
 
-const Title = styled.h2`
+const Title = styled.h2<{ $small: boolean }>`
   ${displayType}
   margin: 0;
-  font-size: clamp(40px, 5vw, 88px);
+  /* Smaller over the settings' rows, which want the room */
+  font-size: ${({ $small }) => ($small ? 'clamp(32px, 3vw, 56px)' : 'clamp(40px, 5vw, 88px)')};
   color: ${color.text};
   text-shadow: 0 0 24px color-mix(in srgb, ${color.accent} 45%, transparent);
 `
