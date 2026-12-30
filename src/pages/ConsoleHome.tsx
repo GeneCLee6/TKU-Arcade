@@ -15,6 +15,7 @@ import { Button } from '../components/Button.tsx'
 import { ButtonLink } from '../components/ButtonLink.tsx'
 import { GameCover } from '../components/GameArt.tsx'
 import { InstallApp } from '../components/InstallApp.tsx'
+import { TopBar } from '../components/TopBar.tsx'
 import { JoinRoomForm } from '../components/JoinRoomForm.tsx'
 import { LoadingState } from '../components/States.tsx'
 import { useT } from '../i18n/useT.ts'
@@ -29,6 +30,7 @@ const PublicRooms = lazy(() =>
 const QuickPlay = lazy(() => import('../components/QuickPlay.tsx'))
 
 const GAMES = LOBBY_GAMES
+
 type Tab = 'about' | 'computer' | 'rooms' | 'join'
 const TABS: readonly Tab[] = ['about', 'computer', 'rooms', 'join']
 
@@ -69,7 +71,8 @@ export default function ConsoleHome({
   const name = t(`${game.meta.i18nKey}.name`)
   const stopped = paused.includes(game.id)
 
-  const itemAt = (index: number) => menu.current?.querySelectorAll<HTMLButtonElement>('[data-console-game]')[index]
+  const itemAt = (index: number) =>
+    menu.current?.querySelectorAll<HTMLButtonElement>('[data-console-game]')[index]
 
   const choose = useCallback((index: number, focus: boolean) => {
     const next = (index + GAMES.length) % GAMES.length
@@ -95,7 +98,9 @@ export default function ConsoleHome({
       const inMenu = onPage || (menu.current?.contains(target) ?? false)
       const inActions = actions.current?.contains(target) ?? false
       const inTabs = tabs.current?.contains(target) ?? false
-      const buttons = () => [...(actions.current?.querySelectorAll<HTMLElement>('[data-console-action]') ?? [])]
+      const buttons = () => [
+        ...(actions.current?.querySelectorAll<HTMLElement>('[data-console-action]') ?? []),
+      ]
       switch (event.key) {
         case 'ArrowDown':
         case 'ArrowUp':
@@ -122,7 +127,11 @@ export default function ConsoleHome({
           if (inMenu && event.key === 'ArrowRight') {
             event.preventDefault()
             setTab('about')
-            requestAnimationFrame(() => buttons().find((one) => !one.hasAttribute('disabled'))?.focus())
+            requestAnimationFrame(() =>
+              buttons()
+                .find((one) => !one.hasAttribute('disabled'))
+                ?.focus(),
+            )
             return
           }
           if (inActions && target !== null) {
@@ -159,187 +168,200 @@ export default function ConsoleHome({
   const bots: QuickBots = { count: quickBotCount(game.id, game.meta), level: QUICK_BOT_LEVEL }
 
   return (
-    <Screen data-testid="console-home">
-      <Menu aria-label={t('lobby.games')}>
-        <MenuList ref={menu}>
-          {GAMES.map((one, index) => {
-            const label = t(`${one.meta.i18nKey}.name`)
-            const { minPlayers: min, maxPlayers: max } = one.meta
-            return (
-              <li key={one.id}>
-                <Item
-                  type="button"
-                  style={{ '--hue': gameHue(one.id) } as CSSProperties}
-                  aria-current={index === chosen ? 'true' : undefined}
-                  tabIndex={index === chosen ? 0 : -1}
-                  onClick={() => choose(index, false)}
-                  data-console-game={one.id}
-                >
-                  <ItemName>{label}</ItemName>
-                  <ItemFacts>{min === max ? min : `${min}–${max}`}</ItemFacts>
-                </Item>
-              </li>
-            )
-          })}
-        </MenuList>
-      </Menu>
+    <Frame>
+      <TopBar />
+      <Screen data-testid="console-home">
+        <Menu aria-label={t('lobby.games')}>
+          <MenuList ref={menu}>
+            {GAMES.map((one, index) => {
+              const label = t(`${one.meta.i18nKey}.name`)
+              const { minPlayers: min, maxPlayers: max } = one.meta
+              return (
+                <li key={one.id}>
+                  <Item
+                    type="button"
+                    style={{ '--hue': gameHue(one.id) } as CSSProperties}
+                    aria-current={index === chosen ? 'true' : undefined}
+                    tabIndex={index === chosen ? 0 : -1}
+                    onClick={() => choose(index, false)}
+                    data-console-game={one.id}
+                  >
+                    <ItemName>{label}</ItemName>
+                    <ItemFacts>{min === max ? min : `${min}–${max}`}</ItemFacts>
+                  </Item>
+                </li>
+              )
+            })}
+          </MenuList>
+        </Menu>
 
-      <Stage style={{ '--hue': gameHue(game.id) } as CSSProperties}>
-        <Tabs role="tablist" aria-label={name} ref={tabs}>
-          {TABS.map((one) => (
-            <TabButton
-              key={one}
-              type="button"
-              role="tab"
-              id={`console-tab-${one}`}
-              aria-selected={tab === one}
-              aria-controls="console-panel"
-              tabIndex={tab === one ? 0 : -1}
-              onClick={() => setTab(one)}
-              data-console-tab={one}
-            >
-              {one === 'about'
-                ? name
-                : one === 'computer'
-                  ? t('lobby.quick.title')
-                  : one === 'rooms'
-                    ? t('lobby.publicRooms.heading')
-                    : t('lobby.join.appTitle')}
-            </TabButton>
-          ))}
-        </Tabs>
-        <Panel id="console-panel" role="tabpanel" aria-labelledby={`console-tab-${tab}`}>
-          {tab === 'about' && (
-            <About>
-              <Art aria-hidden="true">
-                <GameCover gameId={game.id} index={chosen} />
-              </Art>
-              <Name>{name}</Name>
-              <Facts>
-                <span>{players}</span>
-                <span>{t('lobby.minutes', { minutes })}</span>
-                {(game.meta.computer === true || game.meta.tryAlone !== undefined) && (
-                  <span data-computer>{t('lobby.computerTag')}</span>
-                )}
-              </Facts>
-              <Summary>{t(`${i18nKey}.summary`)}</Summary>
-              {stopped && <Paused role="note">{t('lobby.paused')}</Paused>}
-              <Actions ref={actions}>
-                <Thick
-                  type="button"
-                  $primary
-                  disabled={creating || stopped}
-                  onClick={newRoom}
-                  data-console-action
-                  data-console-new
-                >
-                  <span>{t('lobby.newRoom')}</span>
-                </Thick>
-                {game.meta.computer === true && (
+        <Stage style={{ '--hue': gameHue(game.id) } as CSSProperties}>
+          <Tabs role="tablist" aria-label={name} ref={tabs}>
+            {TABS.map((one) => (
+              <TabButton
+                key={one}
+                type="button"
+                role="tab"
+                id={`console-tab-${one}`}
+                aria-selected={tab === one}
+                aria-controls="console-panel"
+                tabIndex={tab === one ? 0 : -1}
+                onClick={() => setTab(one)}
+                data-console-tab={one}
+              >
+                {one === 'about'
+                  ? name
+                  : one === 'computer'
+                    ? t('lobby.quick.title')
+                    : one === 'rooms'
+                      ? t('lobby.publicRooms.heading')
+                      : t('lobby.join.appTitle')}
+              </TabButton>
+            ))}
+          </Tabs>
+          <Panel id="console-panel" role="tabpanel" aria-labelledby={`console-tab-${tab}`}>
+            {tab === 'about' && (
+              <About>
+                <Name>{name}</Name>
+                <Facts>
+                  <span>{players}</span>
+                  <span>{t('lobby.minutes', { minutes })}</span>
+                  {(game.meta.computer === true || game.meta.tryAlone !== undefined) && (
+                    <span data-computer>{t('lobby.computerTag')}</span>
+                  )}
+                </Facts>
+                <Summary>{t(`${i18nKey}.summary`)}</Summary>
+                <Art aria-hidden="true">
+                  <GameCover gameId={game.id} index={chosen} />
+                </Art>
+                {stopped && <Paused role="note">{t('lobby.paused')}</Paused>}
+                <Actions ref={actions}>
                   <Thick
                     type="button"
+                    $primary
                     disabled={creating || stopped}
-                    onClick={() => onNewRoom(game.id, bots)}
-                    aria-label={t('lobby.quick.playNamed', { game: name })}
+                    onClick={newRoom}
                     data-console-action
+                    data-console-new
                   >
-                    <span>{t('lobby.quick.title')}</span>
+                    <span>{t('lobby.newRoom')}</span>
                   </Thick>
-                )}
-                {game.meta.tryAlone !== undefined && (
-                  <ThickLink to={game.meta.tryAlone} data-console-action data-try={game.id}>
-                    <span>{t(`${i18nKey}.tryAlone`)}</span>
-                  </ThickLink>
-                )}
-                {hasRules(game.id) && (
-                  <ThickLink
-                    to={`/games/${game.id}/rules`}
-                    aria-label={t('rules.pageTitle', { game: name })}
-                    data-console-action
-                  >
-                    <span>{t('rules.howToPlay')}</span>
-                  </ThickLink>
-                )}
-                <Thick type="button" onClick={() => setTab('join')} data-console-action>
-                  <span>{t('lobby.join.appTitle')}</span>
-                </Thick>
-              </Actions>
-              <Listed
-                type="button"
-                aria-pressed={listPublicly}
-                onClick={() => onListPublicly(!listPublicly)}
-              >
-                <Light aria-hidden="true" />
-                <span>
-                  {t('lobby.publicRooms.choice')}
-                  <small>{t('lobby.publicRooms.choiceHint')}</small>
-                </span>
-              </Listed>
-            </About>
-          )}
-          {tab === 'computer' && (
-            <Scroll>
-              <Suspense fallback={<LoadingState inline label={t('common.loading')} />}>
-                <QuickPlay disabled={creating} paused={paused} onPlay={onNewRoom} />
-              </Suspense>
-            </Scroll>
-          )}
-          {tab === 'rooms' && (
-            <Scroll>
-              <Suspense fallback={<LoadingState inline label={t('common.loading')} />}>
-                <PublicRooms />
-              </Suspense>
-            </Scroll>
-          )}
-          {tab === 'join' && (
-            <JoinBox>
-              <JoinRoomForm key={joinKey} prominent />
-            </JoinBox>
-          )}
-        </Panel>
-      </Stage>
+                  {game.meta.computer === true && (
+                    <Thick
+                      type="button"
+                      disabled={creating || stopped}
+                      onClick={() => onNewRoom(game.id, bots)}
+                      aria-label={t('lobby.quick.playNamed', { game: name })}
+                      data-console-action
+                    >
+                      <span>{t('lobby.quick.title')}</span>
+                    </Thick>
+                  )}
+                  {game.meta.tryAlone !== undefined && (
+                    <ThickLink to={game.meta.tryAlone} data-console-action data-try={game.id}>
+                      <span>{t(`${i18nKey}.tryAlone`)}</span>
+                    </ThickLink>
+                  )}
+                  {hasRules(game.id) && (
+                    <ThickLink
+                      to={`/games/${game.id}/rules`}
+                      aria-label={t('rules.pageTitle', { game: name })}
+                      data-console-action
+                    >
+                      <span>{t('rules.howToPlay')}</span>
+                    </ThickLink>
+                  )}
+                  <Thick type="button" onClick={() => setTab('join')} data-console-action>
+                    <span>{t('lobby.join.appTitle')}</span>
+                  </Thick>
+                </Actions>
+                <Listed
+                  type="button"
+                  aria-pressed={listPublicly}
+                  onClick={() => onListPublicly(!listPublicly)}
+                >
+                  <Light aria-hidden="true" />
+                  <span>
+                    {t('lobby.publicRooms.choice')}
+                    <small>{t('lobby.publicRooms.choiceHint')}</small>
+                  </span>
+                </Listed>
+              </About>
+            )}
+            {tab === 'computer' && (
+              <Scroll>
+                <Suspense fallback={<LoadingState inline label={t('common.loading')} />}>
+                  <QuickPlay disabled={creating} paused={paused} onPlay={onNewRoom} />
+                </Suspense>
+              </Scroll>
+            )}
+            {tab === 'rooms' && (
+              <Scroll>
+                <Suspense fallback={<LoadingState inline label={t('common.loading')} />}>
+                  <PublicRooms />
+                </Suspense>
+              </Scroll>
+            )}
+            {tab === 'join' && (
+              <JoinBox>
+                <JoinRoomForm key={joinKey} prominent />
+              </JoinBox>
+            )}
+          </Panel>
+        </Stage>
 
-      <Hints>
-        <Hint>
-          <Key>↑</Key>
-          <Key>↓</Key>
-          {t('lobby.console.choose')}
-        </Hint>
-        <Hint>
-          <Key>Enter</Key>{/* // i18n-ignore: a key's own name */}
-          {t('lobby.newRoom')}
-        </Hint>
-        <Hint>
-          <Key>→</Key>
-          {t('lobby.console.more')}
-        </Hint>
-        <Hint>
-          <Key>Esc</Key>{/* // i18n-ignore: a key's own name */}
-          {t('lobby.console.back')}
-        </Hint>
-        <Who>
-          {accountName !== null ? (
-            <span>{t('account.playingAs', { name: accountName })}</span>
-          ) : (
-            nickname !== null && (
-              <>
-                <span>{t('lobby.playingAs', { name: nickname })}</span>
-                <Button $variant="ghost" $size="sm" onClick={onChangeNickname}>
-                  {t('lobby.changeNickname')}
-                </Button>
-              </>
-            )
-          )}
-          <ButtonLink to="/me" $variant="secondary" $size="sm" data-testid="profile-link">
-            {t('lobby.profile')}
-          </ButtonLink>
-          <AccountControl />
-          <InstallApp />
-        </Who>
-      </Hints>
-    </Screen>
+        <Hints>
+          <Hint>
+            <Key>↑</Key>
+            <Key>↓</Key>
+            {t('lobby.console.choose')}
+          </Hint>
+          <Hint>
+            {/* // i18n-ignore-next-line: a key's own name */}
+            <Key>Enter</Key>
+            {t('lobby.newRoom')}
+          </Hint>
+          <Hint>
+            <Key>→</Key>
+            {t('lobby.console.more')}
+          </Hint>
+          <Hint>
+            {/* // i18n-ignore-next-line: a key's own name */}
+            <Key>Esc</Key>
+            {t('lobby.console.back')}
+          </Hint>
+          <Who>
+            {accountName !== null ? (
+              <span>{t('account.playingAs', { name: accountName })}</span>
+            ) : (
+              nickname !== null && (
+                <>
+                  <span>{t('lobby.playingAs', { name: nickname })}</span>
+                  <Button $variant="ghost" $size="sm" onClick={onChangeNickname}>
+                    {t('lobby.changeNickname')}
+                  </Button>
+                </>
+              )
+            )}
+            <ButtonLink to="/me" $variant="secondary" $size="sm" data-testid="profile-link">
+              {t('lobby.profile')}
+            </ButtonLink>
+            <AccountControl />
+            <InstallApp />
+          </Who>
+        </Hints>
+      </Screen>
+    </Frame>
   )
 }
+
+// The top bar and the menu: the window's height and not a pixel more
+const Frame = styled.div`
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
+  overflow: hidden;
+`
 
 // The page under the top bar, all of it, and nothing past it
 const Screen = styled.main`
@@ -514,14 +536,13 @@ const About = styled.div`
   padding: ${space.xl}px ${space.xxl}px ${space.xl}px 56px;
 `
 
-// The game's cover, large, behind the words on the right; in the game's hue
+// The game's cover, large, between its words and its buttons; in the game's hue
 const Art = styled.div`
-  position: absolute;
-  inset: 0 0 0 45%;
+  flex: 1;
+  min-height: 0;
+  margin: 0 0 ${space.lg}px;
   color: var(--hue);
-  opacity: 0.6;
-  pointer-events: none;
-  mask-image: linear-gradient(90deg, transparent, #000 40%);
+  box-shadow: inset 0 0 0 1px ${color.line};
 `
 
 const Name = styled.h2`
@@ -557,7 +578,7 @@ const Facts = styled.p`
 const Summary = styled.p`
   position: relative;
   max-width: 34em;
-  margin: 0 0 ${space.xl}px;
+  margin: 0 0 ${space.lg}px;
   color: ${color.muted};
   font-size: ${fontSize.lg}px;
 `
@@ -571,7 +592,6 @@ const Paused = styled.p`
 
 const Actions = styled.div`
   position: relative;
-  margin-top: auto;
   display: flex;
   flex-wrap: wrap;
   gap: ${space.md}px ${space.lg}px;
@@ -591,7 +611,9 @@ const thick = css<{ $primary?: boolean }>`
 
   &:hover:not(:disabled) {
     --face: ${({ $primary }) =>
-      $primary ? 'color-mix(in srgb, var(--hue) 85%, #fff)' : `color-mix(in srgb, ${color.sunken} 70%, var(--hue))`};
+      $primary
+        ? 'color-mix(in srgb, var(--hue) 85%, #fff)'
+        : `color-mix(in srgb, ${color.sunken} 70%, var(--hue))`};
   }
 
   &:disabled {

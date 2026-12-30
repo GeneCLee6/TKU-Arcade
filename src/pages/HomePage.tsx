@@ -193,22 +193,19 @@ export function HomePage() {
   if (consoleView) {
     return (
       <>
-        <ConsoleFrame>
-          <TopBar />
-          <Suspense fallback={<div />}>
-            <ConsoleHome
-              creating={creating}
-              paused={paused}
-              listPublicly={listPublicly}
-              onListPublicly={setListPublicly}
-              onNewRoom={handleNewRoom}
-              joinKey={visit}
-              accountName={account?.name ?? null}
-              nickname={nickname}
-              onChangeNickname={() => setAsking({ gameId: null })}
-            />
-          </Suspense>
-        </ConsoleFrame>
+        <Suspense>
+          <ConsoleHome
+            creating={creating}
+            paused={paused}
+            listPublicly={listPublicly}
+            onListPublicly={setListPublicly}
+            onNewRoom={handleNewRoom}
+            joinKey={visit}
+            accountName={account?.name ?? null}
+            nickname={nickname}
+            onChangeNickname={() => setAsking({ gameId: null })}
+          />
+        </Suspense>
         {nicknamePart}
       </>
     )
@@ -336,14 +333,6 @@ function HeroArt() {
     </Art>
   )
 }
-
-// [prototype] The console lobby: the top bar and the menu, the window's height and not a pixel more
-const ConsoleFrame = styled.div`
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  height: 100dvh;
-  overflow: hidden;
-`
 
 // So that the first game's "New room" is on a phone's first screen
 const Main = styled.main`
