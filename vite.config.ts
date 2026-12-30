@@ -1,6 +1,7 @@
 import { cloudflare } from '@cloudflare/vite-plugin'
 import react from '@vitejs/plugin-react'
 import { createHash } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 import { configDefaults } from 'vitest/config'
 import { serviceWorker } from './scripts/pwa/serviceWorker.ts'
@@ -62,6 +63,18 @@ const securityHeaders = (): Plugin => ({
   },
 })
 
+// styled-components' stylis without the vendor prefixer (src/styles/stylisLean.ts, docs/BOARD-PERF.md
+// §52). Only styled-components' own import is redirected: stylisLean itself imports the real stylis
+const LEAN_STYLIS = fileURLToPath(new URL('./src/styles/stylisLean.ts', import.meta.url))
+const leanStylis = (): Plugin => ({
+  name: 'lean-stylis',
+  enforce: 'pre',
+  resolveId(source, importer) {
+    if (source !== 'stylis' || !importer?.replaceAll('\\', '/').includes('/node_modules/styled-components/')) return null
+    return LEAN_STYLIS
+  },
+})
+
 /** Test files that play whole races or whole games (see `test.projects` below) */
 const SIMULATIONS = [
   'tests/kart/{technical,technicalBots,skillTracks,groupShotSight,groupShotSightReversed,reverseBots,reverseGuides,board,boardWalls}.test.ts',
@@ -81,6 +94,7 @@ const SIMULATIONS = [
 export default defineConfig({
   plugins: [
     react(),
+    leanStylis(),
     appVersion(),
     languageChunks(),
     securityHeaders(),

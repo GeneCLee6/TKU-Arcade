@@ -96,7 +96,11 @@ for (const key of Object.keys(manifest)) {
 }
 // The room's own words (src/i18n/roomStrings.ts): every room waits for them, the lobby never loads them
 const ROOM_LANGUAGE = 'src/i18n/room'
-const listedParts = new Set([ROOM_LANGUAGE, ...Object.values(SCREEN_LANGUAGE_PARTS).flat()])
+// 2026-12-30 (docs/BOARD-PERF.md §52): the site's later words (src/i18n/laterStrings.ts), which only
+// parts that load after a first paint wait for (Play the computer, the public rooms, the nickname
+// form, the rules, the unknown address): in no first screen, as those parts' own chunks are not
+const AFTER_PAINT_LANGUAGE = ['src/i18n/later']
+const listedParts = new Set([ROOM_LANGUAGE, ...AFTER_PAINT_LANGUAGE, ...Object.values(SCREEN_LANGUAGE_PARTS).flat()])
 for (const key of Object.keys(manifest)) {
   const part = /^(.*)\.(en|zh-TW)\.ts$/.exec(key)?.[1]
   if (manifest[key].isDynamicEntry && part && part !== SITE_LANGUAGE && !listedParts.has(part)) {
