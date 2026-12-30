@@ -18,3 +18,13 @@ export function useSiteQuiet(): void {
     }
   }, [quiet])
 }
+
+/**
+ * 2026-12-30: the same, as a component App loads after its first screen (lazy): the watch and its
+ * inputs (useLobbyQuiet.ts, quietInputs.ts) are out of the entry, which every page waits for. Quiet
+ * comes 30 s after the last input either way; it starts counting a moment later
+ */
+export function SiteQuiet(): null {
+  useSiteQuiet()
+  return null
+}
