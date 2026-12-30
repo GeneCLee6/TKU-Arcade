@@ -3844,3 +3844,4 @@ node scripts/kart-fps.mjs --scene room-long --screens fhd --qualities high --min
 - 失敗的三個（kart-spike 926、1174，kart-characters 101）原因相同：點「Close the garage」時被上排選單蓋住。
 - 這三個在 main `ee661fb4` 的程式碼上本機重跑，也一樣失敗（kart-spike 926、1221 是 12-30 重跑的）。這是 #323 改 kart 上排帶進來的，和降速無關。
 - phones 的 iPhone 兩個沒跑：本機沒有安裝 WebKit。
+- 上排擋住關閉鈕的問題已由 `fix/kart-garage-close`（隨 #329 合併）修好：在寬螢幕上，面板改成畫在上排之上。修好後本機 kart-spike 41 個、kart-characters 6 個全過。
