@@ -2149,3 +2149,23 @@ npm run perf:style -- promotion,holdem --screen fhd --count 10 --profile
 - 首頁與進房的載入前後一樣，#320 也沒有讓它變慢。
 
 所以不需要找是哪個 PR 造成的。
+
+## 52. 審查修正：`workerUpdate.ts` 抓不到時重試；chunk 來之前已被換掉的 SW 也看得到（2026-12-30，`fix/review-pace-worker`）
+
+#329 把 SW 的註冊與「有新版」移到晚載入的 `workerUpdate.ts`。審查找到兩個空窗：
+
+- **chunk 抓不到**（離線、中間剛好部署）：
+  - 問題：`import('./workerUpdate.ts')` 沒有 catch，會變成 unhandled rejection，被錯誤回報當成錯誤。
+  - 修法：失敗時不丟錯，在下一次 `visibilitychange` 再試一次；每次失敗只排一次重試。
+- **頁面開始之後、chunk 來之前，別的分頁讓新版 SW 接手了**：
+  - 問題：`controllerchange` 那時還沒有人在聽，這個頁面不知道自己已經是舊版。
+  - 修法：`installApp.ts` 載入時記下當時的 controller（`update.first`）。`registerWorker` 一開始如果發現 controller 已經不是同一個，就用 §50 的版本比對問它的版本，不同就設 `stale`。這段比對抽成 `checkStale`，和 `controllerchange` 共用。
+  - **沒有照「controller 版本和頁面不同就設 stale」直接比**：部署後第一次打開時，頁面是從網路拿到的新版，而一開始的 controller 是舊版 SW。兩者本來就不同，如果直接比，§50 修掉的「多跳有新版」就會回來。只有開始之後才換上的 controller 才拿來比。
+- **首屏大小**：`installApp.ts` 只多了重試和記下 controller 這兩小段，其他都在 `workerUpdate.ts`。陞官圖完整版首屏 149.6 / 150 kB。
+- **測試**：
+  - `tests/lib/installAppUpdate.test.ts` 新增三項：
+    - chunk 來之前被別的 build 接手：跳提示；
+    - 被同一個 build 接手：不跳；
+    - 從頭就是舊版 SW、頁面是新版：不跳。
+  - `tests/lib/installAppRetry.test.ts`：chunk 第一次抓不到時沒有 unhandled rejection，下一次 `visibilitychange` 會註冊，而且只註冊一次。
+  - 本機 build 後的 preview 跑 `e2e/pwa.spec.ts`，3 個全過。

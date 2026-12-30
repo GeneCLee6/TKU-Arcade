@@ -3961,3 +3961,10 @@ socket 訊息每秒 42–44 則，前後一樣。
 - 這三個在 main `ee661fb4` 的程式碼上本機重跑，也一樣失敗（kart-spike 926、1221 是 12-30 重跑的）。這是 #323 改 kart 上排帶進來的，和降速無關。
 - phones 的 iPhone 兩個沒跑：本機沒有安裝 WebKit。
 - 上排擋住關閉鈕的問題已由 `fix/kart-garage-close`（隨 #329 合併）修好：在寬螢幕上，面板改成畫在上排之上。修好後本機 kart-spike 41 個、kart-characters 6 個全過。
+
+### 82.5 審查修正：觸控設定開著時換成鍵盤或手把（2026-12-30，`fix/review-pace-worker`）
+
+- 問題：觸控設定面板開著時，改用鍵盤或手把開車，觸控按鈕和面板會一起收起（`shown` 變成 false），但 `open` 還是 true。`TouchControls` 一直回報「面板開著」，比賽就停在 15 fps，要重新整理才恢復。
+- 修法：回報的條件改成 `open && shown`。按鈕再出現時，面板照舊還開著，跟以前一樣。
+- 測試：`tests/kart/touchPanelPace.test.tsx` 重現「第一次觸控 → 打開設定（low）→ 換別的裝置 → 按鈕和面板收起，pace 回到 full」。拿掉修正時這個測試會失敗。
+- `tests/kart` 2148 個通過（物理 golden 沒有改動）；本機 e2e kart-touch 與 kart-touch-portrait 22 個全過。
