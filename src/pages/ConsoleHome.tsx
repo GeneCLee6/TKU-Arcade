@@ -491,7 +491,6 @@ const ItemFacts = styled.span`
   ${monoType}
   margin-left: auto;
   font-size: ${fontSize.sm}px;
-  opacity: 0.8;
 `
 
 const Stage = styled.section`
