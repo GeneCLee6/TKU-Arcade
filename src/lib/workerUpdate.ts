@@ -74,6 +74,20 @@ async function offerUpdate(worker: ServiceWorker | null): Promise<void> {
   updateChanged()
 }
 
+/**
+ * §50: taken over without this page asking (another page, of a newer build, let it): this page is
+ * the old one when the new worker's build is not its own
+ */
+function checkStale(controller: ServiceWorker | null): void {
+  const page = pageVersion()
+  if (controller === null || page === null) return
+  void workerVersion(controller).then((version) => {
+    if (version === page || update.stale) return
+    update.stale = true
+    updateChanged()
+  })
+}
+
 /** Exported for its test only; startInstallSupport calls it once the page has loaded */
 export async function registerWorker(): Promise<void> {
   const container = navigator.serviceWorker
@@ -104,17 +118,12 @@ export async function registerWorker(): Promise<void> {
       reloadOnce()
       return
     }
-    // §50: taken over without this page asking (another page, of a newer build, let it): this page
-    // is the old one when the new worker's build is not its own
-    const controller = container.controller
-    const page = pageVersion()
-    if (controller === null || page === null) return
-    void workerVersion(controller).then((version) => {
-      if (version === page || update.stale) return
-      update.stale = true
-      updateChanged()
-    })
+    checkStale(container.controller)
   })
+  // 2026-12-30: taken over after the page started but before this chunk came (no `controllerchange`
+  // heard): the same look. Not a worker in charge from the start: a page fresh from the network after
+  // a deploy is newer than that one, not left behind (§50)
+  if (container.controller !== update.first) checkStale(container.controller)
   // A phone keeps the app open for days: look again whenever it comes back into view
   let checked = Date.now()
   document.addEventListener('visibilitychange', () => {

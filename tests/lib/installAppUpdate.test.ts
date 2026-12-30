@@ -4,7 +4,7 @@
 // offered a reload.
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useUpdateReady } from '../../src/lib/installApp.ts'
+import { update, useUpdateReady } from '../../src/lib/installApp.ts'
 import { applyUpdate, registerWorker, resetUpdateForTests, workerVersion } from '../../src/lib/workerUpdate.ts'
 
 const original = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker')
@@ -47,6 +47,8 @@ function setUp({
     addEventListener: vi.fn((type: string, listener: () => void) => listeners.set(type, listener)),
   }
   Object.defineProperty(navigator, 'serviceWorker', { value: container, configurable: true })
+  // The worker in charge when the page started (installApp.ts reads it as it loads)
+  update.first = controller as unknown as ServiceWorker | null
   const reload = vi.fn()
   Object.defineProperty(window, 'location', { value: { ...originalLocation, reload }, configurable: true })
   const ready = renderHook(() => useUpdateReady())
@@ -200,6 +202,33 @@ describe('a page left behind', () => {
     act(() => applyUpdate())
     expect(reload).toHaveBeenCalledOnce()
     expect(waiting.postMessage).not.toHaveBeenCalledWith('skip-waiting')
+  })
+})
+
+describe('a worker that took over before workerUpdate.ts loaded', () => {
+  // 2026-12-30: between the page's start and the chunk, another page let a new build take over;
+  // no `controllerchange` was heard, the chunk was not there yet
+  it('of another build: the page is offered a reload', async () => {
+    const { container, ready } = setUp({ page: 'v2', waiting: null, controller: stubWorker('v2', 'activated') })
+    container.controller = stubWorker('v3', 'activated')
+    await act(() => registerWorker())
+    await answered()
+    expect(ready.result.current).toBe(true)
+  })
+
+  it('of the page’s own build: nothing to offer', async () => {
+    const { container, ready } = setUp({ page: 'v2', waiting: null, controller: stubWorker('v1', 'activated') })
+    container.controller = stubWorker('v2', 'activated')
+    await act(() => registerWorker())
+    await answered()
+    expect(ready.result.current).toBe(false)
+  })
+
+  it('none: the worker in charge from the start, older than a page fresh from a deploy, offers nothing', async () => {
+    const { ready } = setUp({ page: 'v2', waiting: null, controller: stubWorker('v1', 'activated') })
+    await act(() => registerWorker())
+    await answered()
+    expect(ready.result.current).toBe(false)
   })
 })
 
