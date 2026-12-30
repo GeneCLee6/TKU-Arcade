@@ -25,6 +25,7 @@ import { color, fontSize, radius, space } from '../styles/tokens.ts'
 import { keyLabel, padLabel, readGamepad, useKeyLayout } from './devices.ts'
 import { VolumeSliders } from './audio/VolumeSliders.tsx'
 import { CoachSwitch, TrackCuesSwitch } from './school/CoachTip.tsx'
+import { OVER_TOP_ROW } from './layout.ts'
 
 type KartT = (key: KartMessageKey, params?: MessageParams) => string
 
@@ -282,6 +283,7 @@ export const ControlsPanel = memo(function ControlsPanel({
 const Panel = styled.section`
   position: absolute;
   top: 56px;
+  ${OVER_TOP_ROW}
   right: ${space.sm}px;
 
   width: min(560px, calc(100% - ${2 * space.sm}px));

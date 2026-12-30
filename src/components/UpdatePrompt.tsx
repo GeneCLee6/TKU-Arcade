@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import styled from 'styled-components'
 import { useT } from '../i18n/useT.ts'
-import { applyUpdate } from '../lib/installApp.ts'
+import { applyUpdate } from '../lib/workerUpdate.ts'
 import { color, fontSize, space } from '../styles/tokens.ts'
 import { Button } from './Button.tsx'
 
