@@ -1,5 +1,6 @@
-// 2026-12-30 [prototype]: the console lobby's own words (src/pages/ConsoleHome.tsx), registered by its
-// lazy chunk, so the lobby's first load never carries them. Checked for parity by scripts/check-i18n.mjs
+// 2026-12-30 [prototype]: the console layouts' own words (src/pages/ConsoleHome.tsx,
+// src/components/console/ConsoleWaiting.tsx), registered by their lazy chunks, so no first load
+// carries them. Checked for parity by scripts/check-i18n.mjs
 export const CONSOLE_MESSAGES = {
   en: {
     'console.choose': 'Choose a game',
@@ -11,6 +12,15 @@ export const CONSOLE_MESSAGES = {
     'console.listed.onHint': 'Public: the new room shows on this page, anyone can join',
     'console.listed.offHint': 'Not listed: only people with the link can come in',
     'console.players.range': '{min} to {max} players',
+    'console.waiting.room': 'Room',
+    'console.waiting.pick': 'Choose a seat',
+    'console.waiting.free': 'Free seat',
+    'console.waiting.notReady': 'Not ready',
+    'console.waiting.computer': 'Computer',
+    'console.waiting.botLevel': 'Computer level',
+    'console.waiting.addBot': 'Add computer',
+    'console.waiting.fill': 'Fill seats ({count})',
+    'console.waiting.canStart': 'Everyone in? Start the game',
   },
   'zh-TW': {
     'console.choose': '選遊戲',
@@ -22,5 +32,14 @@ export const CONSOLE_MESSAGES = {
     'console.listed.onHint': '公開：新房間會列在首頁，誰都能加入',
     'console.listed.offHint': '不公開：只有拿到連結的人能進來',
     'console.players.range': '{min} 到 {max} 人',
+    'console.waiting.room': '房間',
+    'console.waiting.pick': '選座位',
+    'console.waiting.free': '空位',
+    'console.waiting.notReady': '還沒準備',
+    'console.waiting.computer': '電腦',
+    'console.waiting.botLevel': '電腦難度',
+    'console.waiting.addBot': '加電腦',
+    'console.waiting.fill': '補滿空位（{count}）',
+    'console.waiting.canStart': '人到齊了就能開始遊戲',
   },
 } as const

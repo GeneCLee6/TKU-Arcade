@@ -8,7 +8,7 @@ import { LoadingState } from './States.tsx'
 import type { LobbyChat } from '../kart/lobby/KartLobby.tsx'
 import { prefetchScreen } from '../games/screens.ts'
 import { kartLobbyChunk } from '../kart/lobby/kartLobbyChunk.ts'
-import { lazyFrom } from '../lib/preload.ts'
+import { lazyFrom, preload } from '../lib/preload.ts'
 import { tableBotsChunk } from './tableBotsChunk.ts'
 import { whenIdle } from '../lib/idle.ts'
 import { memberName } from '../lib/memberName.ts'
@@ -22,6 +22,7 @@ import type { GamePanel } from './GameLayout.tsx'
 import { GameSetup } from './GameSetup.tsx'
 import { DissolveButton, SeatedGateButton } from './HostControls.tsx'
 import { MemberEntry } from './MemberEntry.tsx'
+import { isConsoleScreen, useConsoleScreen } from './console/useConsoleScreen.ts'
 import { QrCode } from './QrCode.tsx'
 import { Actions, Heading, List, Muted, Row, Section } from './roomParts.ts'
 import { useToast } from './useToast.ts'
@@ -68,6 +69,11 @@ const RoomPasswordSetting = lazy(() => import('./RoomPasswordSetting.tsx'))
 const KartLobby = lazyFrom(kartLobbyChunk, (module) => module.default)
 // 2026-11-20: computer players for a game the room plays them in (GameMeta.computer), its own chunk
 const TableBots = lazyFrom(tableBotsChunk, (module) => module.default)
+// 2026-12-30 [prototype]: on a screen at least 1200 x 760, a table game's waiting room as a games
+// console's screen (console/ConsoleWaiting.tsx), its own chunk: fetched with this one on such a screen
+const consoleChunk = preload(() => import('./console/ConsoleWaiting.tsx'))
+const ConsoleWaiting = lazyFrom(consoleChunk, (module) => module.default)
+if (isConsoleScreen()) void consoleChunk.load().catch(() => {})
 
 export function WaitingRoom({
   roomId,
@@ -102,6 +108,9 @@ export function WaitingRoom({
   // The room's width and scrolling (RoomPage's Main, pageFlags.ts); the kart's lobby raises its own
   useMainFlag('columns', !kart)
   useMainFlag('body', !kart)
+  // The console's waiting room has the whole width of a big screen (the room's widest, `fit`)
+  const consoleOn = useConsoleScreen() && !kart && phoneDock === undefined
+  useMainFlag('fit', consoleOn)
   // 2026-12-23 (docs/BOARD-PERF.md §20): the game's screen, fetched while the room waits, so that
   // starting does not wait for it; again when the host picks another game or edition
   const gameId = view.room.gameId
@@ -216,6 +225,30 @@ export function WaitingRoom({
           setup={setup}
           chat={chat}
           onLeave={onLeave}
+        />
+      </Suspense>
+    )
+  }
+
+  if (consoleOn) {
+    return (
+      <Suspense fallback={<LoadingState label={t('common.loading')} />}>
+        <ConsoleWaiting
+          roomId={roomId}
+          view={view}
+          you={you}
+          onSit={onSit}
+          onReady={onReady}
+          onStart={onStart}
+          onKick={onKick}
+          onTransfer={onTransfer}
+          onDissolve={onDissolve}
+          onSetGame={onSetGame}
+          onSetOptions={onSetOptions}
+          onSetPassword={onSetPassword}
+          onSetPublic={onSetPublic}
+          onAddBot={onAddBot}
+          aside={aside}
         />
       </Suspense>
     )
