@@ -29,6 +29,7 @@ import {
   saveCupRun,
   saveCupSetup,
 } from './store.ts'
+import { OVER_TOP_ROW } from '../layout.ts'
 
 export interface CupSetupPanelProps {
   t: (key: KartMessageKey, params?: MessageParams) => string
@@ -237,6 +238,7 @@ export function CupSetupPanel({ t, onCup, onClose }: CupSetupPanelProps) {
 const Panel = styled.section`
   position: absolute;
   top: 56px;
+  ${OVER_TOP_ROW}
   right: ${space.sm}px;
 
   max-height: calc(100% - 56px - ${space.sm}px);

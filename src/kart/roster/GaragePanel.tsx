@@ -10,6 +10,7 @@ import { color, fontSize, space } from '../../styles/tokens.ts'
 import { broadcastSolid } from '../ui/broadcast.ts'
 import { RosterPicker, type RosterT } from './RosterPicker.tsx'
 import { usePlayWin } from './usePlayWin.ts'
+import { OVER_TOP_ROW } from '../layout.ts'
 
 // 2026-11-21 (docs/ARCHITECTURE.md §4.52): three.js comes when the garage opens, not with /kart's menu
 const KartPreview = lazy(() => import('./KartPreview.tsx'))
@@ -103,6 +104,7 @@ const Panel = styled.section`
   ${broadcastSolid}
   position: absolute;
   top: 56px;
+  ${OVER_TOP_ROW}
   right: ${space.sm}px;
 
   bottom: ${space.sm}px;
