@@ -31,6 +31,10 @@ async function englishLeft(page: Page): Promise<string[]> {
       if (!parent || ['SCRIPT', 'STYLE', 'OPTION'].includes(parent.tagName)) continue
       // Data, not words: a room's id says translate="no" (E1)
       if (parent.closest('[translate="no"]')) continue
+      // A game's cards, in the language their bank is written in whatever the site's (lang="zh-TW"
+      // on the element): a Chinese card may quote a Latin word ("英文 comprador", "PK 大戰"), which
+      // is the card's, not a word the site forgot to translate
+      if (parent.closest('body [lang]')) continue
       // <title> in an SVG has no box of its own
       if (parent.tagName === 'title' || shown(parent)) check(walker.currentNode.textContent)
     }

@@ -197,6 +197,8 @@ export function EmotePicker({ onReact, raceToggle }: EmotePickerProps) {
   const [gate] = useState(() => new ReactionGate())
   const raceShown = useRaceEmotesShown()
   const label = (reaction: number) => t(`room.extra.react.${reaction}`)
+  const panel = useRef<HTMLDivElement>(null)
+  useInsideScreen(panel, open)
   const pick = (reaction: number) => {
     if (!gate.take()) {
       setTooFast(true)
@@ -233,7 +235,7 @@ export function EmotePicker({ onReact, raceToggle }: EmotePickerProps) {
           <Dots />
         </ToggleFace>
       </Toggle>
-      <Panel id="room-reactions" role="group" aria-label={t('room.extra.react.bar')} hidden={!open}>
+      <Panel ref={panel} id="room-reactions" role="group" aria-label={t('room.extra.react.bar')} hidden={!open}>
         <PanelHeading>{t('room.extra.react.emotes')}</PanelHeading>
         <Grid>
           {EMOTE_GLYPHS.map((glyph, reaction) => (
@@ -270,6 +272,35 @@ export function EmotePicker({ onReact, raceToggle }: EmotePickerProps) {
       </Panel>
     </Holder>
   )
+}
+
+/**
+ * 2026-12-31: an open panel moved sideways back inside the screen. In the room's header on a phone
+ * (375 px) the panel, its right edge under the button, ran off the left edge: the first column of
+ * emotes and phrases (Clap among them) could not be reached. Its own `translate`, so that the
+ * placements' `transform` stays as it is
+ */
+export function useInsideScreen(panel: { readonly current: HTMLElement | null }, open: boolean) {
+  useLayoutEffect(() => {
+    const element = panel.current
+    if (!open || !element) return
+    const fit = () => {
+      element.style.translate = ''
+      const box = element.getBoundingClientRect()
+      const room = document.documentElement.clientWidth
+      const margin = space.sm
+      let by = 0
+      if (box.right > room - margin) by = room - margin - box.right
+      if (box.left + by < margin) by = margin - box.left
+      if (by !== 0) element.style.translate = `${Math.round(by)}px 0`
+    }
+    fit()
+    window.addEventListener('resize', fit)
+    return () => {
+      window.removeEventListener('resize', fit)
+      element.style.translate = ''
+    }
+  }, [panel, open])
 }
 
 // ── The bubbles ──────────────────────────────────────────────────────────────────────────────
