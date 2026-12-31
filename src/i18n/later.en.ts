@@ -1,7 +1,7 @@
 // The site's words that only its later parts say, in English, the source (then later.zh-TW.ts): the
 // lobby's "Play the computer" and public rooms, the nickname form's, the rules' and the unknown address (not the update prompt's: an
 // old tab asks for its chunk from the offline shell, scripts/pwa/serviceWorker.ts). Out of the
-// first load of every page, lobby and rooms alike (docs/BOARD-PERF.md §52): they load in the page's
+// first load of every page, lobby and rooms alike (docs/BOARD-PERF.md §53): they load in the page's
 // language alongside those parts' own chunks (src/i18n/laterStrings.ts). Keys name the meaning.
 export const laterEn = {
   'lobby.quick.title': 'Play the computer',

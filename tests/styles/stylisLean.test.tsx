@@ -3,7 +3,7 @@ import styled from 'styled-components'
 import { describe, expect, it } from 'vitest'
 import * as lean from '../../src/styles/stylisLean.ts'
 
-// docs/BOARD-PERF.md §52: styled-components gets stylis without the vendor prefixer (vite.config.ts,
+// docs/BOARD-PERF.md §53: styled-components gets stylis without the vendor prefixer (vite.config.ts,
 // leanStylis), here as in the build
 describe('stylisLean', () => {
   it('says so loudly if something turns vendor prefixes on', () => {

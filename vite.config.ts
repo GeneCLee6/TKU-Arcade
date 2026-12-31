@@ -64,7 +64,7 @@ const securityHeaders = (): Plugin => ({
 })
 
 // styled-components' stylis without the vendor prefixer (src/styles/stylisLean.ts, docs/BOARD-PERF.md
-// §52). Only styled-components' own import is redirected: stylisLean itself imports the real stylis
+// §53). Only styled-components' own import is redirected: stylisLean itself imports the real stylis
 const LEAN_STYLIS = fileURLToPath(new URL('./src/styles/stylisLean.ts', import.meta.url))
 const leanStylis = (): Plugin => ({
   name: 'lean-stylis',

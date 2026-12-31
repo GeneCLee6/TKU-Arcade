@@ -5,7 +5,7 @@ import { en } from '../../src/i18n/en.ts'
 import { loadLaterStrings, withLaterStrings } from '../../src/i18n/laterStrings.ts'
 import { translate } from '../../src/i18n/t.ts'
 
-// docs/BOARD-PERF.md §52: the words only later parts say, out of every first load
+// docs/BOARD-PERF.md §53: the words only later parts say, out of every first load
 describe('laterStrings', () => {
   it('are not in the site catalog that every first load has', () => {
     for (const key of Object.keys(laterEn)) expect(key in en).toBe(false)

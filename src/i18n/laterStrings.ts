@@ -1,5 +1,5 @@
 // The site's later words (later.en.ts, later.zh-TW.ts), in the page's language only: out of every
-// first load (docs/BOARD-PERF.md §52), fetched alongside the code of the parts that say them, so that
+// first load (docs/BOARD-PERF.md §53), fetched alongside the code of the parts that say them, so that
 // none of them shows without its words
 import { registerLanguageParts } from './t.ts'
 

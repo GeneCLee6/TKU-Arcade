@@ -30,7 +30,7 @@ import { color, font, fontSize, space } from '../styles/tokens.ts'
 
 // The public rooms come from the network anyway: their code arrives with them, after the first paint,
 // which keeps it out of every game's first screen too (2026-11-14, with e16)
-// (§52: their words with them, src/i18n/laterStrings.ts)
+// (§53: their words with them, src/i18n/laterStrings.ts)
 const PublicRooms = lazy(() =>
   withLaterStrings(import('../components/PublicRooms.tsx')).then(({ PublicRooms }) => ({ default: PublicRooms })),
 )
