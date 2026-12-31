@@ -11,6 +11,7 @@ import { JoinRoomForm } from '../components/JoinRoomForm.tsx'
 import { isStandalone } from '../lib/installApp.ts'
 import { TopBar } from '../components/TopBar.tsx'
 import { useToast } from '../components/useToast.ts'
+import { withLaterStrings } from '../i18n/laterStrings.ts'
 import { useT } from '../i18n/useT.ts'
 import { useAccount } from '../lib/account.ts'
 import { isStaleChunkError } from '../lib/errorReport.ts'
@@ -29,17 +30,18 @@ import { color, font, fontSize, space } from '../styles/tokens.ts'
 
 // The public rooms come from the network anyway: their code arrives with them, after the first paint,
 // which keeps it out of every game's first screen too (2026-11-14, with e16)
+// (§53: their words with them, src/i18n/laterStrings.ts)
 const PublicRooms = lazy(() =>
-  import('../components/PublicRooms.tsx').then(({ PublicRooms }) => ({ default: PublicRooms })),
+  withLaterStrings(import('../components/PublicRooms.tsx')).then(({ PublicRooms }) => ({ default: PublicRooms })),
 )
 
 // 2026-11-21: "Play the computer", after the first paint too: every game's first screen shares the
 // lobby's entry chunk, so the lobby's own extras stay out of it
-const QuickPlay = lazy(() => import('../components/QuickPlay.tsx'))
+const QuickPlay = lazy(() => withLaterStrings(import('../components/QuickPlay.tsx')))
 
 // 2026-12-23 (docs/BOARD-PERF.md §24): the nickname dialog, out of the first load; §27: fetched as
 // soon as the lobby is painted. A new lazy for each try: React keeps a lazy's failure for good
-const nicknameDialog = preload(() => import('../components/NicknameDialog.tsx'))
+const nicknameDialog = preload(() => withLaterStrings(import('../components/NicknameDialog.tsx')))
 const dialogOf = () => lazyFrom(nicknameDialog, (module) => module.default)
 
 /**

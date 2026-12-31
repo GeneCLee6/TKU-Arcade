@@ -3,6 +3,7 @@ import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 import { LoadingState } from './components/States.tsx'
 import { ToastProvider } from './components/Toast.tsx'
 import { TopBar } from './components/TopBar.tsx'
+import { withLaterStrings } from './i18n/laterStrings.ts'
 import { useT } from './i18n/useT.ts'
 import { useUpdateReady } from './lib/installApp.ts'
 import { lazyFrom } from './lib/preload.ts'
@@ -21,7 +22,7 @@ const ReplayPage = lazyFrom(roomChunk, (module) => module.ReplayEntry)
 
 // 2026-12-23 (docs/BOARD-PERF.md §24): an address that is nothing, rare, out of the lobby's first load
 const NotFoundPage = lazy(() =>
-  import('./pages/NotFoundPage.tsx').then(({ NotFoundPage }) => ({ default: NotFoundPage })),
+  withLaterStrings(import('./pages/NotFoundPage.tsx')).then(({ NotFoundPage }) => ({ default: NotFoundPage })),
 )
 
 // e12-t07: the owner's daily counts. Nothing links here
@@ -35,7 +36,7 @@ const ProfilePage = lazy(() =>
 )
 
 const RulesPage = lazy(() =>
-  import('./pages/RulesPage.tsx').then(({ RulesPage }) => ({ default: RulesPage })),
+  withLaterStrings(import('./pages/RulesPage.tsx')).then(({ RulesPage }) => ({ default: RulesPage })),
 )
 
 // e8-t01: reached only by typing the address. Nothing links here, and three.js loads with this chunk

@@ -17,6 +17,7 @@ import { TopBar } from '../components/TopBar.tsx'
 import { gameScreen, prefetchScreen } from '../games/screens.ts'
 import type { RulesEdition } from '../lib/rulesDoc.ts'
 import { loadGameDetails, useGameDetails } from '../i18n/gameDetails.ts'
+import { withLaterStrings } from '../i18n/laterStrings.ts'
 import { useLanguage, useT } from '../i18n/useT.ts'
 import { ChatDraft, unreadCount } from '../lib/chatState.ts'
 import { gameTitle } from '../lib/gameTitle.ts'
@@ -90,7 +91,7 @@ const FullscreenButton = lazy(() => import('../components/FullscreenButton.tsx')
 // 2026-12-23 (docs/BOARD-PERF.md §39): the nickname's form, only for someone who has none yet: out of
 // every game's first screen. Fetched as the room's summary is (RoomEntry), and shown with the card
 // once both are here, without a loading moment of its own (lazyFrom)
-const nicknameForm = preload(() => import('../components/NicknameForm.tsx'))
+const nicknameForm = preload(() => withLaterStrings(import('../components/NicknameForm.tsx')))
 const NicknameForm = lazyFrom(nicknameForm, (module) => module.NicknameForm)
 
 // e1-t16: only a room with a password, and only for someone new, ever needs it

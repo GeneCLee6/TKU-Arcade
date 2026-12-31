@@ -2169,3 +2169,87 @@ npm run perf:style -- promotion,holdem --screen fhd --count 10 --profile
     - 從頭就是舊版 SW、頁面是新版：不跳。
   - `tests/lib/installAppRetry.test.ts`：chunk 第一次抓不到時沒有 unhandled rejection，下一次 `visibilitychange` 會註冊，而且只註冊一次。
   - 本機 build 後的 preview 跑 `e2e/pwa.spec.ts`，3 個全過。
+
+## 53. 每個首屏再省 2.2 kB：拿掉沒在跑的 stylis prefixer、晚出現的部分自己帶字串（2026-12-31，`perf/first-screen-room`）
+
+全面改版會加焦點導航和新元件，首屏會變大。陞官圖完整版首屏原本是 149.6 / 150 kB，所以先在不改外觀、不改行為的前提下騰出空間。目標是大廳和每一個房間首屏各省 ≥ 2 kB gzip。
+
+### 53.1 做了什麼
+
+- **styled-components 拿到的 stylis 不含 vendor prefixer**（`vite.config.ts` 的 `leanStylis`、`src/styles/stylisLean.ts`）。
+  - styled-components 是用 `import * as` 整包引入 stylis，所以 `Prefixer.js` 和 `Middleware.js` 裡的 `prefixer` 都會留在入口 chunk。
+  - 實際上它的預設實例根本不跑 prefixer（v6 的 `Xe()` 預設 `options = {}`；只有設了 `<StyleSheetManager enableVendorPrefixes>` 才會跑，本站沒有設）。
+  - 改法：只有 styled-components 自己的 `import 'stylis'` 被導到 `stylisLean.ts`。它只轉出 styled-components 用到的 `compile`、`middleware`、`rulesheet`、`RULESET`、`serialize`、`stringify`。`prefixer` 換成一個會丟錯的函式，以後如果有人打開 vendor prefixes，會直接報錯，不會默默失效。
+  - 入口 chunk 少 1.46 kB gzip。
+- **只有晚出現的部分才用到的字串，移出網站字串 chunk**（`src/i18n/later.en.ts`、`later.zh-TW.ts`、`laterStrings.ts`）。
+  - 移出的有：「跟電腦玩」(`lobby.quick.*`)、公開房間列表 (`lobby.publicRooms.*`，但不含大廳首屏就會顯示的 `choice`、`choiceHint`)、暱稱表單 (`nickname.*`，但不含房間首屏的標題 `dialogTitle`)、規則頁的版本切換和載入失敗、找不到頁面。
+  - 這些部分本來就是 lazy 載入，現在 `withLaterStrings()` 讓它們的 chunk 和字串並行抓，兩個都到了才顯示。所以不會出現只有 key 沒有字的畫面，失敗時也和 chunk 抓不到的處理一樣。
+  - **「有新版」提示的字串沒有搬**：舊分頁要在新版部署之後，才會從離線 shell 拿它的 chunk（§50）。字串如果分開放，就得一起放進 shell，不值得。
+  - 網站字串 chunk 少：中文 0.6 kB，英文 0.5 kB。
+  - `check-budget.mjs` 把 `src/i18n/later` 記為「首屏之後才用的語言檔」(`AFTER_PAINT_LANGUAGE`)。理由是用它的 chunk 本來也不算在任何首屏裡。
+  - `check-i18n.mjs` 也檢查這一對檔案：兩種語言的 key 要一致、不能和網站或房間字串重複、檔案不會被當成裸字串檢查。
+
+### 53.2 首屏大小（plain build，`check-budget`，main `2b815e74` → 本分支）
+
+| 首屏 | 前 | 後 | 差 |
+| --- | --- | --- | --- |
+| 大廳 (zh-TW) | 101.5 | 99.3 | −2.2 |
+| 陞官圖完整版 | 149.6 | 147.4 | −2.2 |
+| 陞官圖 | 148.6 | 146.3 | −2.3 |
+| 德州撲克 | 142.4 | 140.2 | −2.2 |
+| 光譜 | 142.0 | 139.8 | −2.2 |
+| 默契牌局 | 141.1 | 138.8 | −2.3 |
+| 其餘桌遊（12 款） | 136.2–140.3 | 134.0–138.1 | −2.2 到 −2.3 |
+| /kart 首屏（不設上限） | 257.3 | 255.0 | −2.3 |
+
+- 單位都是 kB gzip。
+- 英文頁沒有列在 budget 裡，budget 只列最重的語言。英文的入口加網站字串少 2.0 kB。
+- 陞官圖完整版之後還有 2.6 kB 的空間。
+
+### 53.3 有沒有變慢：點開或出現的時間
+
+本機 preview，兩個 build 交錯跑 5 輪，取中位數，單位 ms。大廳的時間從導航開始算，按鈕的時間從點擊開始算。
+
+| 項目 | main | 本分支 |
+| --- | --- | --- |
+| 大廳「跟電腦玩」出現 | 518 | 526 |
+| 大廳「公開房間」出現 | 553 | 567 |
+| 大廳按「建立房間」→ 暱稱框 | 123 | 106 |
+| 用連結進房 → 暱稱表單 | 663 | 619 |
+| 規則頁 → 版本切換 | 551 | 519 |
+| 找不到頁面 → 標題 | 456 | 434 |
+
+- 每一項的差距都在各輪之間的起伏裡，沒有一項明顯變慢。
+- 中文頁另外確認過：大廳、暱稱框、規則頁、找不到頁面顯示的都是中文，沒有出現 key。
+
+### 53.4 樣式沒有少前綴
+
+拿掉的 prefixer 原本就沒在跑。為了確認，比對了兩個 build 實際交給瀏覽器的樣式：
+- 方法：攔截 `CSSStyleSheet.insertRule` 收到的原始字串。這是瀏覽器解析之前的文字，不會被瀏覽器折疊或丟掉。
+- 範圍：大廳、規則頁、等待室。
+- 結果：除了 class 名稱的 hash 不同，規則全文一模一樣。
+  - hash 不同是因為 lazy chunk 的載入順序變了。
+  - 兩邊的前綴相同：`-webkit-backdrop-filter`、`-webkit-mask-image`、`-webkit-text-size-adjust`，都是原始碼裡手寫的。
+
+原始碼裡手寫的前綴不受影響，stylis 會原樣傳下去：`-webkit-backdrop-filter`（5 處）、`-webkit-line-clamp`（5）、`-webkit-mask-image`、`-webkit-user-select`、`-webkit-tap-highlight-color`、`-webkit-touch-callout`、`-webkit-text-size-adjust`。
+
+舊版 Safari 需要前綴、而原始碼一直沒寫的地方（這次沒有改，記下來）：
+- `backdrop-filter` 沒有 `-webkit-`，Safari 17 以前不會模糊：`SocialLayer.tsx:444`、`kart/challenge/ChallengeView.tsx:1391`。
+- `user-select: none` 沒有 `-webkit-`，Safari 只認帶前綴的寫法：`FullBoard.tsx`、`PromotionBoard.tsx`、`tiles/Tile.tsx`、`kart/editor/PieceList.tsx`。`WaitingRoom.tsx` 的 `user-select: all` 也一樣。
+- `mask` 沒有 `-webkit-mask`，Safari 15.4 以前不會套用：`kart/touch/TouchControls.tsx:518`。
+- 這些在 main 上本來就沒有前綴，這次的改動沒有讓它們變得不一樣。補上會改變舊版 Safari 的外觀，所以留到改版時一起處理。
+
+### 53.5 試過但沒有採用
+
+- **把房間共用的小 chunk 併進 RoomPage chunk**（rolldown 的 `codeSplitting` group），例如 `Avatar`、`roomParts`、`MemberEntry`、`HostControls` 這十個 0.2–0.7 kB 的 chunk。
+  - 估計每個房間能再省大約 3 kB。
+  - 但 group 預設會把成員的依賴一起拉進來（`includeDependenciesRecursively`）。結果 `protocol`、`pageFlags`、`lobbyPacing` 等也被帶進來，/kart 首屏反而多了 18 kB。
+  - 關掉這個選項需要改全域的執行順序設定，有風險，所以沒有做。
+
+### 53.6 驗證
+
+- `tsc -b`、oxlint（只有原本的 warning）、`check-i18n`（4207 keys）、budget 全部通過。
+- vitest：`tests/i18n`、`styles`、`pages`、`components`、`app`、`lib`、`scripts` 共 58 個檔案、801 項全過。新增兩個測試檔：
+  - `tests/styles/stylisLean.test.tsx`：prefixer 被呼叫時會丟錯；巢狀規則照樣編譯。
+  - `tests/i18n/laterStrings.test.ts`：later 字串不在網站字串裡；`withLaterStrings` 載入後就翻得出來。
+- 本機 preview 跑 e2e：`pwa`、`csp`、`room-code`、`app-shell`、`lobby-push`、`a11y` 共 48 項全過。

@@ -1,5 +1,6 @@
 import { readStored, writeStored } from '../lib/storage.ts'
 import type { MessageKey } from './en.ts'
+import type { LaterMessageKey } from './later.en.ts'
 import type { RoomMessageKey } from './room.en.ts'
 
 export type Language = 'en' | 'zh-TW'
@@ -8,6 +9,7 @@ export type MessageParams = Record<string, string | number>
 export type TextKey =
   | MessageKey
   | RoomMessageKey
+  | LaterMessageKey
   | `games.${string}`
   | `kart.${string}`
   | `room.extra.${string}`
