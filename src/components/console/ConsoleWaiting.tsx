@@ -187,6 +187,7 @@ export default function ConsoleWaiting({
           <ValueRow
             label={t('console.waiting.botLevel')}
             value={t(`room.bot.level.${level}`)}
+            data-testid="console-bot-level"
             onStep={(by) => {
               const at = TABLE_BOT_LEVELS.indexOf(level) + by
               setLevel(TABLE_BOT_LEVELS[(at + TABLE_BOT_LEVELS.length) % TABLE_BOT_LEVELS.length] as TableBotLevel)
@@ -230,7 +231,9 @@ export default function ConsoleWaiting({
                   {member ? (
                     <>
                       <Avatar name={memberName(member, room.gameId)} tint={seatColor(seat)} size={64} />
-                      <SeatName>{memberName(member, room.gameId)}</SeatName>
+                      <SeatName data-testid={member.bot ? 'bot-member' : undefined}>
+                        {memberName(member, room.gameId)}
+                      </SeatName>
                       <SeatState member={member} isYou={member.id === you} />
                     </>
                   ) : (
@@ -294,7 +297,12 @@ export default function ConsoleWaiting({
           )}
           {!seated && <Muted>{t('room.waiting.pickSeat')}</Muted>}
           {computer && (
-            <Thick type="button" disabled={free <= 0} onClick={() => onAddBot?.(level)}>
+            <Thick
+              type="button"
+              disabled={free <= 0}
+              onClick={() => onAddBot?.(level)}
+              data-testid="table-bots-add"
+            >
               <span>{t('console.waiting.addBot')}</span>
             </Thick>
           )}

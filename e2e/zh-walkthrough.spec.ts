@@ -1,5 +1,14 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { everyoneReady, inPanel, setIntOption, setSelectOption, takeFirstChip, withSetup } from './helpers.ts'
+import {
+  everyoneReady,
+  inPanel,
+  onConsole,
+  setIntOption,
+  setSelectOption,
+  stepConsoleRow,
+  takeFirstChip,
+  withSetup,
+} from './helpers.ts'
 
 // e7-t08 (AC-7.3): the site in Traditional Chinese, screen by screen, with nothing left in English.
 // The list of screens is docs/ZH-WALKTHROUGH.md. It reads what is on the screen and what a screen
@@ -9,8 +18,9 @@ import { everyoneReady, inPanel, setIntOption, setSelectOption, takeFirstChip, w
 // Overtrick is the bridge table's platform, whose name is English only (its DESIGN.md §6; e1-t13)
 // The originals' own names, in the one sentence a rules page gives them (CLAUDE.md rule 1)
 // GG: the quick phrase is the same two letters in both languages (src/components/social/)
+// Enter and Esc: keys, by the names on the keyboard (the console layouts' hint bars, src/components/console/)
 const ALLOWED =
-  /TKU Arcade|\bGG\b|Overtrick|\bEN\b|QR code|Shift\+Enter|\bEnter\b|9upper|TIME2PLAY GAMES|\bito\b|Arclight/g
+  /TKU Arcade|\bGG\b|Overtrick|\bEN\b|QR code|Shift\+Enter|\bEnter\b|\bEsc\b|9upper|TIME2PLAY GAMES|\bito\b|Arclight/g
 
 async function englishLeft(page: Page): Promise<string[]> {
   return page.evaluate((allowed) => {
@@ -85,10 +95,16 @@ for (const [label, viewport, touch] of [
       await expect(page.getByRole('button', { name: '建立房間' }).first()).toBeVisible()
       await expectAllChinese(page, 'lobby')
 
-      await page.getByRole('textbox', { name: '有房號或連結？' }).fill('nope')
-      await page.getByRole('textbox', { name: '有房號或連結？' }).press('Enter')
+      // A wide screen's console lobby has joining by number on its own tab (src/pages/ConsoleHome.tsx)
+      const consoleHome = page.getByTestId('console-home')
+      if (await consoleHome.isVisible()) await consoleHome.getByRole('tab', { name: '加入房間' }).click()
+      const join = page.getByRole('textbox', { name: /^(有房號或連結？|房號)$/ })
+      await join.fill('nope')
+      await join.press('Enter')
       await expect(page.getByRole('alert')).toBeVisible()
       await expectAllChinese(page, 'bad link')
+      // Back to the chosen game's panel, its buttons
+      if (await consoleHome.isVisible()) await consoleHome.getByRole('tab').first().click()
 
       await page.getByRole('button', { name: '建立房間' }).first().click()
       await nicknameBox(page).press('Enter')
@@ -139,6 +155,10 @@ for (const [label, viewport, touch] of [
       ]) {
         // Dissolving is in the setup, a sheet away on a phone (the app shell)
         const ask = async () => {
+          // The console's waiting room: a seat's actions are under the seat once it is chosen
+          if (button !== '解散房間' && (await onConsole(host))) {
+            await host.locator('[data-console-seat]', { hasText: '小博' }).click()
+          }
           await host.getByRole('button', { name: button }).click()
           const dialog = host.getByRole('dialog', { name: title })
           await expect(dialog).toBeVisible()
@@ -157,6 +177,7 @@ for (const [label, viewport, touch] of [
       // The shortest game there is, so that it reaches the result in reasonable time
       // (On a phone the setup is a sheet away: the app shell)
       await withSetup(host, async () => {
+        if (await onConsole(host)) return stepConsoleRow(host, '回合上限', '10', 10)
         const limit = host.getByRole('spinbutton', { name: '回合上限' })
         await limit.fill('10')
         await limit.press('Enter')

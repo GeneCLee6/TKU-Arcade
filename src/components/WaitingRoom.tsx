@@ -232,7 +232,15 @@ export function WaitingRoom({
 
   if (consoleOn) {
     return (
-      <Suspense fallback={<LoadingState label={t('common.loading')} />}>
+      <Suspense
+        fallback={
+          // The room's body while it loads (a screen made wider after the room opened): the app shell's
+          // place for it, so that nothing below moves up into it
+          <div data-room-body="">
+            <LoadingState label={t('common.loading')} />
+          </div>
+        }
+      >
         <ConsoleWaiting
           roomId={roomId}
           view={view}

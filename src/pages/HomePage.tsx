@@ -73,7 +73,8 @@ const HeroArena = lazy(() =>
 // 2026-12-30 [prototype] (owner: "still looks like a web page"): on a screen at least 1200 x 760 the
 // lobby is a games console's menu (ConsoleHome.tsx, its own chunk); anything smaller keeps the page below
 const CONSOLE_QUERY = '(min-width: 1200px) and (min-height: 760px)'
-const consoleChunk = preload(() => import('./ConsoleHome.tsx'))
+// With the later words: its tabs say Play the computer and Public rooms (src/i18n/laterStrings.ts)
+const consoleChunk = preload(() => withLaterStrings(import('./ConsoleHome.tsx')))
 const ConsoleHome = lazyFrom(consoleChunk, (module) => module.default)
 const consoleQuery = typeof matchMedia === 'function' ? matchMedia(CONSOLE_QUERY) : null
 const onConsoleChange = (changed: () => void) => {
