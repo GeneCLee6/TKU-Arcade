@@ -21,9 +21,9 @@ export interface ValueRowProps
 export function ValueRow({ label, value, onStep, checked, className, ...rest }: ValueRowProps) {
   if (!onStep) {
     return (
-      <Row as="div" className={className} data-readonly="">
+      <Row as="div" className={className} data-readonly="" data-console-row="">
         <span>{label}</span>
-        <Value>{value}</Value>
+        <Value data-console-value="">{value}</Value>
       </Row>
     )
   }
@@ -33,6 +33,7 @@ export function ValueRow({ label, value, onStep, checked, className, ...rest }: 
       role={checked === undefined ? undefined : 'switch'}
       aria-checked={checked}
       className={className}
+      data-console-row=""
       onClick={() => onStep(1)}
       onKeyDown={(event) => {
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
@@ -42,7 +43,7 @@ export function ValueRow({ label, value, onStep, checked, className, ...rest }: 
       {...rest}
     >
       <span>{label}</span>
-      <Value>
+      <Value data-console-value="">
         <span
           aria-hidden="true"
           onClick={(event) => {
