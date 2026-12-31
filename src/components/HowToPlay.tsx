@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState } from 'react'
+import { withLaterStrings } from '../i18n/laterStrings.ts'
 import { useT } from '../i18n/useT.ts'
 import { gameTitle } from '../lib/gameTitle.ts'
 import { hasRules, type RulesEdition } from '../lib/rulesList.ts'
@@ -9,7 +10,7 @@ import { LoadingState } from './States.tsx'
 
 // Most games are played without opening this: the room's first screen does not pay for it
 const RulesText = lazy(() =>
-  import('./RulesText.tsx').then(({ RulesText }) => ({ default: RulesText })),
+  withLaterStrings(import('./RulesText.tsx')).then(({ RulesText }) => ({ default: RulesText })),
 )
 
 /**

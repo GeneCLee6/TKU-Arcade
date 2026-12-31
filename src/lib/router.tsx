@@ -138,6 +138,12 @@ export type LinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> & 
 const isModified = (event: MouseEvent) =>
   event.metaKey || event.altKey || event.ctrlKey || event.shiftKey
 
+/**
+ * A plain click (the main button, no modifier key): the one a link follows in this tab. Ctrl, Cmd or
+ * Shift opens it in another tab or window, and this page stays as it was: no leaving a room for it
+ */
+export const isPlainClick = (event: MouseEvent): boolean => event.button === 0 && !isModified(event)
+
 /** A link inside the site: a real `<a href>` that a plain click follows without reloading */
 export function Link({ to, onClick, target, ...rest }: LinkProps) {
   const { location, navigate } = useRouter()

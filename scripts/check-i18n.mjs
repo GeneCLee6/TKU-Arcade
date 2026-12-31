@@ -21,6 +21,9 @@ const SITE_ZH = 'src/i18n/zh-TW.ts'
 // The room's own strings, a chunk of their own in each language (src/i18n/roomStrings.ts)
 const ROOM_EN = 'src/i18n/room.en.ts'
 const ROOM_ZH = 'src/i18n/room.zh-TW.ts'
+// The site's later strings, a chunk of their own in each language (src/i18n/laterStrings.ts)
+const LATER_EN = 'src/i18n/later.en.ts'
+const LATER_ZH = 'src/i18n/later.zh-TW.ts'
 // What a lobby card says of every game, one language per chunk (shared/games/lobby.ts)
 const LOBBY_EN = 'shared/games/lobby.en.ts'
 const LOBBY_ZH = 'shared/games/lobby.zh-TW.ts'
@@ -259,7 +262,7 @@ function checkSource(file) {
 const sourceFiles = existsSync(SOURCE_ROOT)
   ? readdirSync(SOURCE_ROOT, { recursive: true, encoding: 'utf8' })
       .map((path) => `${SOURCE_ROOT}/${path.replaceAll('\\', '/')}`)
-      .filter((path) => /\.tsx?$/.test(path) && ![SITE_EN, SITE_ZH, ROOM_EN, ROOM_ZH].includes(path))
+      .filter((path) => /\.tsx?$/.test(path) && ![SITE_EN, SITE_ZH, ROOM_EN, ROOM_ZH, LATER_EN, LATER_ZH].includes(path))
       .sort()
   : []
 
@@ -275,6 +278,11 @@ const roomEn = existsSync(ROOM_EN) ? await load(ROOM_EN, 'roomEn') : {}
 if (existsSync(ROOM_EN)) checkParity(roomEn, ROOM_EN, await load(ROOM_ZH, 'roomZhTW'), ROOM_ZH)
 for (const key of Object.keys(roomEn)) {
   if (key in siteEn) problems.push(`${ROOM_EN}: '${key}' is in ${SITE_EN} too`)
+}
+const laterEn = existsSync(LATER_EN) ? await load(LATER_EN, 'laterEn') : {}
+if (existsSync(LATER_EN)) checkParity(laterEn, LATER_EN, await load(LATER_ZH, 'laterZhTW'), LATER_ZH)
+for (const key of Object.keys(laterEn)) {
+  if (key in siteEn || key in roomEn) problems.push(`${LATER_EN}: '${key}' is in ${SITE_EN} or ${ROOM_EN} too`)
 }
 // The lobby tables are in everyone's first load: a game's name and summary, and nothing more
 const lobbyEn = existsSync(LOBBY_EN) ? await load(LOBBY_EN, 'lobbyEn') : {}
@@ -339,7 +347,7 @@ checkParity(consoleMessages.en ?? {}, `${CONSOLE} (en)`, consoleMessages['zh-TW'
 for (const key of Object.keys(consoleMessages.en ?? {})) {
   if (!key.startsWith('console.')) problems.push(`${CONSOLE}: '${key}': keys here start with console.`)
 }
-for (const [catalog, file] of [[siteEn, SITE_EN], [siteZh, SITE_ZH], [roomEn, ROOM_EN]]) {
+for (const [catalog, file] of [[siteEn, SITE_EN], [siteZh, SITE_ZH], [roomEn, ROOM_EN], [laterEn, LATER_EN]]) {
   for (const key of Object.keys(catalog)) {
     if (key.startsWith('games.')) problems.push(`${file}: '${key}': games.* belongs to game modules`)
   }
@@ -355,6 +363,7 @@ if (problems.length > 0) {
   const keys =
     Object.keys(siteEn).length +
     Object.keys(roomEn).length +
+    Object.keys(laterEn).length +
     Object.keys(gamesEn).length +
     Object.keys(screensEn).length +
     Object.keys(kartEn).length +

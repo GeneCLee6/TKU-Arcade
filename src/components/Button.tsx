@@ -77,11 +77,13 @@ const variants = {
   `,
   // 2026-12-29 (owner: "plain text, not a game's buttons"): a hairline round its slant even at
   // rest, so that it reads as a button and not a line of italic text; no fill until hovered
+  // 2026-12-30 (#323's review): the hairline in borderStrong, 3:1 in both themes (border was 1.4:1
+  // in light, gone to the eye)
   ghost: css`
     color: ${color.text};
 
     &::before {
-      box-shadow: inset 0 0 0 1px ${color.border};
+      box-shadow: inset 0 0 0 1px ${color.borderStrong};
     }
 
     &:hover:not(:disabled)::before {
