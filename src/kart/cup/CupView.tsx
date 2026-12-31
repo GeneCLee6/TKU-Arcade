@@ -9,7 +9,8 @@ import { Button } from '../../components/Button.tsx'
 import { useT } from '../../i18n/useT.ts'
 import { readNickname } from '../../lib/nickname.ts'
 import { displayType } from '../../styles/esports.ts'
-import { broadcast } from '../ui/broadcast.ts'
+import { broadcastSolid } from '../ui/broadcast.ts'
+import { ThickButton } from '../menu/SettingRows.tsx'
 import { color, fontSize, space } from '../../styles/tokens.ts'
 import BotRaceView from '../bots/BotRaceView.tsx'
 import {
@@ -180,9 +181,11 @@ export default function CupView({ run: first, onMenu }: CupViewProps) {
           </Place>
           {newBest && <News role="status">{t('kart.cup.newBest')}</News>}
           <Table lines={table} races={run.results.length} nameOf={nameOf} you={you} />
-          <Button type="button" onClick={done} data-testid="kart-cup-done">
-            {t('kart.cup.done')}
-          </Button>
+          <Actions $end>
+            <ThickButton type="button" onClick={done} data-testid="kart-cup-done">
+              {t('kart.cup.done')}
+            </ThickButton>
+          </Actions>
         </Card>
       </Screen>
     )
@@ -233,17 +236,13 @@ export default function CupView({ run: first, onMenu }: CupViewProps) {
             </Field>
           </>
         )}
-        <Actions>
-          <Button
-            type="button"
-            onClick={() => setRun(beginRace(run))}
-            data-testid="kart-cup-start-race"
-          >
-            {t('kart.cup.startRace', { race })}
-          </Button>
-          <Button type="button" $variant="secondary" onClick={toMenu} data-testid="kart-cup-menu">
+        <Actions $end>
+          <ThickButton type="button" $variant="secondary" onClick={toMenu} data-testid="kart-cup-menu">
             {t('kart.cup.toMenu')}
-          </Button>
+          </ThickButton>
+          <ThickButton type="button" onClick={() => setRun(beginRace(run))} data-testid="kart-cup-start-race">
+            {t('kart.cup.startRace', { race })}
+          </ThickButton>
         </Actions>
         {abandoning ? (
           <Actions role="group" aria-label={t('kart.cup.abandon')}>
@@ -366,19 +365,25 @@ const Screen = styled.main`
   background: ${color.bg};
 `
 
+// 2026-12-31 ([prototype], the main menu's style): wide and solid, its standings big rows
 const Card = styled.section`
-  ${broadcast}
+  ${broadcastSolid}
   display: grid;
   gap: ${space.md}px;
-  width: min(560px, 100%);
-  padding: ${space.lg}px;
+  width: min(820px, 100%);
+  padding: ${space.xl}px;
   color: ${color.text};
+
+  @media (max-width: 899px) {
+    padding: ${space.md}px;
+  }
 `
 
 const Heading = styled.h1`
   ${displayType}
   margin: 0;
-  font-size: ${fontSize.xl}px;
+  font-size: clamp(28px, 2.6vw, 48px);
+  text-shadow: 0 0 18px color-mix(in srgb, ${color.accent} 40%, transparent);
 `
 
 const SubHeading = styled.h2`
@@ -412,10 +417,11 @@ const Muted = styled.span`
   color: ${color.muted};
 `
 
-const Actions = styled.div`
+const Actions = styled.div<{ $end?: boolean }>`
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: ${({ $end }) => ($end ? 'flex-end' : 'flex-start')};
   gap: ${space.sm}px;
 `
 
@@ -438,11 +444,32 @@ const Field = styled.ul`
   }
 `
 
+// A racer a big row: the place large in the accent, the name, each race's points, the total
 const Grid = styled.table`
   width: 100%;
-  border-collapse: collapse;
-  font-size: ${fontSize.sm}px;
+  border-collapse: separate;
+  border-spacing: 0 ${space.sm}px;
+  font-size: ${fontSize.md}px;
   font-variant-numeric: tabular-nums;
+
+  & tbody td,
+  & tbody th {
+    height: 56px;
+    background: ${color.panel};
+    ${displayType}
+    font-size: clamp(16px, 1.3vw, 22px);
+  }
+
+  & tbody td:first-child {
+    padding-left: ${space.lg}px;
+    color: ${color.accent};
+    font-size: clamp(22px, 2vw, 32px);
+    text-align: left;
+  }
+
+  & tbody td:last-child {
+    padding-right: ${space.lg}px;
+  }
 
   & caption {
     position: absolute;
@@ -466,13 +493,13 @@ const Grid = styled.table`
   & thead th {
     color: ${color.muted};
     font-weight: 400;
-    border-bottom: 1px solid ${color.border};
   }
 `
 
 const Line = styled.tr<{ $you: boolean }>`
-  background: ${({ $you }) => ($you ? color.raised : 'transparent')};
-  font-weight: ${({ $you }) => ($you ? 700 : 400)};
+  /* You: the magenta frame of the menu's pick */
+  outline: ${({ $you }) => ($you ? `3px solid ${color.magenta}` : 'none')};
+  outline-offset: -3px;
 `
 
 const TrophyRow = styled.div`

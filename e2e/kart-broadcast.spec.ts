@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { kartPick } from './kartMenu.ts'
 import { joinRoom, newPerson } from './helpers.ts'
 import { pacedClock } from './kartClock.ts'
 
@@ -33,7 +34,7 @@ test('a watcher turns the broadcast on: it cuts by itself, the overlay keeps up;
   const { id } = (await response.json()) as { id: string }
   await joinRoom(ann, `/r/${id}?autopilot`, 'Ann')
   await ann.getByTestId('kart-lobby-settings').click()
-  await ann.getByTestId('kart-room-bots-level').selectOption('easy')
+  await kartPick(ann, 'kart-room-bots-level', 'easy')
   await ann.getByTestId('kart-room-bots-add').click()
   await ann.getByRole('button', { name: 'Close' }).click()
   await expect(ann.getByTestId('bot-member')).toHaveText(/\(CPU\)$/)

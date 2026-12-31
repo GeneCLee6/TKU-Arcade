@@ -388,7 +388,8 @@ test.describe('the drift by touch, the settings and the keyboard', () => {
       body: await page.screenshot(),
       contentType: 'image/png',
     })
-    await panel.getByTestId('kart-touch-steer-slider').tap()
+    await panel.getByTestId('kart-touch-steer-next').tap()
+    await expect(panel.getByTestId('kart-touch-steer')).toHaveAttribute('data-value', 'slider')
     await panel.getByTestId('kart-touch-lefty').tap()
     await panel.getByRole('button', { name: '關閉' }).tap()
     await expect(panel).toHaveCount(0)

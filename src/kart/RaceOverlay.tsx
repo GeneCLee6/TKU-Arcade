@@ -2,18 +2,19 @@ import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, type ReactNod
 import styled from 'styled-components'
 import type { KartMessageKey } from '../../shared/kart/i18n.ts'
 import { formatTime } from '../../shared/kart/timeTrial.ts'
-import { Button } from '../components/Button.tsx'
 import type { MessageParams } from '../i18n/t.ts'
 import { displayType } from '../styles/esports.ts'
 import { broadcast, digits, slam, splitShadow, ticker } from './ui/broadcast.ts'
 import { color, fontSize, space } from '../styles/tokens.ts'
 import type { SpikeTrial } from './spikeLoop.ts'
 import { Celebration, LapSplitCard } from './ui/RaceShow.tsx'
+import TrialResults from './ui/TrialResults.tsx'
 import { formatDelta, useLapSplit } from './ui/lapSplit.ts'
 import { holdBox, writeHeldText } from './ui/domText.ts'
 import { formatRunning } from './ui/runningTime.ts'
 
 type KartT = (key: KartMessageKey, params?: MessageParams) => string
+
 
 /** Writes the running times without a React render: the loop calls it every frame */
 export interface RaceClockHandle {
@@ -155,6 +156,7 @@ export function RaceCenter({
   onRestart,
   onGarage,
   extra,
+  menu,
 }: {
   t: KartT
   trial: SpikeTrial
@@ -163,6 +165,8 @@ export function RaceCenter({
   onGarage?: () => void
   /** 2026-11-23 (§4.81): under the laps, the leaderboard's upload card */
   extra?: ReactNode
+  /** 2026-12-31 ([prototype]): back to /kart's main menu (its words given: they are in its chunk) */
+  menu?: { label: string; onClick: () => void }
 }) {
   if (trial.phase === 'countdown') {
     return (
@@ -185,46 +189,9 @@ export function RaceCenter({
     return <Celebration big={t('kart.race.finish')} line={formatTime(trial.total)} />
   }
   if (trial.phase === 'finished' && trial.total !== null) {
-    const best = Math.min(...trial.lapTimes)
+    // 2026-12-31 ([prototype]): the results, the main menu's style (ui/TrialResults.tsx)
     return (
-      <Results role="dialog" aria-labelledby="kart-results-title" data-testid="kart-results">
-        <Title id="kart-results-title">{t('kart.race.finished')}</Title>
-        <Total>{formatTime(trial.total)}</Total>
-        {(trial.newBestRun || trial.newBestLap || trial.newKartBestRun) && (
-          <News role="status" data-testid="kart-new-record">
-            {t(
-              trial.newBestRun
-                ? 'kart.race.newRecord'
-                : trial.newKartBestRun
-                  ? 'kart.race.newKartRecord'
-                  : 'kart.race.newBestLap',
-            )}
-          </News>
-        )}
-        {trial.bestRun !== null && !trial.newBestRun && (
-          <Record>{t('kart.race.recordIs', { time: formatTime(trial.bestRun) })}</Record>
-        )}
-        <Laps>
-          {trial.lapTimes.map((time, index) => (
-            <li key={index}>
-              <span>{t('kart.race.lapNumber', { lap: index + 1 })}</span>
-              <TimeCell $best={time === best}>
-                {formatTime(time)}
-                {time === best && ` · ${t('kart.race.best')}`}
-              </TimeCell>
-            </li>
-          ))}
-        </Laps>
-        {extra}
-        <Button onClick={onRestart} autoFocus>
-          {t('kart.race.again')}
-        </Button>
-        {onGarage && (
-          <Button $variant="secondary" onClick={onGarage} data-testid="kart-results-garage">
-            {t('kart.race.changeKart')}
-          </Button>
-        )}
-      </Results>
+      <TrialResults t={t} trial={trial} total={trial.total} onRestart={onRestart} onGarage={onGarage} extra={extra} menu={menu} />
     )
   }
   if (trial.wrongWay) {
@@ -339,67 +306,4 @@ const Warning = styled.p`
   font-size: ${fontSize.xl}px;
   text-transform: uppercase;
   pointer-events: none;
-`
-
-const Results = styled.section`
-  ${broadcast}
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  display: grid;
-  gap: ${space.md}px;
-  min-width: min(320px, calc(100% - ${space.lg * 2}px));
-  max-width: calc(100% - ${space.lg * 2}px);
-  /* With the leaderboard's card (2026-11-23) it can outgrow a phone held sideways: it scrolls */
-  max-height: calc(100% - ${space.lg * 2}px);
-  overflow-y: auto;
-  padding: ${space.lg}px;
-  translate: -50% -50%;
-`
-
-const Title = styled.h2`
-  margin: 0;
-  ${displayType}
-  font-size: ${fontSize.xl}px;
-  text-transform: uppercase;
-`
-
-const Total = styled.p`
-  margin: 0;
-  ${digits}
-  font-size: ${fontSize.xxl}px;
-`
-
-const News = styled.p`
-  margin: 0;
-  color: ${color.success};
-  ${displayType}
-  font-size: ${fontSize.lg}px;
-`
-
-const Record = styled.p`
-  margin: 0;
-  color: ${color.muted};
-  font-size: ${fontSize.sm}px;
-`
-
-const Laps = styled.ol`
-  display: grid;
-  gap: ${space.xs}px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-
-  & > li {
-    display: flex;
-    justify-content: space-between;
-    gap: ${space.md}px;
-    padding-bottom: 2px;
-    border-bottom: 1px solid ${color.line};
-  }
-`
-
-const TimeCell = styled.span<{ $best: boolean }>`
-  ${digits}
-  color: ${(p) => (p.$best ? color.success : color.text)};
 `

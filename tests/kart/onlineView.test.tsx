@@ -120,7 +120,8 @@ describe('OnlineView', () => {
   it('filters to the rooms one can join', async () => {
     setup()
     await screen.findAllByTestId('kart-online-room')
-    fireEvent.click(screen.getByTestId('kart-online-show-open'))
+    // 2026-12-31 ([prototype]): the site's segmented switch
+    fireEvent.click(screen.getByRole('button', { name: 'Can join' }))
     expect(screen.getAllByTestId('kart-online-room')).toHaveLength(1)
   })
 
@@ -129,7 +130,10 @@ describe('OnlineView', () => {
       '/api/rooms/quick': () => Response.json({ id: 'eeeeeeeeee', created: true }, { status: 201 }),
     })
     await screen.findByTestId('kart-online-empty')
-    fireEvent.change(screen.getByTestId('kart-online-quick-bots'), { target: { value: '5' } })
+    // 2026-12-31 ([prototype]): a row, ◀ value ▶
+    while (screen.getByTestId('kart-online-quick-bots').getAttribute('data-value') !== '5') {
+      fireEvent.click(screen.getByTestId('kart-online-quick-bots-next'))
+    }
     await act(async () => {
       fireEvent.click(screen.getByTestId('kart-online-quick'))
     })

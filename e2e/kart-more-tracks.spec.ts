@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { kartBots, kartGo, kartSettings, kartPick } from './kartMenu.ts'
+import { kartBots, kartChoices, kartGo, kartPick, kartSettings } from './kartMenu.ts'
 import { pacedClock } from './kartClock.ts'
 
 // 2026-11-18 (docs/ARCHITECTURE.md §4.37): the four technical tracks. Each opens from /kart's course
@@ -68,15 +68,15 @@ test('the race against the computer and the Grand Prix offer the four tracks', a
   await kartBots(page)
   const setup = page.getByTestId('kart-bots-setup')
   await expect(setup).toBeVisible()
+  const tracks = await kartChoices(setup, 'kart-bots-track')
   for (const [id, name] of TRACKS) {
-    await expect(setup.getByTestId('kart-bots-track').locator(`option[value="${id}"]`)).toHaveText(
-      name,
-    )
+    await expect(tracks.and(setup.locator(`[data-value="${id}"]`))).toHaveText(name)
   }
+  await setup.getByTestId('kart-bots-track-value').click()
   await page.getByTestId('kart-cup-open').click()
   const cup = page.getByTestId('kart-cup-setup')
   await expect(cup).toBeVisible()
-  await expect(cup.getByTestId('kart-cup-cup').locator('option')).toHaveText([
+  await expect(await kartChoices(cup, 'kart-cup-cup')).toHaveText([
     'Ebb Tide Cup',
     'Hilltop Cup',
     'Rivermouth Cup',
@@ -86,7 +86,8 @@ test('the race against the computer and the Grand Prix offer the four tracks', a
     // Season 2's (2026-12-03, #206)
     'Season 2 Cup',
   ])
-  await cup.getByTestId('kart-cup-cup').selectOption('flood')
+  await cup.getByTestId('kart-cup-cup-value').click()
+  await kartPick(cup, 'kart-cup-cup', 'flood')
   // In racing order: the easiest first, the expert's last
   await expect(cup.getByRole('listitem')).toHaveText([
     'Mangrove Channel',
@@ -94,7 +95,7 @@ test('the race against the computer and the Grand Prix offer the four tracks', a
     'Hobe Fort Hill',
     'Datun Ridgeline',
   ])
-  await cup.getByTestId('kart-cup-cup').selectOption('season2')
+  await kartPick(cup, 'kart-cup-cup', 'season2')
   await expect(cup.getByRole('listitem')).toHaveText([
     'Beitou Hot Spring Climb',
     'Zhuwei Flyover',
@@ -111,11 +112,11 @@ test('Datun Ridgeline: one lap against the computer, over both jumps', async ({ 
   await kartBots(page)
   const setup = page.getByTestId('kart-bots-setup')
   await expect(setup).toBeVisible()
-  await setup.getByTestId('kart-bots-track').selectOption('datun')
-  await setup.getByTestId('kart-bots-count').selectOption('1')
-  await setup.getByTestId('kart-bots-difficulty').selectOption('easy')
-  await setup.getByTestId('kart-bots-mode').selectOption('race')
-  await setup.getByTestId('kart-bots-laps').selectOption('1')
+  await kartPick(setup, 'kart-bots-track', 'datun')
+  await kartPick(setup, 'kart-bots-count', '1')
+  await kartPick(setup, 'kart-bots-difficulty', 'easy')
+  await kartPick(setup, 'kart-bots-mode', 'race')
+  await kartPick(setup, 'kart-bots-laps', '1')
   await setup.getByTestId('kart-bots-start').click()
 
   await expect(page.getByTestId('kart-race')).toBeVisible({ timeout: 30_000 })

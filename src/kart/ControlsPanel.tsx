@@ -21,7 +21,8 @@ import {
 import type { KartRules } from '../../shared/kart/physics.ts'
 import { Button } from '../components/Button.tsx'
 import type { MessageParams } from '../i18n/t.ts'
-import { color, fontSize, radius, space } from '../styles/tokens.ts'
+import { color, space } from '../styles/tokens.ts'
+import { ControlRow, OnOffRow, PanelFoot, PanelHead, PanelTitle, RowsTitle, SettingRows, panelLook } from './menu/SettingRows.tsx'
 import { keyLabel, padLabel, readGamepad, useKeyLayout } from './devices.ts'
 import { VolumeSliders } from './audio/VolumeSliders.tsx'
 import { CoachSwitch, TrackCuesSwitch } from './school/CoachTip.tsx'
@@ -215,61 +216,52 @@ export const ControlsPanel = memo(function ControlsPanel({
 
   return (
     <Panel aria-labelledby={titleId} data-testid="kart-controls">
-      <Header>
-        <Title id={titleId} ref={title} tabIndex={-1}>
+      <PanelHead>
+        <PanelTitle id={titleId} ref={title} tabIndex={-1}>
           {t('kart.controls.title')}
-        </Title>
+        </PanelTitle>
         <Button type="button" $variant="secondary" $size="sm" onClick={onClose}>
           {t('kart.controls.close')}
         </Button>
-      </Header>
+      </PanelHead>
       <Intro>{t('kart.controls.intro')}</Intro>
-      <Table>
-        <thead>
-          <tr>
-            <th scope="col">{t('kart.controls.action')}</th>
-            <th scope="col">{t('kart.controls.keyboard')}</th>
-            <th scope="col">{t('kart.controls.gamepad')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {KART_ACTIONS.map((action) => (
-            <tr key={action}>
-              <th scope="row">{actionName(action)}</th>
-              <td>
-                <Slots>{slots.map((slot) => slotButton('keys', action, slot))}</Slots>
-              </td>
-              <td>
-                <Slots>{slots.map((slot) => slotButton('pad', action, slot))}</Slots>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </Table>
+      {/* 2026-12-31 ([prototype]): an action a row, its keys and its pad's buttons on the right */}
+      <SettingRows testId="kart-controls-rows">
+        {KART_ACTIONS.map((action) => (
+          <ControlRow key={action} label={actionName(action)}>
+            <Slots role="group" aria-label={deviceName('keys')}>
+              {slots.map((slot) => slotButton('keys', action, slot))}
+            </Slots>
+            <Slots role="group" aria-label={deviceName('pad')}>
+              {slots.map((slot) => slotButton('pad', action, slot))}
+            </Slots>
+          </ControlRow>
+        ))}
+      </SettingRows>
       <Status role="status" data-testid="kart-controls-status">
         {status}
       </Status>
-      <Button type="button" $variant="secondary" $size="sm" onClick={reset}>
-        {t('kart.controls.reset')}
-      </Button>
+      <PanelFoot>
+        <Button type="button" $variant="secondary" $size="sm" onClick={reset}>
+          {t('kart.controls.reset')}
+        </Button>
+      </PanelFoot>
+      <RowsTitle>{t('kart.controls.rules')}</RowsTitle>
+      <SettingRows testId="kart-controls-rules">
+        <OnOffRow
+          label={t('kart.controls.autoBoost')}
+          on={rules.autoBoost}
+          onChange={(on) => setRule('autoBoost', on)}
+          testId="kart-rule-auto-boost"
+        />
+        <OnOffRow
+          label={t('kart.controls.chainBoosts')}
+          on={rules.chainBoosts}
+          onChange={(on) => setRule('chainBoosts', on)}
+          testId="kart-rule-chain-boosts"
+        />
+      </SettingRows>
       <Rules>
-        <legend>{t('kart.controls.rules')}</legend>
-        <label>
-          <input
-            type="checkbox"
-            checked={rules.autoBoost}
-            onChange={(event) => setRule('autoBoost', event.target.checked)}
-          />
-          {t('kart.controls.autoBoost')}
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={rules.chainBoosts}
-            onChange={(event) => setRule('chainBoosts', event.target.checked)}
-          />
-          {t('kart.controls.chainBoosts')}
-        </label>
         {/* 2026-11-20 (§4.50): the tips during a race */}
         <CoachSwitch t={t} />
         {/* 2026-11-22 (owner): the marks on the tracks to learn by heart */}
@@ -285,58 +277,12 @@ const Panel = styled.section`
   top: 56px;
   ${OVER_TOP_ROW}
   right: ${space.sm}px;
-
-  width: min(560px, calc(100% - ${2 * space.sm}px));
-  max-height: calc(100% - 64px);
-  overflow-y: auto;
-  display: grid;
-  gap: ${space.md}px;
-  justify-items: start;
-  padding: ${space.md}px;
-  border: 1px solid ${color.border};
-  border-radius: ${radius.card}px;
-  background: ${color.surface};
-  color: ${color.text};
-  font-size: ${fontSize.sm}px;
-`
-
-const Header = styled.div`
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: ${space.sm}px;
-  width: 100%;
-`
-
-const Title = styled.h2`
-  margin: 0;
-  font-size: ${fontSize.lg}px;
+  ${panelLook}
 `
 
 const Intro = styled.p`
   margin: 0;
   color: ${color.muted};
-`
-
-const Table = styled.table`
-  width: 100%;
-  border-collapse: collapse;
-
-  th,
-  td {
-    padding: ${space.xs}px;
-    text-align: start;
-    vertical-align: middle;
-  }
-
-  thead th {
-    color: ${color.muted};
-    font-weight: normal;
-  }
-
-  tbody tr + tr {
-    border-top: 1px solid ${color.border};
-  }
 `
 
 const Slots = styled.div`
@@ -362,7 +308,6 @@ const Rules = styled.fieldset`
   margin: 0;
   padding: ${space.sm}px ${space.md}px;
   border: 1px solid ${color.border};
-  border-radius: ${radius.component}px;
 
   label {
     display: flex;

@@ -38,6 +38,7 @@ import {
 import styled, { css, keyframes } from 'styled-components'
 import type { ChatMessage } from '../../../shared/chat.ts'
 import type { BotLevel } from '../../../shared/games/kart/bots.ts'
+import type { OptionValues } from '../../../shared/games/types.ts'
 import { fullscreenMessages } from '../../../shared/games/i18n.fullscreen.ts'
 import { kartLobbyMessages } from '../../../shared/games/kart/i18n.lobby.ts'
 import { kartTeamMessages } from '../../../shared/games/kart/i18n.team.ts'
@@ -46,6 +47,10 @@ import { assignTeams, isTeamId, TEAM_NAMES } from '../../../shared/kart/team.ts'
 import { KICK_BAN_MS, type RoomMember, type RoomView } from '../../../shared/protocol.ts'
 import { Button } from '../../components/Button.tsx'
 import { ConfirmButton } from '../../components/ConfirmButton.tsx'
+import { BackButton } from '../../components/ButtonLink.tsx'
+import { IconButton } from '../../components/IconButton.tsx'
+import { OnOffRow, SettingRows } from '../menu/SettingRows.tsx'
+import RoomRows from './RoomRows.tsx'
 import { Dialog } from '../../components/Dialog.tsx'
 import type { RoomChat } from '../../components/roomChat.ts'
 import { HowToPlay } from '../../components/HowToPlay.tsx'
@@ -62,7 +67,6 @@ import {
 import { inertOthers } from '../../lib/inertOthers.ts'
 import { memberName } from '../../lib/memberName.ts'
 import { nameFit } from './nameFit.ts'
-import { isPlainClick, Link } from '../../lib/router.tsx'
 import { displayType, monoType } from '../../styles/esports.ts'
 import { kartBodies } from '../../styles/kartTokens.ts'
 import { color, fontSize, space } from '../../styles/tokens.ts'
@@ -110,6 +114,13 @@ export interface KartLobbyProps {
   invite?: ReactNode
   /** The game's options and the host's way to end the room: behind the Room button */
   setup?: ReactNode
+  /**
+   * 2026-12-31 ([prototype]): with these, the game and its options are big rows (RoomRows.tsx) in
+   * place of `setup`, and `dissolve` under them
+   */
+  onSetGame?(gameId: string): void
+  onSetOptions?(options: OptionValues): void
+  dissolve?: ReactNode
   /** The room's chat behind the Chat button; absent in tests */
   chat?: LobbyChat
   /** Leaving the room on purpose (shared/protocol.ts 17.) */
@@ -234,6 +245,9 @@ export default function KartLobby({
   onSetTeam,
   invite,
   setup,
+  onSetGame,
+  onSetOptions,
+  dissolve,
   chat,
   onLeave,
 }: KartLobbyProps) {
@@ -305,12 +319,10 @@ export default function KartLobby({
 
       <TopBar>
         {/* Leaving only on a plain click: Ctrl, Cmd or Shift opens the lobby in another tab */}
-        <Leave to="/" onClick={(event) => isPlainClick(event) && onLeave?.()}>
-          <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false">
-            <path d="M12 3 5 10l7 7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" />
-          </svg>
-          <ToolLabel>{t('room.backToLobby')}</ToolLabel>
-        </Leave>
+        {/* 2026-12-31 ([prototype]): the site's back button, as the other pages' */}
+        <BackButton to="/" compact onClick={() => onLeave?.()} data-testid="kart-lobby-leave">
+          {t('room.backToLobby')}
+        </BackButton>
         <TitleBlock>
           <Title id="kart-lobby-title">{t('games.kart.lobby.title')}</Title>
           <Count data-testid="kart-lobby-count">
@@ -482,7 +494,14 @@ export default function KartLobby({
         title={isHost ? t('games.kart.lobby.roomTitle') : t('games.kart.lobby.room')}
       >
         <DialogStack>
-          {setup}
+          {onSetGame && onSetOptions ? (
+            <>
+              <RoomRows room={room} isHost={isHost} onSetGame={onSetGame} onSetOptions={onSetOptions} />
+              {dissolve}
+            </>
+          ) : (
+            setup
+          )}
           {isHost && (
             <RoomBots free={room.maxSeats - seated.length} onAdd={onAddBot} level={level} onLevel={setLevel} />
           )}
@@ -529,15 +548,14 @@ function AutoFullscreen() {
   const t = useT()
   const on = useAutoFullscreen()
   return (
-    <Check>
-      <input
-        type="checkbox"
-        checked={on}
-        onChange={(event) => setAutoFullscreen(event.target.checked)}
-        data-testid="kart-lobby-auto-fullscreen"
+    <SettingRows testId="kart-lobby-extra-rows">
+      <OnOffRow
+        label={t('room.extra.fullscreen.auto')}
+        on={on}
+        onChange={setAutoFullscreen}
+        testId="kart-lobby-auto-fullscreen"
       />
-      <span>{t('room.extra.fullscreen.auto')}</span>
-    </Check>
+    </SettingRows>
   )
 }
 
@@ -731,19 +749,14 @@ function PlaceCard({ seat, member, isYou, viewerIsHost, team, stage, span, onMan
           {isYou && <Chip $tone={color.accent}>{t('games.kart.lobby.you')}</Chip>}
         </Badges>
         {viewerIsHost && !isYou && (
+          // 2026-12-31 ([prototype]): the site's icon button, its three dots drawn as its other icons
           <ManageButton
             type="button"
             onClick={onManage}
-            aria-label={t('games.kart.lobby.manage', { name })}
-            title={t('games.kart.lobby.manage', { name })}
+            label={t('games.kart.lobby.manage', { name })}
+            d="M3 10h2M9 10h2M15 10h2"
             data-testid="kart-lobby-manage"
-          >
-            <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false">
-              <circle cx="4" cy="10" r="2" fill="currentColor" />
-              <circle cx="10" cy="10" r="2" fill="currentColor" />
-              <circle cx="16" cy="10" r="2" fill="currentColor" />
-            </svg>
-          </ManageButton>
+          />
         )}
       </Picture>
       <Plate $team={team}>
@@ -1002,23 +1015,6 @@ const TopBar = styled.header`
   }
 `
 
-const Leave = styled(Link)`
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: ${space.xs}px;
-  min-height: 36px;
-  padding: 0 ${space.xs}px;
-  color: ${color.text};
-  font-size: ${fontSize.sm}px;
-  font-weight: 700;
-  text-decoration: none;
-
-  @media (pointer: coarse) {
-    min-width: 44px;
-    min-height: 44px;
-  }
-`
 
 /** A tool's words: beside its icon on a big screen, for screen readers only on a small one */
 const ToolLabel = styled.span`
@@ -1401,29 +1397,16 @@ const Chip = styled.span<{ $tone: string }>`
   text-transform: uppercase;
 `
 
-const ManageButton = styled.button`
+const ManageButton = styled(IconButton)`
   position: absolute;
   top: ${space.xs}px;
   right: ${space.xs}px;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 28px;
-  padding: 0;
-  color: ${color.text};
-  background: color-mix(in srgb, ${color.bg} 70%, transparent);
-  border: 1px solid ${color.line};
-  cursor: pointer;
-
-  &:hover {
-    background: ${color.raised};
-  }
 
   @media (pointer: coarse) {
     top: 0;
     right: 0;
-    width: 44px;
-    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
   }
 `
 
@@ -1776,19 +1759,6 @@ const DialogStack = styled.div`
   gap: ${space.lg}px;
 `
 
-const Check = styled.label`
-  display: flex;
-  align-items: center;
-  gap: ${space.sm}px;
-  min-height: 44px;
-  font-weight: 700;
-
-  input {
-    width: 20px;
-    height: 20px;
-    accent-color: ${color.accent};
-  }
-`
 
 const ManageRow = styled.div`
   display: flex;

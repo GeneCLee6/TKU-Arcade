@@ -15,6 +15,7 @@ import type { KartChallengeKey } from './i18n.challenge.ts'
 import type { KartBoardKey } from './i18n.board.ts'
 import type { KartOnlineKey } from './i18n.online.ts'
 import type { KartMainKey } from './i18n.main.ts'
+import type { KartPagesKey } from './i18n.pages.ts'
 
 const en = {
   'kart.spike.title': 'Kart physics test',
@@ -399,6 +400,7 @@ export type KartMessageKey =
   | KartBoardKey
   | KartOnlineKey
   | KartMainKey
+  | KartPagesKey
 
 const zhTW: Record<keyof typeof en, string> = {
   'kart.spike.title': '卡丁車物理測試',

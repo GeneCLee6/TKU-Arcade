@@ -1220,6 +1220,7 @@ export function SpikePage({
           trial={trial}
           onRestart={() => race.current?.restart()}
           onGarage={() => setOpen('garage')}
+          {...(play ? { menu: { label: t('kart.main.menu'), onClick: backToMenu } } : {})}
           extra={
             boardRun && boardRun.track === track.id ? (
               <Suspense fallback={null}>

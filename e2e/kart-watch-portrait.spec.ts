@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { kartBots } from './kartMenu.ts'
+import { kartBots, kartPick } from './kartMenu.ts'
 import { pacedClock } from './kartClock.ts'
 
 // 2026-11-22 (docs/ARCHITECTURE.md §4.64): watching on a phone held upright follows the race's rules
@@ -36,11 +36,11 @@ test('a replay on a phone held upright: the item slot in the middle, the map on 
   await kartBots(page)
   const setup = page.getByTestId('kart-bots-setup')
   await expect(setup).toBeVisible()
-  await setup.getByTestId('kart-bots-track').selectOption('riverside')
-  await setup.getByTestId('kart-bots-count').selectOption('1')
-  await setup.getByTestId('kart-bots-difficulty').selectOption('easy')
-  await setup.getByTestId('kart-bots-mode').selectOption('items')
-  await setup.getByTestId('kart-bots-laps').selectOption('1')
+  await kartPick(setup, 'kart-bots-track', 'riverside')
+  await kartPick(setup, 'kart-bots-count', '1')
+  await kartPick(setup, 'kart-bots-difficulty', 'easy')
+  await kartPick(setup, 'kart-bots-mode', 'items')
+  await kartPick(setup, 'kart-bots-laps', '1')
   await setup.getByTestId('kart-bots-start').click()
   await expect(page.getByTestId('kart-race')).toBeVisible({ timeout: 30_000 })
   await expect(page.getByTestId('kart-intro')).toBeVisible({ timeout: 30_000 })

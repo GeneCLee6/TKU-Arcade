@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { kartBots } from './kartMenu.ts'
+import { kartBots, kartChoices, kartPick } from './kartMenu.ts'
 import { pacedClock } from './kartClock.ts'
 
 // Slopes and jumps (2026-11-17, docs/ARCHITECTURE.md §4.26): Guanyin Hill Road, the first track with
@@ -61,14 +61,15 @@ test('Guanyin Hill Road: one lap against the computer, over both jumps', async (
   await kartBots(page)
   const setup = page.getByTestId('kart-bots-setup')
   await expect(setup).toBeVisible()
-  await expect(setup.getByTestId('kart-bots-track').locator('option[value="guanyin"]')).toHaveText(
+  await expect((await kartChoices(setup, 'kart-bots-track')).and(setup.locator('[data-value="guanyin"]'))).toHaveText(
     'Guanyin Hill Road',
   )
-  await setup.getByTestId('kart-bots-track').selectOption('guanyin')
-  await setup.getByTestId('kart-bots-count').selectOption('1')
-  await setup.getByTestId('kart-bots-difficulty').selectOption('easy')
-  await setup.getByTestId('kart-bots-mode').selectOption('race')
-  await setup.getByTestId('kart-bots-laps').selectOption('1')
+  await setup.getByTestId('kart-bots-track-value').click()
+  await kartPick(setup, 'kart-bots-track', 'guanyin')
+  await kartPick(setup, 'kart-bots-count', '1')
+  await kartPick(setup, 'kart-bots-difficulty', 'easy')
+  await kartPick(setup, 'kart-bots-mode', 'race')
+  await kartPick(setup, 'kart-bots-laps', '1')
   await setup.getByTestId('kart-bots-start').click()
 
   await expect(page.getByTestId('kart-race')).toBeVisible({ timeout: 30_000 })

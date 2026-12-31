@@ -130,10 +130,9 @@ describe('the controls panel', () => {
 
   it('switches the rules', () => {
     render(<Harness />)
-    fireEvent.click(
-      screen.getByRole('checkbox', { name: 'Fire a boost by itself when the gauge fills' }),
-    )
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Release boosts and chains' }))
+    // 2026-12-31 ([prototype]): rows, ◀ On / Off ▶
+    fireEvent.click(screen.getByTestId('kart-rule-auto-boost-next'))
+    fireEvent.click(screen.getByTestId('kart-rule-chain-boosts-next'))
     expect(screen.getByTestId('rules')).toHaveTextContent('{"autoBoost":true,"chainBoosts":false}')
   })
 

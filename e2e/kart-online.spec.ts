@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { kartMode } from './kartMenu.ts'
+import { kartMode, kartPick } from './kartMenu.ts'
 import { newPerson } from './helpers.ts'
 
 // 2026-11-23 (docs/ARCHITECTURE.md §4.83): the kart's online races, end to end through the real Worker,
@@ -35,7 +35,7 @@ test('one quick joins from the kart page, the other finds that room in the list 
   await ann.getByTestId('kart-go').click()
   await expect(ann.getByTestId('kart-online')).toBeVisible()
   await expect(ann).toHaveURL(/online/)
-  await ann.getByTestId('kart-online-quick-bots').selectOption('1')
+  await kartPick(ann, 'kart-online-quick-bots', '1')
   await ann.getByTestId('kart-online-quick').click()
   await ann.waitForURL(/\/r\/[A-Za-z0-9]{10}/)
   const id = new URL(ann.url()).pathname.split('/')[2]!
@@ -80,7 +80,7 @@ test('a new public room shows up in an open list within 2 seconds, pushed', asyn
   await expect(bob.getByTestId('kart-online-updated')).toHaveAttribute('data-live', 'true', { timeout: 30_000 })
 
   await ann.goto('/kart?online')
-  await ann.getByTestId('kart-online-quick-bots').selectOption('1')
+  await kartPick(ann, 'kart-online-quick-bots', '1')
   await ann.getByTestId('kart-online-quick').click()
   await ann.waitForURL(/\/r\/[A-Za-z0-9]{10}/)
   const id = new URL(ann.url()).pathname.split('/')[2]!

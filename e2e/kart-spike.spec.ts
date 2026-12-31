@@ -768,10 +768,10 @@ test.describe('the tuning panel', () => {
     await page.keyboard.press('Enter')
     await expect(page.getByRole('heading', { name: 'Tuning' })).toBeFocused()
 
-    const preset = page.getByRole('combobox', { name: 'Preset' })
-    await expect(preset).toHaveValue('standard')
-    await preset.focus()
-    await preset.selectOption('planted')
+    // 2026-12-31 ([prototype]): the preset a row, ◀ value ▶
+    const preset = page.getByTestId('kart-preset')
+    await expect(preset).toHaveAttribute('data-value', 'standard')
+    await kartPick(page, 'kart-preset', 'planted')
     await expect(page.getByTestId('kart-tuning-status')).toHaveText('Preset: Classic, planted.')
     await expect.poll(async () => (await reading(page)).tuning?.grip).toBe(14)
 
@@ -782,7 +782,7 @@ test.describe('the tuning panel', () => {
     await expect(topSpeed).toHaveValue('68.5')
     await expect.poll(async () => (await reading(page)).tuning?.topSpeed).toBe(68.5)
     expect((await reading(page)).state.z).toBe(0)
-    await expect(preset).toHaveValue('custom')
+    await expect(preset).toHaveAttribute('data-value', 'custom')
 
     // Bad JSON changes nothing and says why
     const box = page.getByRole('textbox', { name: /The numbers as JSON/ })
@@ -809,7 +809,7 @@ test.describe('the tuning panel', () => {
 
     await page.getByRole('button', { name: 'Tuning' }).click()
     await page.getByRole('button', { name: 'Back to Classic' }).click()
-    await expect(page.getByRole('combobox', { name: 'Preset' })).toHaveValue('standard')
+    await expect(page.getByTestId('kart-preset')).toHaveAttribute('data-value', 'standard')
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('kart-tuning')).toBeHidden()
     await expect(page.getByRole('button', { name: 'Tuning' })).toBeFocused()

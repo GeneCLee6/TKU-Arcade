@@ -161,6 +161,11 @@ export function WaitingRoom({
       )}
     </Invite>
   )
+  const dissolve = isHost && (
+    <Actions>
+      <DissolveButton onDissolve={onDissolve} />
+    </Actions>
+  )
   // The game and its options; the host's way to end the room
   const setup = (
     <>
@@ -171,11 +176,7 @@ export function WaitingRoom({
         onSetOptions={onSetOptions}
       />
 
-      {isHost && (
-        <Actions>
-          <DissolveButton onDissolve={onDissolve} />
-        </Actions>
-      )}
+      {dissolve}
     </>
   )
   // The right-hand column: the same in every room
@@ -213,7 +214,9 @@ export function WaitingRoom({
           onAddBot={onAddBot}
           onSetTeam={onSetTeam}
           invite={invite}
-          setup={setup}
+          onSetGame={onSetGame}
+          onSetOptions={onSetOptions}
+          dissolve={dissolve}
           chat={chat}
           onLeave={onLeave}
         />
