@@ -167,14 +167,25 @@ for (const game of BOT_GAMES.filter((g) => !pickedGames || pickedGames.includes(
         seats.push(...(await table(browser, game.id, 1, screen, problems, game.options)))
         const [host] = seats
         const page = host.page
-        const add = page.getByRole('button', { name: words['room.bot.add'] })
-        await page.getByTestId('table-bots-level').selectOption('easy')
-        await add.click()
+        // 2026-12-30 [prototype]: a wide screen's console waiting room has a level row, not a drop-down,
+        // and names each computer player on its seat's tile (src/components/console/ConsoleWaiting.tsx)
+        const consoleRoom = await page.getByTestId('console-waiting').isVisible()
+        const addAt = async (level: 'easy' | 'normal') => {
+          if (consoleRoom) {
+            const row = page.getByTestId('console-bot-level')
+            const want = words[`room.bot.level.${level}`]
+            for (let tries = 0; tries < 3 && !((await row.textContent()) ?? '').includes(want); tries++) await row.click()
+            await expect(row).toContainText(want)
+          } else {
+            await page.getByTestId('table-bots-level').selectOption(level)
+          }
+          await page.getByTestId('table-bots-add').click()
+        }
+        await addAt('easy')
         await expect.poll(() => Object.values(host.view?.members ?? {}).filter((m) => m.bot).length).toBe(1)
-        await page.getByTestId('table-bots-level').selectOption('normal')
-        await add.click()
+        await addAt('normal')
         await expect.poll(() => Object.values(host.view?.members ?? {}).filter((m) => m.bot).length).toBe(2)
-        await expect(page.getByTestId('bot-member')).toHaveCount(2)
+        await expect(page.locator(consoleRoom ? '[data-console-seat] [data-testid="bot-member"]' : '[data-testid="bot-member"]')).toHaveCount(2)
         await checkLayout(page, `${screen.name} waiting room with computers`, problems, screen.zh)
         await checkAxe(page, `${screen.name} waiting room with computers`, problems)
 

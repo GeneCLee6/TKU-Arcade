@@ -15,6 +15,8 @@ export type TextKey =
   | `room.extra.${string}`
   // 2026-11-23: the achievements' (shared/achievements/i18n.ts), registered by their lazy chunks
   | `ach.${string}`
+  // 2026-12-30 [prototype]: the console lobby's (shared/console/i18n.ts), registered by its lazy chunk
+  | `console.${string}`
 export type Translate = (key: TextKey, params?: MessageParams) => string
 
 // One language in the first load, not two (docs/ARCHITECTURE.md §5): each language's site strings and

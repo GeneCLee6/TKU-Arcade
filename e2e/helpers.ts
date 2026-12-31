@@ -91,9 +91,42 @@ export async function setRoomOption(
   shown: string,
 ): Promise<void> {
   await withSetup(host, () => change(host))
-  await withSetup(guest, () =>
-    expect(guest.locator('dl > div', { hasText: label }).locator('dd')).toHaveText(shown),
+  await withSetup(guest, async () =>
+    (await onConsole(guest))
+      ? expect(consoleRow(guest, label).locator('[data-console-value]')).toHaveText(shown)
+      : expect(guest.locator('dl > div', { hasText: label }).locator('dd')).toHaveText(shown),
   )
+}
+
+/**
+ * 2026-12-30 [prototype]: a wide screen's waiting room is a console's screen (ConsoleWaiting.tsx),
+ * its rules "label < value >" rows (ValueRow.tsx) in place of the form's fields
+ */
+export const onConsole = (page: Page) => page.getByTestId('console-waiting').isVisible()
+
+/** The console's row for a setting, by its label */
+export const consoleRow = (page: Page, label: string) =>
+  page.getByTestId('console-waiting').locator('[data-console-row]').filter({ hasText: label }).first()
+
+/** The row's value, without its arrows */
+const rowValue = async (row: Locator) =>
+  ((await row.locator('[data-console-value]').textContent()) ?? '').replace(/[◀▶]/g, '').trim()
+
+/**
+ * Steps a console row with its arrow keys until it shows `shown`: up for a number below it (`target`
+ * a number), else on round its values. Each step waits for the room's answer
+ */
+export async function stepConsoleRow(page: Page, label: string, shown: string, target?: number): Promise<void> {
+  const row = consoleRow(page, label)
+  for (let step = 0; step < 60; step++) {
+    const now = await rowValue(row)
+    if (now === shown) return
+    const key = target !== undefined && Number(now) > target ? 'ArrowLeft' : 'ArrowRight'
+    await row.focus()
+    await page.keyboard.press(key)
+    await expect.poll(() => rowValue(row)).not.toBe(now)
+  }
+  await expect(row.locator('[data-console-value]')).toHaveText(shown)
 }
 
 /**
@@ -138,6 +171,7 @@ export const setIntOption = (host: Page, guest: Page, label: string, value: stri
     guest,
     label,
     async (page) => {
+      if (await onConsole(page)) return stepConsoleRow(page, label, value, Number(value))
       const field = page.getByRole('spinbutton', { name: label })
       await field.fill(value)
       await field.press('Enter')
@@ -151,6 +185,7 @@ export const setSelectOption = (host: Page, guest: Page, label: string, value: s
     guest,
     label,
     async (page) => {
+      if (await onConsole(page)) return stepConsoleRow(page, label, shown)
       await page.getByRole('combobox', { name: label }).selectOption(value)
     },
     shown,
