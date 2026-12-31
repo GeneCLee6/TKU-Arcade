@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { kartMode } from './kartMenu.ts'
 import { newPerson } from './helpers.ts'
 
 // 2026-11-23 (docs/ARCHITECTURE.md §4.83): the kart's online races, end to end through the real Worker,
@@ -28,9 +29,10 @@ test('one quick joins from the kart page, the other finds that room in the list 
   await prepare(ann, 'Ann')
   await prepare(bob, 'Bob')
 
-  // Ann: /kart → Online (top left, beside the track editor) → Quick join, with one computer kart should a room open
+  // Ann: /kart → Online (([prototype]) a mode on the menu) → Quick join, with one computer kart should a room open
   await ann.goto('/kart')
-  await ann.getByTestId('kart-online-open').click()
+  await kartMode(ann, 'online')
+  await ann.getByTestId('kart-go').click()
   await expect(ann.getByTestId('kart-online')).toBeVisible()
   await expect(ann).toHaveURL(/online/)
   await ann.getByTestId('kart-online-quick-bots').selectOption('1')

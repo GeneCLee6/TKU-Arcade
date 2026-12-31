@@ -49,6 +49,7 @@ const en = {
   'kart.editor.badLink':
     'This track link does not work: it may have been cut short or changed. Here is a built-in track instead.',
   'kart.editor.untitled': 'Untitled track',
+
 } as const
 
 export type KartMenuKey = keyof typeof en

@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { kartGarage } from './kartMenu.ts'
 
 // 2026-11-23 (docs/KART-WORLD.md §3): the four drivers each their own, on the GPU this runs on (this
 // machine's own where it has one; the software renderer otherwise). Every picture is attached to the
@@ -102,7 +103,7 @@ test.describe('the garage', () => {
     const errors = watchConsole(page)
     await page.goto('/kart')
     await expect(page.locator('canvas[data-engine]')).toBeVisible()
-    await page.getByTestId('kart-garage-open').click()
+    await kartGarage(page)
     await page.getByRole('radio', { name: 'Hartie' }).click()
     const card = page.getByTestId('kart-driver-profile')
     await expect(card).toHaveAttribute('data-driver', 'heart')
@@ -118,7 +119,7 @@ test.describe('the garage', () => {
     await keep(info, 'garage-card', await card.screenshot())
     await page.getByRole('button', { name: 'Close the garage' }).click()
     await page.reload()
-    await page.getByTestId('kart-garage-open').click()
+    await kartGarage(page)
     await expect(
       page.getByTestId('kart-outfits').getByRole('radio', { name: 'Hoodie' }),
     ).toHaveAttribute('aria-checked', 'true')

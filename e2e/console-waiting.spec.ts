@@ -38,6 +38,21 @@ test('the console waiting room at 1920 x 1080: seats, keys, rules as rows, Start
   await listed.click()
   await expect(listed).not.toHaveAttribute('aria-checked', was ?? '')
   await expect(room.locator('select')).toHaveCount(0)
+  // Its meaning in the hint bar while it is chosen
+  await listed.focus()
+  await expect(room.locator('footer')).toContainText(/Public:|Private:/)
+
+  // The password is a row too; the host's press opens a small panel to set it
+  const password = room.getByTestId('console-password')
+  await expect(password).toContainText('None')
+  await expect(room.locator('input')).toHaveCount(0)
+  await password.click()
+  const panel = host.getByRole('dialog', { name: 'Room password' })
+  await panel.getByRole('textbox').fill('tea')
+  await panel.getByRole('button', { name: 'Set password' }).click()
+  await expect(panel).toBeHidden()
+  await expect(password).toContainText('Set')
+  await expect(room.locator('footer')).toContainText('newcomers type it')
 
   // No serious accessibility problem
   const scan = await new AxeBuilder({ page: host }).include('[data-testid="console-waiting"]').analyze()

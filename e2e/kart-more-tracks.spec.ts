@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { kartBots, kartGo, kartSettings, kartPick } from './kartMenu.ts'
 import { pacedClock } from './kartClock.ts'
 
 // 2026-11-18 (docs/ARCHITECTURE.md §4.37): the four technical tracks. Each opens from /kart's course
@@ -44,9 +45,11 @@ for (const [id, name] of TRACKS) {
     await prepare(page, false)
     await page.goto('/kart')
     await expect(page.locator('canvas[data-engine]')).toBeVisible()
-    await page.getByTestId('kart-course').selectOption(id)
+    await kartSettings(page)
+    await kartPick(page, 'kart-course', id)
     await expect(page).toHaveURL(new RegExp(`track=${id}`))
-    await expect(page.getByTestId('kart-course').locator('option:checked')).toHaveText(name)
+    await expect(page.getByTestId('kart-course-value')).toHaveText(name)
+    await kartGo(page)
     const map = page.getByRole('img', { name: 'Track map' })
     await expect(map).toBeVisible()
     // The roundabout's island is drawn on the night circuit's map, over the road
@@ -62,8 +65,7 @@ for (const [id, name] of TRACKS) {
 test('the race against the computer and the Grand Prix offer the four tracks', async ({ page }) => {
   await prepare(page)
   await page.goto('/kart')
-  await page.getByTestId('kart-menu').click()
-  await page.getByTestId('kart-bots-open').click()
+  await kartBots(page)
   const setup = page.getByTestId('kart-bots-setup')
   await expect(setup).toBeVisible()
   for (const [id, name] of TRACKS) {
@@ -106,8 +108,7 @@ test('Datun Ridgeline: one lap against the computer, over both jumps', async ({ 
   page.on('pageerror', (error) => errors.push(error.message))
   await prepare(page)
   await page.goto('/kart?autopilot')
-  await page.getByTestId('kart-menu').click()
-  await page.getByTestId('kart-bots-open').click()
+  await kartBots(page)
   const setup = page.getByTestId('kart-bots-setup')
   await expect(setup).toBeVisible()
   await setup.getByTestId('kart-bots-track').selectOption('datun')
