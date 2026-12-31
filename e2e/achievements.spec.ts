@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { kartGo } from './kartMenu.ts'
 import { newPerson } from './helpers.ts'
 
 // e11-t06 (AC-11.3, docs/ARCHITECTURE.md §4.82): achievements kept in the browser. A time trial on the
@@ -29,6 +30,7 @@ test('a first time trial to the finish unlocks its badge, then the profile shows
     localStorage.setItem('tku-arcade.kart.schoolInvite', 'answered')
   })
   await page.goto('/kart?track=oval&autopilot')
+  await kartGo(page)
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
   // While the race runs nothing is shown: the badge waits for the finish
   await expect(page.getByTestId('kart-countdown')).toHaveCount(0, { timeout: 30_000 })

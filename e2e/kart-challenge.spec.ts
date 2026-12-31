@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { kartMode } from './kartMenu.ts'
 import { pacedClock } from './kartClock.ts'
 
 // 2026-11-21 (docs/ARCHITECTURE.md §4.60): the challenge mode. /kart's menu opens it; the missions
@@ -24,8 +25,8 @@ const prepare = async (page: Page) => {
 test('/kart’s menu opens the challenges: chapters, and the medal wall', async ({ page }) => {
   await prepare(page)
   await page.goto('/kart')
-  await page.getByTestId('kart-menu').click()
-  await page.getByTestId('kart-challenge-open').click()
+  await kartMode(page, 'challenge')
+  await page.getByTestId('kart-go').click()
   const home = page.getByTestId('kart-challenge')
   await expect(home).toBeVisible()
   await expect(page).toHaveURL(/challenge/)

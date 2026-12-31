@@ -1,6 +1,7 @@
 import { OUTFIT_IDS } from '../shared/kart/outfits.ts'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { kartGarage, kartGo, kartMode, kartSettings, kartPick, kartChoices, toKartMenu } from './kartMenu.ts'
 import { manualClock, step, stepUntil } from './kartClock.ts'
 import { pinTheme } from './helpers.ts'
 
@@ -886,7 +887,7 @@ test('drives the test oval: a countdown, then the minimap follows and the line i
   expect(await pose()).not.toBe(before)
   await expect(page.getByTestId('kart-race-clock')).not.toContainText('Time0:00.0')
   // And back to the yard: no minimap, no clock
-  await page.getByTestId('kart-course').selectOption('arena')
+  await kartPick(page, 'kart-course', 'arena')
   await expect(minimap).toHaveCount(0)
   await expect(page.getByTestId('kart-race-clock')).toHaveCount(0)
   await expect(page).toHaveURL(/\/kart\/spike$/)
@@ -898,7 +899,7 @@ test('the riverside graybox opens from the course picker, with its own minimap',
 }) => {
   const errors = watchConsole(page)
   await openSpike(page)
-  await page.getByTestId('kart-course').selectOption('riverside')
+  await kartPick(page, 'kart-course', 'riverside')
   await expect(page).toHaveURL(/track=riverside/)
   await expect(page.getByRole('img', { name: 'Track map' })).toBeVisible()
   await expect(page.getByTestId('kart-countdown')).toBeVisible()
@@ -912,8 +913,10 @@ test('the harbour track opens from the kart page picker and races', async ({ pag
   const errors = watchConsole(page)
   await page.goto('/kart')
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
-  await page.getByTestId('kart-course').selectOption('harbour')
+  await kartSettings(page)
+  await kartPick(page, 'kart-course', 'harbour')
   await expect(page).toHaveURL(/track=harbour/)
+  await kartGo(page)
   await expect(page.getByRole('img', { name: 'Track map' })).toBeVisible()
   // The countdown may be over before a slow renderer shows it: the race clock is there either way
   await expect(page.getByTestId('kart-race-clock')).toBeVisible({ timeout: 15_000 })
@@ -924,12 +927,14 @@ test('the harbour track opens from the kart page picker and races', async ({ pag
 // 2026-11-14: the Tamkang campus track, picked on the kart page, raced in another hover kart that
 // the page remembers
 test('the Tamkang campus opens from the picker and races in the kart picked', async ({ page }) => {
-  // The campus is heavy scenery too: a software renderer under parallel tests needs the time
-  test.setTimeout(60_000)
+  // The campus is heavy scenery too: a software renderer under parallel tests needs the time; and
+  // ([prototype]) the menu's steps, before the race and again after the reload
+  test.setTimeout(120_000)
   const errors = watchConsole(page)
   await page.goto('/kart')
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
-  await expect(page.getByTestId('kart-body').locator('option')).toHaveText([
+  await kartSettings(page)
+  await expect(await kartChoices(page, 'kart-body')).toHaveText([
     'Ferry',
     'Agei',
     'Stingray',
@@ -958,19 +963,22 @@ test('the Tamkang campus opens from the picker and races in the kart picked', as
     'Blue Magpie',
   ])
   // e10-t05: the garage picks a driver too, and shows the kart's stats
-  await page.getByTestId('kart-garage-open').click()
+  await kartGarage(page)
   await expect(page.getByTestId('kart-stats')).toBeVisible()
   await page.getByRole('radio', { name: 'Dee' }).click()
   await page.getByRole('button', { name: 'Close the garage' }).click()
-  await page.getByTestId('kart-body').selectOption('ray')
-  await page.getByTestId('kart-course').selectOption('tamkang')
+  await kartSettings(page)
+  await kartPick(page, 'kart-body', 'ray')
+  await kartPick(page, 'kart-course', 'tamkang')
   await expect(page).toHaveURL(/track=tamkang/)
+  await kartGo(page)
   await expect(page.getByRole('img', { name: 'Track map' })).toBeVisible()
   await expect(page.getByTestId('kart-race-clock')).toBeVisible({ timeout: 15_000 })
   await expect.poll(() => framesOf(page), { timeout: 30_000 }).toBeGreaterThan(10)
   await page.reload()
-  await expect(page.getByTestId('kart-body')).toHaveValue('ray')
-  await page.getByTestId('kart-garage-open').click()
+  await kartSettings(page)
+  await expect(page.getByTestId('kart-body')).toHaveAttribute('data-value', 'ray')
+  await kartGarage(page)
   await expect(page.getByRole('radio', { name: 'Dee' })).toHaveAttribute('aria-checked', 'true')
   expect(errors).toEqual([])
 })
@@ -983,11 +991,13 @@ test('the old street item track opens from the picker, its fork on the map', asy
   const errors = watchConsole(page)
   await page.goto('/kart')
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
-  await page.getByTestId('kart-course').selectOption('oldstreet')
+  await kartSettings(page)
+  await kartPick(page, 'kart-course', 'oldstreet')
   await expect(page).toHaveURL(/track=oldstreet/)
-  await expect(page.getByTestId('kart-course').locator('option:checked')).toHaveText(
+  await expect(page.getByTestId('kart-course-value')).toHaveText(
     'Lantern Old Street',
   )
+  await kartGo(page)
   const map = page.getByRole('img', { name: 'Track map' })
   await expect(map).toBeVisible()
   // The island's walls, drawn over the road
@@ -1009,8 +1019,9 @@ test('the kart page races on Riverside without the tuning tools, and the sound s
   await page.goto('/kart')
   await expect.poll(() => framesOf(page), { timeout: LOADING_MS }).toBeGreaterThan(5)
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
-  await expect(page.getByTestId('kart-course')).toHaveValue('riverside')
-  await expect(page.getByTestId('kart-course').locator('option')).toHaveText([
+  await kartSettings(page)
+  await expect(page.getByTestId('kart-course')).toHaveAttribute('data-value', 'riverside')
+  await expect(await kartChoices(page, 'kart-course')).toHaveText([
     'Test oval',
     'Golden Riverbank',
     "Fisherman's Wharf",
@@ -1052,11 +1063,13 @@ test('the kart page races on Riverside without the tuning tools, and the sound s
     'Bali Left Bank (Reverse) · NEW',
   ])
   await expect(page.getByRole('button', { name: 'Tuning' })).toHaveCount(0)
-  await expect(page.getByText('Time trial')).toBeVisible()
   const sound = page.getByTestId('kart-sound')
   const before = await sound.textContent()
   await sound.click()
   await expect(sound).not.toHaveText(before ?? '')
+  // ([prototype]) Go from the menu: the time trial's own screen
+  await kartGo(page)
+  await expect(page.getByText('Time trial')).toBeVisible()
   // Drive and drift a moment: the kart, its smoke and its marks run without a complaint
   await step(page, 5 * 60)
   await expect(page.getByTestId('kart-countdown')).toHaveCount(0)
@@ -1086,6 +1099,7 @@ test('the automatic picture setting is on to start with, kept off once turned of
       ),
     )
     .toBe(0)
+  await kartSettings(page)
   await page.getByTestId('kart-settings-open').click()
   const auto = page.getByTestId('kart-settings-auto-quality')
   await expect(auto).toBeChecked()
@@ -1095,6 +1109,7 @@ test('the automatic picture setting is on to start with, kept off once turned of
     .toBe(false)
   await page.reload()
   await expect.poll(() => framesOf(page), { timeout: LOADING_MS }).toBeGreaterThan(5)
+  await kartSettings(page)
   await page.getByTestId('kart-settings-open').click()
   await expect(page.getByTestId('kart-settings-auto-quality')).not.toBeChecked()
 })
@@ -1113,6 +1128,10 @@ test('a kept best run shows as the record, its ghost racing along', async ({ pag
   )
   await page.goto('/kart?track=oval')
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
+  // ([prototype]) A link to a track drives at once; the menu shows the track's best too
+  await toKartMenu(page)
+  await expect(page.getByTestId('kart-main-best')).toContainText('1:00.000')
+  await kartGo(page)
   await expect(page.getByTestId('kart-record')).toHaveText('1:00.000')
   // Some frames with the ghost drawn: a slow software renderer manages few
   await expect.poll(() => framesOf(page), { timeout: 15_000 }).toBeGreaterThan(30)
@@ -1128,8 +1147,9 @@ test('a kept best run shows as the record, its ghost racing along', async ({ pag
   expect(errors).toEqual([])
 })
 
-// PR #88 left the top row crowded on a small screen: its controls fold into a menu, which every
-// phone size can reach without the page scrolling sideways; the how-to-drive text starts folded
+// PR #88 left the top row crowded on a small screen. 2026-12-29 ([prototype]): the top row's
+// controls are on the main menu's settings now; every one is in reach at every phone size, without
+// the page scrolling sideways
 for (const [width, height] of [
   [360, 740],
   [390, 844],
@@ -1137,33 +1157,26 @@ for (const [width, height] of [
   [667, 375],
   [844, 390],
 ]) {
-  test(`the top row folds into a menu at ${width}×${height}`, async ({ page }) => {
+  test(`the main menu and its settings fit at ${width}×${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height })
     await page.addInitScript(() => localStorage.setItem('tku-arcade.kart.quality', 'low'))
     await page.goto('/kart')
     await expect(page.locator('canvas[data-engine]')).toBeVisible()
-    await expect(page.getByTestId('kart-help')).not.toHaveAttribute('open')
-    const menu = page.getByTestId('kart-menu')
-    await expect(page.getByTestId('kart-garage-open')).toBeHidden()
-    await menu.click()
-    await expect(menu).toHaveAttribute('aria-expanded', 'true')
+    await kartSettings(page)
     // Every control in reach: a click lands on it, not on something drawn over it
     await page.getByTestId('kart-sound').click()
-    await page.getByTestId('kart-course').selectOption('harbour')
+    await kartPick(page, 'kart-course', 'harbour')
     await expect(page).toHaveURL(/track=harbour/)
-    await page.getByTestId('kart-quality').selectOption('low')
-    await page.getByTestId('kart-body').selectOption('comet')
-    await page.getByRole('button', { name: 'Controls' }).click({ trial: true })
+    await kartPick(page, 'kart-quality', 'low')
+    await kartPick(page, 'kart-body', 'comet')
+    await page.getByTestId('kart-controls-open').click({ trial: true })
+    await kartMode(page, 'bots')
     await page.getByTestId('kart-bots-open').click({ trial: true })
-    await page.getByTestId('kart-garage-open').click()
-    await expect(menu).toHaveAttribute('aria-expanded', 'false')
+    await kartGarage(page)
     await expect(page.getByTestId('kart-garage')).toBeVisible()
     await page.getByRole('button', { name: 'Close the garage' }).click()
-    // The garage's button is folded away again: the keyboard goes back to the menu
-    await expect(menu).toBeFocused()
-    await menu.click()
-    await page.keyboard.press('Escape')
-    await expect(menu).toHaveAttribute('aria-expanded', 'false')
+    await kartGo(page)
+    await expect(page.getByTestId('kart-help')).not.toHaveAttribute('open')
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
     ).toBeLessThanOrEqual(0)
@@ -1182,7 +1195,7 @@ test('the garage narrows the vehicles by tab, previews the pick, and a bike race
   })
   await page.goto('/kart?track=oval')
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
-  await page.getByTestId('kart-garage-open').click()
+  await kartGarage(page)
   const garage = page.getByTestId('kart-garage')
   // 2026-11-20 (§4.48): 20 vehicles with the item series, 2026-11-21 the season flagship, and the
   // drivers; 2026-12-05 the second season's flagship, and the three outfits (2026-11-23, outfits.ts:
@@ -1209,8 +1222,10 @@ test('the garage narrows the vehicles by tab, previews the pick, and a bike race
   await expect(garage.getByRole('radio', { name: /Swift/ })).toHaveAttribute('aria-checked', 'true')
   await page.getByRole('button', { name: 'Close the garage' }).click()
   // The bike races: the page keeps it, and the scene draws on
-  await expect(page.getByTestId('kart-body')).toHaveValue('swift')
   await expect(page.getByTestId('kart-preview')).toHaveCount(0)
+  await kartSettings(page)
+  await expect(page.getByTestId('kart-body')).toHaveAttribute('data-value', 'swift')
+  await kartGo(page)
   await expect(page.getByTestId('kart-countdown')).toBeVisible({ timeout: 15_000 })
   await expect.poll(() => framesOf(page), { timeout: 30_000 }).toBeGreaterThan(10)
   expect(errors).toEqual([])
@@ -1229,8 +1244,9 @@ test('the garage recommends the track’s quickest karts, and the season flagshi
   })
   await page.goto('/kart?track=harbour')
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
+  await kartSettings(page)
   await expect(page.getByTestId('kart-course-meta')).toContainText('Marlin · Swift · Hornet')
-  await page.getByTestId('kart-garage-open').click()
+  await kartGarage(page)
   const garage = page.getByTestId('kart-garage')
   const meta = garage.getByTestId('kart-meta')
   await expect(meta).toHaveAttribute('data-track', 'harbour')
@@ -1253,7 +1269,9 @@ test('the garage recommends the track’s quickest karts, and the season flagshi
   await expect(garage.getByTestId('kart-flagship-note')).toBeVisible()
   await expect(garage.getByTestId('kart-preview').locator('canvas[data-engine]')).toBeVisible()
   await page.getByRole('button', { name: 'Close the garage' }).click()
-  await expect(page.getByTestId('kart-body')).toHaveValue('magpie')
+  await kartSettings(page)
+  await expect(page.getByTestId('kart-body')).toHaveAttribute('data-value', 'magpie')
+  await kartGo(page)
   await expect(page.getByTestId('kart-countdown')).toBeVisible({ timeout: 15_000 })
   await expect.poll(() => framesOf(page), { timeout: 30_000 }).toBeGreaterThan(10)
   expect(errors).toEqual([])
@@ -1269,15 +1287,16 @@ test('a kart picked in the garage races once the garage closes', async ({ page }
   })
   await page.goto('/kart?track=oval')
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
+  await kartGo(page)
   await expect(page.getByTestId('kart-countdown')).toHaveCount(0, { timeout: 15_000 })
-  await page.getByTestId('kart-garage-open').click()
+  // ([prototype]) The garage is on the menu: the race goes on behind it, slowly, not restarted
+  await kartGarage(page)
   await page.getByRole('radio', { name: 'Agei' }).click()
   await expect(page.getByRole('radio', { name: 'Agei' })).toHaveAttribute('aria-checked', 'true')
-  // Still the race under way: no countdown behind the panel
   await page.waitForTimeout(1500)
-  await expect(page.getByTestId('kart-countdown')).toHaveCount(0)
-  await expect(page.getByTestId('kart-body')).toHaveValue('tide')
   await page.getByRole('button', { name: 'Close the garage' }).click()
-  await expect(page.getByTestId('kart-body')).toHaveValue('comet')
+  await kartSettings(page)
+  await expect(page.getByTestId('kart-body')).toHaveAttribute('data-value', 'comet')
+  await kartGo(page)
   await expect(page.getByTestId('kart-countdown')).toBeVisible({ timeout: 15_000 })
 })

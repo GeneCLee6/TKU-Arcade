@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { kartBots } from './kartMenu.ts'
 import { pacedClock } from './kartClock.ts'
 
 // Slopes and jumps (2026-11-17, docs/ARCHITECTURE.md §4.26): Guanyin Hill Road, the first track with
@@ -57,8 +58,7 @@ test('Guanyin Hill Road: one lap against the computer, over both jumps', async (
     localStorage.setItem('tku-arcade.language', 'en')
   })
   await page.goto('/kart?autopilot')
-  await page.getByTestId('kart-menu').click()
-  await page.getByTestId('kart-bots-open').click()
+  await kartBots(page)
   const setup = page.getByTestId('kart-bots-setup')
   await expect(setup).toBeVisible()
   await expect(setup.getByTestId('kart-bots-track').locator('option[value="guanyin"]')).toHaveText(

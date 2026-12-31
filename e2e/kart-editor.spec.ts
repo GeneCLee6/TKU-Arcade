@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { kartGo, kartSettings, toKartMenu } from './kartMenu.ts'
 import { joinRoom, newPerson } from './helpers.ts'
 import { pacedClock } from './kartClock.ts'
 
@@ -63,8 +64,13 @@ test('a track laid in the editor, shared and driven in a time trial', async ({ p
 
   // A friend opens the link: the time trial is on that track, and the autopilot drives it
   await page.goto(`${new URL(link).pathname}${new URL(link).search}&autopilot`)
-  await expect(page.getByTestId('kart-course')).toHaveValue('custom')
-  await expect(page.getByTestId('kart-course').locator('option:checked')).toHaveText('Test Loop')
+  // ([prototype]) A shared track's link drives at once; the menu has it as its track
+  await toKartMenu(page)
+  await expect(page.getByTestId('kart-main-track-value')).toHaveText('Test Loop')
+  await kartSettings(page)
+  await expect(page.getByTestId('kart-course')).toHaveAttribute('data-value', 'custom')
+  await expect(page.getByTestId('kart-course-value')).toHaveText('Test Loop')
+  await kartGo(page)
   await expect(page.getByTestId('kart-minimap')).toBeVisible()
   await expect(page.getByTestId('kart-results')).toBeVisible({ timeout: 240_000 })
   // The best run is kept under the track's hash and the physics' revision (CUSTOM_REVISION). Since
