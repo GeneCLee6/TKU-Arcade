@@ -473,7 +473,10 @@ const RowLink = styled(Link)`
   ${rowLook}
 `
 
+// A container (2026-12-31): its value and its slider sized by the row, so that a narrow panel's
+// rows (touch, the waiting room's dialog) keep room for their names
 const RowLine = styled.div`
+  container-type: inline-size;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -485,6 +488,8 @@ const RowName = styled.span`
   ${displayType}
   display: grid;
   gap: 2px;
+  flex: 1 1 0;
+  min-width: 0;
   font-size: clamp(20px, 1.6vw, 28px);
   line-height: 1.1;
 `
@@ -505,13 +510,16 @@ const ControlBox = styled.span`
   gap: ${space.sm}px;
   font-size: ${fontSize.md}px;
 
+  flex: none;
+
   input[type='range'] {
-    width: clamp(160px, 18vw, 300px);
+    width: clamp(100px, 40cqi, 300px);
     accent-color: ${color.accent};
   }
 `
 
 const RowValueBox = styled.span`
+  flex: none;
   display: flex;
   align-items: center;
   gap: ${space.xs}px;
@@ -535,7 +543,7 @@ const Arrow = styled.button`
 
 const RowValue = styled.button`
   ${displayType}
-  min-width: clamp(160px, 16vw, 300px);
+  min-width: clamp(100px, min(16vw, 40cqi), 300px);
   padding: 0 ${space.sm}px;
   border: 0;
   background: transparent;
