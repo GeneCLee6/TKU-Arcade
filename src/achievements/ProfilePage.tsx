@@ -7,6 +7,7 @@ import styled from 'styled-components'
 import { kartMessages } from '../../shared/games/kart/i18n.ts'
 import { KART_ROSTER_MESSAGES } from '../../shared/kart/i18n.roster.ts'
 import { BackButton } from '../components/ButtonLink.tsx'
+import { useConsoleScreen } from '../components/console/useConsoleScreen.ts'
 import { SegmentedSwitch } from '../components/SegmentedSwitch.tsx'
 import { TopBar } from '../components/TopBar.tsx'
 import { registerMessages, type TextKey, type Translate } from '../i18n/t.ts'
@@ -15,6 +16,7 @@ import { readNickname } from '../lib/nickname.ts'
 import { clippedFill, cornerClip, displayType, glass, monoType } from '../styles/esports.ts'
 import { color, fontSize, space } from '../styles/tokens.ts'
 import { BadgeEmblem } from './Badge.tsx'
+import { ConsoleProfile } from './ConsoleProfile.tsx'
 import { RACE_TRACK_IDS } from './kartLists.ts'
 import { setCardShared, setTitleChoice, useCardShared, useTitleChoice } from './cardPrefs.ts'
 import { favourite, lapTime } from './profileStats.ts'
@@ -31,6 +33,7 @@ registerMessages(KART_ROSTER_MESSAGES)
 registerMessages(kartMessages)
 
 type Filter = 'all' | Category
+const FILTERS: readonly Filter[] = ['all', ...CATEGORIES]
 
 export function ProfilePage() {
   const t = useT()
@@ -59,6 +62,27 @@ export function ProfilePage() {
   const shown = filter === 'all' ? RULES : RULES.filter((rule) => rule.category === filter)
   const date = useMemo(() => new Intl.DateTimeFormat(language, { dateStyle: 'medium' }), [language])
   const name = readNickname()
+  // 2026-12-31 [prototype]: a wide screen has the console's layout (ConsoleProfile.tsx)
+  const wide = useConsoleScreen()
+
+  if (wide) {
+    return (
+      <ConsoleProfile
+        t={t}
+        name={name ?? t('ach.profile.guest')}
+        percent={percent}
+        done={done}
+        total={RULES.length}
+        saved={saved}
+        filters={FILTERS}
+        filter={filter}
+        onFilter={setFilter}
+        shown={shown}
+        date={date}
+        stats={<StatsView stats={stats} t={t} />}
+      />
+    )
+  }
 
   return (
     <>
@@ -92,7 +116,7 @@ export function ProfilePage() {
               label={t('ach.profile.filter')}
               value={filter}
               onChange={setFilter}
-              options={(['all', ...CATEGORIES] as const).map((value) => ({
+              options={FILTERS.map((value) => ({
                 value,
                 label: t(`ach.cat.${value}`),
               }))}

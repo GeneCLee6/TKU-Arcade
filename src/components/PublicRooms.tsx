@@ -17,7 +17,7 @@ import { useNavigate } from '../lib/useRouter.ts'
 import { clippedFill, displayType, monoType, slantClip } from '../styles/esports.ts'
 import { color, fontSize, gameHue, space } from '../styles/tokens.ts'
 import { Button } from './Button.tsx'
-import { EmptyState } from './States.tsx'
+import { EmptyState } from './EmptyState.tsx'
 
 // e1-t15: its own chunk, only once there is a room to filter
 const PublicRoomFilters = lazy(() => import('./PublicRoomFilters.tsx'))

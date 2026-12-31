@@ -2,8 +2,9 @@ import { Component, type ErrorInfo, type ReactNode } from 'react'
 import styled from 'styled-components'
 import { useT } from '../i18n/useT.ts'
 import { isStaleChunkError, reloadForStaleChunk, reportClientError } from '../lib/errorReport.ts'
-import { color, fontSize, space } from '../styles/tokens.ts'
+import { space } from '../styles/tokens.ts'
 import { Button } from './Button.tsx'
+import { ProblemState } from './States.tsx'
 
 interface ErrorBoundaryProps {
   children: ReactNode
@@ -59,42 +60,30 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 }
 
+// 2026-12-31 [prototype]: the console's problem panel (States.tsx's ProblemState, in the entry as
+// this is), with the site's buttons: no chunk to count on here
 function ErrorScreen({ stale, onReload }: { stale: boolean; onReload: () => void }) {
   const t = useT()
   return (
-    <Box role="alert">
-      <Title>{t(stale ? 'errorPage.staleTitle' : 'errorPage.title')}</Title>
-      <Hint>{t(stale ? 'errorPage.staleHint' : 'errorPage.hint')}</Hint>
-      <Actions>
-        <Button onClick={onReload}>{t('errorPage.reload')}</Button>
-        <Button $variant="secondary" onClick={() => window.location.assign('/')}>
-          {t('errorPage.home')}
-        </Button>
-      </Actions>
+    <Box>
+      <ProblemState
+        alert
+        icon={stale ? 'wait' : 'problem'}
+        title={t(stale ? 'errorPage.staleTitle' : 'errorPage.title')}
+        message={t(stale ? 'errorPage.staleHint' : 'errorPage.hint')}
+        actions={
+          <>
+            <Button onClick={onReload}>{t('errorPage.reload')}</Button>
+            <Button $variant="secondary" onClick={() => window.location.assign('/')}>
+              {t('errorPage.home')}
+            </Button>
+          </>
+        }
+      />
     </Box>
   )
 }
 
 const Box = styled.main`
-  display: grid;
-  gap: ${space.md}px;
-  width: min(480px, 100%);
-  margin: 0 auto;
-  padding: ${space.xl}px ${space.lg}px;
-`
-
-const Title = styled.h1`
-  margin: 0;
-  font-size: ${fontSize.xl}px;
-`
-
-const Hint = styled.p`
-  margin: 0;
-  color: ${color.muted};
-`
-
-const Actions = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  gap: ${space.sm}px;
+  padding: 0 ${space.lg}px;
 `
