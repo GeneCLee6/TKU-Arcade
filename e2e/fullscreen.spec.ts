@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { kartGo } from './kartMenu.ts'
 import { createRoom, newPerson } from './helpers.ts'
 
 // 2026-11-22 (owner: "let the web page and the app be played full screen"): the full-screen button
@@ -67,6 +68,7 @@ test('in a race in full screen, the first Esc opens the pause menu either way', 
       timeout: 45_000,
     })
     .toBeGreaterThan(5)
+  await kartGo(page)
   const button = page.getByTestId('fullscreen-button')
   await button.click()
   await expect(button).toHaveAttribute('data-mode', 'fullscreen')
