@@ -4,8 +4,8 @@
 // karts): the frames left out are left like the steady pacer's (pacer.ts), the next frame run steps
 // by all the time that has passed, in the same fixed steps. Pure, so that a test can read it.
 //
-// For now the page slows it for the garage alone (owner approved): open, low; left alone 30 s (the
-// garage's 3D preview's own judgement, previewLoop.ts), held; closed, as ever at once (`garagePace`).
+// The page decides by what it shows (`menuPace`, useMenuPace.ts): §80 the garage, §82 every panel, the
+// results and the menu left alone (owner approved).
 import { IDLE_AFTER_MS } from './lobby/lobbyPacing.ts'
 
 /** How the race is drawn: as ever, 15 a second, or not at all (it still runs) */
@@ -29,8 +29,22 @@ export function paceDue(pace: FramePace, now: number, lastRun: number | undefine
   return now - lastRun >= (pace === 'low' ? LOW_FRAME_MS : HOLD_STEP_MS) - EARLY_MS
 }
 
-/** The garage's pace: open or not, quiet for `quietMs` */
-export function garagePace(garageOpen: boolean, quietMs: number): FramePace {
-  if (!garageOpen) return 'full'
-  return quietMs >= IDLE_AFTER_MS ? 'hold' : 'low'
+/**
+ * What /kart shows over its race (2026-12-29, §82, owner approved): a panel open (the garage, the
+ * settings, the race against the computer, the Grand Prix, the tuning, the controls, the touch
+ * buttons), the results of a finished run, or the plain page (the race itself, or the menu with
+ * nobody driving)
+ */
+export type MenuScreen = 'panel' | 'results' | 'plain'
+
+/**
+ * The race's pace on /kart, quiet for `quietMs`, the kart `moving` or not:
+ * - a panel or the results: low, held once quiet 30 s;
+ * - the plain page: as ever while the kart moves or anyone is at the keys; standing, quiet 30 s, low
+ *   (the race is never touched while it is driven: any input, any speed, and it is as ever)
+ */
+export function menuPace(screen: MenuScreen, quietMs: number, moving: boolean): FramePace {
+  const quiet = quietMs >= IDLE_AFTER_MS
+  if (screen === 'plain') return moving || !quiet ? 'full' : 'low'
+  return quiet ? 'hold' : 'low'
 }

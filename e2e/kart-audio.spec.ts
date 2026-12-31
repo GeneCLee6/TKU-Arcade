@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { kartBots } from './kartMenu.ts'
 
 // 2026-11-23 (docs/ARCHITECTURE.md §4.97; #176's known limit): the kart's sound in Safari's engine
 // (Playwright's WebKit; an iPhone's Safari is the same engine, its silent switch and its calls are
@@ -51,8 +52,7 @@ for (const engine of ['webkit', 'chromium'] as const) {
           localStorage.setItem('tku-arcade.language', 'en')
         })
         await page.goto('/kart?autopilot')
-        await page.getByTestId('kart-menu').click()
-        await page.getByTestId('kart-bots-open').click()
+        await kartBots(page)
         const setup = page.getByTestId('kart-bots-setup')
         await setup.getByTestId('kart-bots-track').selectOption('riverside')
         await setup.getByTestId('kart-bots-count').selectOption('1')

@@ -18,6 +18,8 @@ const light = {
   text: '#0A0D1F',
   muted: '#474F75',
   border: '#C3C9E0',
+  // A control's own edge where nothing else marks it (a ghost button): 3:1 on every fill under it
+  borderStrong: '#6F7794',
   // A panel's hairline edge
   line: '#3A4A9A2E',
   // The site's own two colours: cyan for what you press, magenta for what is live
@@ -96,6 +98,7 @@ const dark: Record<ColorName, string> = {
   text: '#EEF1FF',
   muted: '#A6AED6',
   border: '#2E3566',
+  borderStrong: '#6A74A8',
   line: '#96AAFF29',
   brand: '#2BE6FF',
   magenta: '#FF2E8B',

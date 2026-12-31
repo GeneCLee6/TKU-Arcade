@@ -62,7 +62,7 @@ import {
 import { inertOthers } from '../../lib/inertOthers.ts'
 import { memberName } from '../../lib/memberName.ts'
 import { nameFit } from './nameFit.ts'
-import { Link } from '../../lib/router.tsx'
+import { isPlainClick, Link } from '../../lib/router.tsx'
 import { displayType, monoType } from '../../styles/esports.ts'
 import { kartBodies } from '../../styles/kartTokens.ts'
 import { color, fontSize, space } from '../../styles/tokens.ts'
@@ -304,7 +304,8 @@ export default function KartLobby({
       </Lights>
 
       <TopBar>
-        <Leave to="/" onClick={onLeave}>
+        {/* Leaving only on a plain click: Ctrl, Cmd or Shift opens the lobby in another tab */}
+        <Leave to="/" onClick={(event) => isPlainClick(event) && onLeave?.()}>
           <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false">
             <path d="M12 3 5 10l7 7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" />
           </svg>

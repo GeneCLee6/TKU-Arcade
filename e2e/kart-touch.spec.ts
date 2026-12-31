@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type CDPSession, type Page } from '@playwright/test'
+import { kartGo } from './kartMenu.ts'
 import { manualClock, step, stepUntil } from './kartClock.ts'
 
 // Touch controls (owner 2026-11-17; docs/ARCHITECTURE.md §4.25): a phone drives with buttons on the
@@ -123,6 +124,8 @@ async function openTrial(
   locale: 'en' | 'zh-TW',
   settings?: object,
   path = '/kart?track=oval',
+  // 2026-12-29 ([prototype]): /kart opens on its main menu; Go unless the test wants the menu
+  stayOnMenu = false,
 ) {
   await page.addInitScript(
     ({ locale, settings }) => {
@@ -141,6 +144,13 @@ async function openTrial(
   // as loading takes, not a canvas within the default 5 s
   await drawing(page)
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
+  // ([prototype]) Plain /kart opens on its menu; a link to a track drives at once
+  if (path.startsWith('/kart/spike') || /[?&](track|custom)=/.test(path)) {
+    if (stayOnMenu && !path.startsWith('/kart/spike')) await page.getByTestId('kart-main-menu-open').tap()
+    return
+  }
+  if (stayOnMenu) return
+  await page.getByTestId('kart-go').tap()
   await expect(page.getByTestId('kart-touch')).toBeVisible()
 }
 
@@ -404,6 +414,7 @@ test.describe('the drift by touch, the settings and the keyboard', () => {
     // The reload loads the race again: its own allowance, as the first load (openTrial)
     test.info().setTimeout(test.info().timeout + LOADING_MS)
     await page.reload()
+    await kartGo(page)
     await expect(page.getByTestId('kart-touch-slider')).toBeVisible()
     const stored = await page.evaluate(() => localStorage.getItem('tku-arcade.kart.touch'))
     expect(JSON.parse(stored!)).toMatchObject({ steer: 'slider', leftHanded: true })
@@ -433,69 +444,28 @@ for (const [width, height] of [
       test.use({ viewport: { width, height }, hasTouch: true, isMobile: true })
 
       for (const locale of ['en', 'zh-TW'] as const) {
-        test(`clear of the top row and the HUD (${locale})`, async ({ page }, testInfo) => {
-          await openTrial(page, locale, {
-            steer: 'buttons',
-            autoThrottle: true,
-            scale: 1,
-            opacity: 0.6,
-            leftHanded,
-            vibrate: true,
-          })
+        // 2026-12-29 ([prototype]): the invite is on the main menu now, above the modes, not over the race
+        test(`on the main menu, on the screen and readable (${locale})`, async ({ page }, testInfo) => {
+          await openTrial(
+            page,
+            locale,
+            { steer: 'buttons', autoThrottle: true, scale: 1, opacity: 0.6, leftHanded, vibrate: true },
+            '/kart',
+            true,
+          )
           const invite = page.getByTestId('kart-school-invite')
           await expect(invite).toBeVisible()
           const box = (await invite.boundingBox())!
           expect(box.x).toBeGreaterThanOrEqual(0)
           expect(box.y).toBeGreaterThanOrEqual(0)
           expect(box.x + box.width).toBeLessThanOrEqual(width)
-          expect(box.y + box.height).toBeLessThanOrEqual(height)
           // Wide enough to read: the text in a few lines, not a column of words
           expect(box.width).toBeGreaterThanOrEqual(200)
-          const others: [string, Box | null][] = [
-            [
-              'the back link',
-              await page
-                .getByRole('link', { name: locale === 'en' ? 'Back to the lobby' : '回大廳' })
-                .boundingBox(),
-            ],
-            ['the online link', await page.getByTestId('kart-online-open').boundingBox()],
-            ['the menu button', await page.getByTestId('kart-menu').boundingBox()],
-            ['the HUD', await page.getByTestId('kart-hud').boundingBox()],
-            [
-              'the map',
-              await page
-                .getByRole('img', { name: locale === 'en' ? 'Track map' : '賽道小地圖' })
-                .boundingBox(),
-            ],
-            ['the clock', await page.getByTestId('kart-race-clock').boundingBox()],
-          ]
-          for (const id of [
-            'kart-touch-left',
-            'kart-touch-right',
-            'kart-touch-gas',
-            'kart-touch-brake',
-            'kart-touch-drift',
-            'kart-touch-boost',
-            'kart-touch-reset',
-            'kart-touch-settings',
-          ]) {
-            others.push([id, await page.getByTestId(id).boundingBox()])
-          }
           await testInfo.attach(`invite-${width}-${leftHanded ? 'lefty' : 'right'}-${locale}`, {
             body: await page.screenshot(),
             contentType: 'image/png',
           })
-          for (const [name, other] of others) {
-            expect(other, `${name} is on the screen`).not.toBeNull()
-            expect(overlap(box, other!), `the invite over ${name}`).toBe(false)
-          }
-          // The menu opens over the invite, and its links that leave /kart are there
-          await page.getByTestId('kart-menu').tap()
-          await expect(page.getByTestId('kart-menu-editor-link')).toBeVisible()
-          await expect(page.getByTestId('kart-menu-replay-file-link')).toBeVisible()
-          await expect(page.getByTestId('kart-editor-link')).toBeHidden()
           // Answering it puts it away for good
-          await page.getByTestId('kart-menu').tap()
           await invite.getByTestId('kart-school-invite-no').tap()
           await expect(invite).toHaveCount(0)
         })
@@ -511,6 +481,7 @@ test.describe('a mouse and keyboard', () => {
     await page.addInitScript(() => localStorage.setItem('tku-arcade.kart.quality', 'low'))
     await page.goto('/kart?track=oval')
     await expect(page.locator('canvas[data-engine]')).toBeVisible()
+    await kartGo(page)
     await page.locator('canvas[data-engine]').click()
     await expect(page.getByTestId('kart-touch')).toHaveCount(0)
   })

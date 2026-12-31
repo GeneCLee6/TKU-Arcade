@@ -67,7 +67,14 @@ export function startInstallSupport(): void {
     changed()
   })
   if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-    window.addEventListener('load', () => void import('./workerUpdate.ts').then(({ registerWorker }) => registerWorker()))
+    // 2026-12-30: the chunk not fetched (offline, a deploy in between): tried again when the page is
+    // next shown or hidden, not left as an error for the error report
+    const start = (): void =>
+      void import('./workerUpdate.ts').then(
+        ({ registerWorker }) => registerWorker(),
+        () => document.addEventListener('visibilitychange', start, { once: true }),
+      )
+    window.addEventListener('load', start)
   }
 }
 
@@ -77,7 +84,13 @@ export function startInstallSupport(): void {
 // What it found is kept here, for the hook the app reads at start
 
 /** What workerUpdate.ts found: a new version's worker waiting, or this page left behind (§50) */
-export const update: { waiting: ServiceWorker | null; stale: boolean } = { waiting: null, stale: false }
+export const update: { waiting: ServiceWorker | null; stale: boolean; first: ServiceWorker | null } = {
+  waiting: null,
+  stale: false,
+  // 2026-12-30: the worker in charge when the page started, for workerUpdate.ts to see one that took
+  // over before it loaded
+  first: globalThis.navigator?.serviceWorker?.controller ?? null,
+}
 
 /** workerUpdate.ts: what it found changed */
 export function updateChanged(): void {

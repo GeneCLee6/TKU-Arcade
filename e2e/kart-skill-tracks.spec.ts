@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { kartBots, kartGo, kartSettings, kartPick } from './kartMenu.ts'
 import { pacedClock } from './kartClock.ts'
 
 // 2026-11-19 (docs/ARCHITECTURE.md §4.38, docs/KART-FEEL.md §11): the two tracks to learn by heart.
@@ -45,9 +46,11 @@ for (const [id, name] of TRACKS) {
     await prepare(page, false)
     await page.goto('/kart')
     await expect(page.locator('canvas[data-engine]')).toBeVisible()
-    await page.getByTestId('kart-course').selectOption(id)
+    await kartSettings(page)
+    await kartPick(page, 'kart-course', id)
     await expect(page).toHaveURL(new RegExp(`track=${id}`))
-    await expect(page.getByTestId('kart-course').locator('option:checked')).toHaveText(name)
+    await expect(page.getByTestId('kart-course-value')).toHaveText(name)
+    await kartGo(page)
     const map = page.getByRole('img', { name: 'Track map' })
     await expect(map).toBeVisible()
     // The sheds, the rows and the fences are drawn on the map, over the road
@@ -68,8 +71,7 @@ test('the race against the computer and the Backstreet Cup offer the two tracks'
 }) => {
   await prepare(page)
   await page.goto('/kart')
-  await page.getByTestId('kart-menu').click()
-  await page.getByTestId('kart-bots-open').click()
+  await kartBots(page)
   const setup = page.getByTestId('kart-bots-setup')
   await expect(setup).toBeVisible()
   for (const [id, name] of TRACKS) {

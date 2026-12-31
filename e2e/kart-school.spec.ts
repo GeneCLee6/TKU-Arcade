@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { kartMode } from './kartMenu.ts'
 import { pacedClock } from './kartClock.ts'
 
 // 2026-11-20 (docs/ARCHITECTURE.md §4.50): the driving school. /kart suggests it the first time and
@@ -33,9 +34,9 @@ test('/kart suggests the driving school the first time, and its menu opens it', 
   await page.getByTestId('kart-school-exit').click()
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
   await expect(page.getByTestId('kart-school-invite')).toHaveCount(0)
-  // At this width the controls fold into the menu
-  await page.getByTestId('kart-menu').click()
-  await page.getByTestId('kart-school-open').click()
+  // ([prototype]) A mode on the main menu
+  await kartMode(page, 'school')
+  await page.getByTestId('kart-go').click()
   await expect(page.getByTestId('kart-school')).toBeVisible()
 })
 

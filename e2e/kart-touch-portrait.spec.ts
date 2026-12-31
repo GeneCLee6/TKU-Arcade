@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { kartBots } from './kartMenu.ts'
 import { pacedClock } from './kartClock.ts'
 
 // 2026-11-22 (#100; docs/ARCHITECTURE.md §4.63): a phone held upright in an item race against the
@@ -37,8 +38,7 @@ for (const [width, height] of [
         localStorage.setItem('tku-arcade.language', 'zh-TW')
       })
       await page.goto('/kart?autopilot')
-      await page.getByTestId('kart-menu').tap()
-      await page.getByTestId('kart-bots-open').tap()
+      await kartBots(page)
       const setup = page.getByTestId('kart-bots-setup')
       await expect(setup).toBeVisible()
       await setup.getByTestId('kart-bots-track').selectOption('riverside')

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { kartSettings, kartChoices, kartPick } from './kartMenu.ts'
 import { trackLedges } from '../shared/kart/ledges.ts'
 import { raceTrack } from '../shared/kart/tracks/registry.ts'
 
@@ -31,16 +32,18 @@ test('the season and its two new tracks open from the course picker', async ({ p
   await prepare(page)
   await page.goto('/kart')
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
+  await kartSettings(page)
   await expect(page.getByTestId('kart-season-now')).toHaveText('Season 2')
-  const picker = page.getByTestId('kart-course')
-  await expect(picker.locator('option[data-new]')).toHaveCount(4)
+  // ([prototype]) The settings' course row: its whole list, the season's new tracks marked
+  await expect((await kartChoices(page, 'kart-course')).and(page.locator('[data-new]'))).toHaveCount(4)
+  await page.keyboard.press('Escape')
   for (const [id, name] of [
     ['beitou', 'Beitou Hot Spring Climb · NEW'],
     ['bali', 'Bali Left Bank · NEW'],
   ] as const) {
-    await picker.selectOption(id)
+    await kartPick(page, 'kart-course', id)
     await expect(page).toHaveURL(new RegExp(`track=${id}`))
-    await expect(picker.locator('option:checked')).toHaveText(name)
+    await expect(page.getByTestId('kart-course-value')).toHaveText(name)
     await expect
       .poll(async () => (await spike(page))?.frames ?? 0, { timeout: 40_000 })
       .toBeGreaterThan(10)
