@@ -127,6 +127,45 @@ describe('the emote panel', () => {
   })
 })
 
+describe('the emote panel on a narrow screen', () => {
+  // jsdom has no layout: the panel's box is given, as a 375 px phone's header put it (2026-12-31)
+  const placed = (left: number, width: number) =>
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const shift = Number.parseFloat(this.style.translate) || 0
+      return { left: left + shift, right: left + width + shift, top: 0, bottom: 0, width, height: 0, x: left, y: 0, toJSON: () => ({}) } as DOMRect
+    })
+  const narrow = () => vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(375)
+
+  it('is moved back inside the screen when it would open past its left edge', () => {
+    narrow()
+    placed(-120, 320)
+    layer(viewOf([member('Al')]))
+    fireEvent.click(screen.getByRole('button', { name: 'Reactions' }))
+    const panel = screen.getByRole('group', { name: 'Reactions' })
+    expect(panel.style.translate).toBe('128px 0')
+    // Closed, nothing is left behind
+    fireEvent.click(screen.getByRole('button', { name: 'Reactions' }))
+    expect(panel.style.translate).toBe('')
+    vi.restoreAllMocks()
+  })
+
+  it('is moved back from the right edge too, and left alone when it fits', () => {
+    narrow()
+    const spy = placed(200, 300)
+    layer(viewOf([member('Al')]))
+    const toggle = screen.getByRole('button', { name: 'Reactions' })
+    fireEvent.click(toggle)
+    const panel = screen.getByRole('group', { name: 'Reactions' })
+    expect(panel.style.translate).toBe('-133px 0')
+    fireEvent.click(toggle)
+    spy.mockRestore()
+    placed(20, 300)
+    fireEvent.click(toggle)
+    expect(panel.style.translate).toBe('')
+    vi.restoreAllMocks()
+  })
+})
+
 describe('the bubbles', () => {
   it("float each member's latest reaction, read once to screen readers", () => {
     layer(viewOf([member('Al'), member('Bo')]), [
