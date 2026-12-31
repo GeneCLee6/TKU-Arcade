@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import styled from 'styled-components'
 import { APP_NAME } from '../../shared/app.ts'
 import { LOBBY_GAMES } from '../../shared/games/lobby.ts'
@@ -8,6 +8,7 @@ import { ButtonLink } from '../components/ButtonLink.tsx'
 import { GameCard } from '../components/GameCard.tsx'
 import { InstallApp } from '../components/InstallApp.tsx'
 import { JoinRoomForm } from '../components/JoinRoomForm.tsx'
+import { LoadingState } from '../components/States.tsx'
 import { isStandalone } from '../lib/installApp.ts'
 import { TopBar } from '../components/TopBar.tsx'
 import { useToast } from '../components/useToast.ts'
@@ -68,6 +69,21 @@ class DialogBoundary extends Component<{ children: ReactNode; onFail(error: unkn
 const HeroArena = lazy(() =>
   import('../components/GameArt.tsx').then(({ HeroArena }) => ({ default: HeroArena })),
 )
+
+// 2026-12-30 [prototype] (owner: "still looks like a web page"): on a screen at least 1200 x 760 the
+// lobby is a games console's menu (ConsoleHome.tsx, its own chunk); anything smaller keeps the page below
+const CONSOLE_QUERY = '(min-width: 1200px) and (min-height: 760px)'
+const consoleChunk = preload(() => import('./ConsoleHome.tsx'))
+const ConsoleHome = lazyFrom(consoleChunk, (module) => module.default)
+const consoleQuery = typeof matchMedia === 'function' ? matchMedia(CONSOLE_QUERY) : null
+const onConsoleChange = (changed: () => void) => {
+  consoleQuery?.addEventListener('change', changed)
+  return () => consoleQuery?.removeEventListener('change', changed)
+}
+const useConsole = () =>
+  useSyncExternalStore(onConsoleChange, () => consoleQuery?.matches === true, () => false)
+// A wide screen opening the lobby: its menu's chunk now, alongside the rest, not after the first render
+if (consoleQuery?.matches && location.pathname === '/') void consoleChunk.load().catch(() => {})
 
 /** The lobby: the games, a link box and the public rooms (e1-t02, e1-t09) */
 export function HomePage() {
@@ -159,6 +175,54 @@ export function HomePage() {
       {t('lobby.profile')}
     </ButtonLink>
   )
+
+  const consoleView = useConsole()
+
+  // Once asked for, or once its chunk is here (fetched when idle): kept, so that it closes as a
+  // dialog does and gives the focus back
+  const nicknamePart = (asking !== null || nicknameDialog.peek() !== null) && (
+    <DialogBoundary
+      key={dialog.tries}
+      onFail={(error) => {
+        setAsking(null)
+        toast(t(isStaleChunkError(error) ? 'errorPage.staleHint' : 'lobby.nicknameLoadFailed'), { tone: 'danger' })
+        setDialog((was) => ({ tries: was.tries + 1, Shown: dialogOf() }))
+      }}
+    >
+      <Suspense>
+        <NicknameDialog open={asking !== null} onClose={() => setAsking(null)} onSubmit={handleNickname} />
+      </Suspense>
+    </DialogBoundary>
+  )
+
+  if (consoleView) {
+    return (
+      <>
+        {/* While it loads: the top bar and a loading line, not a blank page */}
+        <Suspense
+          fallback={
+            <>
+              <TopBar />
+              <LoadingState label={t('common.loading')} />
+            </>
+          }
+        >
+          <ConsoleHome
+            creating={creating}
+            paused={paused}
+            listPublicly={listPublicly}
+            onListPublicly={setListPublicly}
+            onNewRoom={handleNewRoom}
+            joinKey={visit}
+            accountName={account?.name ?? null}
+            nickname={nickname}
+            onChangeNickname={() => setAsking({ gameId: null })}
+          />
+        </Suspense>
+        {nicknamePart}
+      </>
+    )
+  }
 
   return (
     <>
@@ -266,22 +330,7 @@ export function HomePage() {
           </SignInRow>
         )}
       </Main>
-      {/* Once asked for, or once its chunk is here (fetched when idle): kept, so that it closes as a
-          dialog does and gives the focus back */}
-      {(asking !== null || nicknameDialog.peek() !== null) && (
-        <DialogBoundary
-          key={dialog.tries}
-          onFail={(error) => {
-            setAsking(null)
-            toast(t(isStaleChunkError(error) ? 'errorPage.staleHint' : 'lobby.nicknameLoadFailed'), { tone: 'danger' })
-            setDialog((was) => ({ tries: was.tries + 1, Shown: dialogOf() }))
-          }}
-        >
-          <Suspense>
-            <NicknameDialog open={asking !== null} onClose={() => setAsking(null)} onSubmit={handleNickname} />
-          </Suspense>
-        </DialogBoundary>
-      )}
+      {nicknamePart}
     </>
   )
 }
