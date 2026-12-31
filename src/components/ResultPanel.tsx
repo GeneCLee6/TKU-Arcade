@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import styled, { keyframes } from 'styled-components'
 import type { GameResult, Standing } from '../../shared/games/types.ts'
 import type { RoomView } from '../../shared/protocol.ts'
 import type { TextKey } from '../i18n/t.ts'
 import { useT } from '../i18n/useT.ts'
 import { memberName } from '../lib/memberName.ts'
+import { lazyFrom, preload } from '../lib/preload.ts'
 import { useReducedMotion } from '../lib/useMediaQuery.ts'
 import { clippedFill, cornerClip, displayType, glass, slantClip } from '../styles/esports.ts'
 import { color, fontSize, seatColor, space } from '../styles/tokens.ts'
@@ -32,8 +33,37 @@ export interface ResultPanelProps {
   onLeave?(): void
 }
 
-/** How a game ended, for any game (e2-t06): standings, then what comes next */
-export function ResultPanel({
+// console/useConsoleScreen.ts's query, written again: imported, the room's chunk (which has it for the
+// waiting room) would export it to this one, and every game's first screen would carry the export
+const wide = typeof matchMedia === 'function' ? matchMedia('(min-width: 1200px) and (min-height: 760px)') : null
+const isWide = () => wide?.matches === true
+const onWide = (changed: () => void) => {
+  wide?.addEventListener('change', changed)
+  return () => wide?.removeEventListener('change', changed)
+}
+
+// 2026-12-31 [prototype]: on such a screen, how a game ended as a console's screen
+// (console/ConsoleResult.tsx), a chunk of its own fetched as soon as this one is here: in this chunk,
+// the room's chunk would list the console's shared chunks to fetch ahead with it, in every game's first
+// screen
+const consoleChunk = preload(() => import('./console/ConsoleResult.tsx'))
+const ConsoleResult = lazyFrom(consoleChunk, (module) => module.default)
+if (isWide()) void consoleChunk.load().catch(() => {})
+
+/**
+ * How a game ended, for any game (e2-t06): standings, then what comes next. 2026-12-31 [prototype]: on
+ * a wide screen as a console's screen
+ */
+export function ResultPanel(props: ResultPanelProps) {
+  if (!useSyncExternalStore(onWide, isWide, () => false)) return <StandingsPanel {...props} />
+  return (
+    <Suspense fallback={<StandingsPanel {...props} />}>
+      <ConsoleResult {...props} />
+    </Suspense>
+  )
+}
+
+function StandingsPanel({
   view,
   you,
   result,

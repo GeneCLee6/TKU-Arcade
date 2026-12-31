@@ -1,4 +1,5 @@
 import styled from 'styled-components'
+import { useConsoleScreen } from '../components/console/useConsoleScreen.ts'
 import { RulesText } from '../components/RulesText.tsx'
 import { TopBar } from '../components/TopBar.tsx'
 import { useT } from '../i18n/useT.ts'
@@ -9,6 +10,7 @@ import { hasRules, type RulesEdition } from '../lib/rulesList.ts'
 import { useLocation, useParams } from '../lib/useRouter.ts'
 import { displayType, glass } from '../styles/esports.ts'
 import { color, fontSize, space } from '../styles/tokens.ts'
+import ConsoleRules from './ConsoleRules.tsx'
 import { NotFoundPage } from './NotFoundPage.tsx'
 
 /**
@@ -19,11 +21,14 @@ export function RulesPage() {
   const t = useT()
   const { id = '' } = useParams()
   const { search } = useLocation()
+  // 2026-12-31 [prototype]: a wide screen has the console's layout (ConsoleRules.tsx)
+  const wide = useConsoleScreen()
   // The game's hue for the whole page (GlobalStyle)
   useGameHue(hasRules(id) ? id : undefined)
   if (!hasRules(id)) return <NotFoundPage />
   const two = hasRules(id, 'full')
   const edition: RulesEdition = two && new URLSearchParams(search).get('edition') === 'full' ? 'full' : 'simple'
+  if (wide) return <ConsoleRules id={id} edition={edition} two={two} />
   return (
     <>
       <TopBar />
