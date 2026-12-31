@@ -5,8 +5,8 @@
 // the foot. The arrow keys, Enter and Esc work it, the mouse and touch as ever. Only a screen at least
 // 1200 x 760 shows it (HomePage); anything smaller keeps the lobby as it was. Its own chunk.
 // Depth is drawn with solid shadows and transforms only: no blur, and nothing moves while it is idle.
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
-import styled, { css } from 'styled-components'
+import { lazy, Suspense, useCallback, useRef, useState, type CSSProperties } from 'react'
+import styled from 'styled-components'
 import { APP_NAME } from '../../shared/app.ts'
 import { CONSOLE_MESSAGES } from '../../shared/console/i18n.ts'
 import { LOBBY_GAMES, type GameCard } from '../../shared/games/lobby.ts'
@@ -15,22 +15,27 @@ import type { QuickBots } from '../../shared/protocol.ts'
 import { AccountControl } from '../components/AccountControl.tsx'
 import { Button } from '../components/Button.tsx'
 import { ButtonLink } from '../components/ButtonLink.tsx'
+import { Hint, HintKeys, HintNote, Hints, Key } from '../components/console/hints.ts'
+import { MenuItem, Panel, slab, Thick, ThickLink } from '../components/console/slab.ts'
+import { useConsoleKeys } from '../components/console/useConsoleKeys.ts'
+import { ValueRow } from '../components/console/ValueRow.tsx'
 import { GameCover } from '../components/GameArt.tsx'
 import { InstallApp } from '../components/InstallApp.tsx'
 import { TopBar } from '../components/TopBar.tsx'
 import { JoinRoomForm } from '../components/JoinRoomForm.tsx'
 import { LoadingState } from '../components/States.tsx'
+import { withLaterStrings } from '../i18n/laterStrings.ts'
 import { registerMessages } from '../i18n/t.ts'
 import { useT } from '../i18n/useT.ts'
-import { Link } from '../lib/router.tsx'
 import { hasRules } from '../lib/rulesList.ts'
-import { displayType, monoType, SLANT } from '../styles/esports.ts'
+import { displayType, monoType } from '../styles/esports.ts'
 import { color, fontSize, gameHue, space } from '../styles/tokens.ts'
 
+// With the later words, as the lobby's own (src/i18n/laterStrings.ts)
 const PublicRooms = lazy(() =>
-  import('../components/PublicRooms.tsx').then(({ PublicRooms }) => ({ default: PublicRooms })),
+  withLaterStrings(import('../components/PublicRooms.tsx')).then(({ PublicRooms }) => ({ default: PublicRooms })),
 )
-const QuickPlay = lazy(() => import('../components/QuickPlay.tsx'))
+const QuickPlay = lazy(() => withLaterStrings(import('../components/QuickPlay.tsx')))
 
 registerMessages(CONSOLE_MESSAGES)
 
@@ -102,87 +107,75 @@ export default function ConsoleHome({
 
   // The keys, from anywhere on the page but a field or a dialog: up and down choose a game, Enter opens
   // its room, right goes to its buttons and left back, Esc comes back to the menu
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
-      const target = event.target instanceof HTMLElement ? event.target : null
-      if (target?.closest('input, textarea, select, [contenteditable="true"], dialog')) return
-      const onPage = target === null || target === document.body
-      const onGame = target?.hasAttribute('data-console-game') === true
-      // Up and down from the page itself only while the game's panel shows: on another tab they are
-      // the page's (its list scrolls), not a way back to the games
-      const inMenu = (onPage && tab === 'about') || (menu.current?.contains(target) ?? false)
-      const inActions = actions.current?.contains(target) ?? false
-      const inTabs = tabs.current?.contains(target) ?? false
-      const buttons = () => [
-        ...(actions.current?.querySelectorAll<HTMLElement>('[data-console-action]') ?? []),
-      ]
-      switch (event.key) {
-        case 'ArrowDown':
-        case 'ArrowUp':
-          if (!inMenu) return
+  useConsoleKeys((event, target) => {
+    const onPage = target === null || target === document.body
+    const onGame = target?.hasAttribute('data-console-game') === true
+    // Up and down from the page itself only while the game's panel shows: on another tab they are
+    // the page's (its list scrolls), not a way back to the games
+    const inMenu = (onPage && tab === 'about') || (menu.current?.contains(target) ?? false)
+    const inActions = actions.current?.contains(target) ?? false
+    const inTabs = tabs.current?.contains(target) ?? false
+    const buttons = () => [
+      ...(actions.current?.querySelectorAll<HTMLElement>('[data-console-action]') ?? []),
+    ]
+    switch (event.key) {
+      case 'ArrowDown':
+      case 'ArrowUp':
+        if (!inMenu) return
+        event.preventDefault()
+        choose(chosen + (event.key === 'ArrowDown' ? 1 : -1), true)
+        return
+      case 'Home':
+      case 'End':
+        if (!inMenu) return
+        event.preventDefault()
+        choose(event.key === 'Home' ? 0 : GAMES.length - 1, true)
+        return
+      case 'ArrowRight':
+      case 'ArrowLeft': {
+        if (inTabs) {
           event.preventDefault()
-          choose(chosen + (event.key === 'ArrowDown' ? 1 : -1), true)
-          return
-        case 'Home':
-        case 'End':
-          if (!inMenu) return
-          event.preventDefault()
-          choose(event.key === 'Home' ? 0 : GAMES.length - 1, true)
-          return
-        case 'ArrowRight':
-        case 'ArrowLeft': {
-          if (target?.hasAttribute('data-console-listed')) {
-            event.preventDefault()
-            onListPublicly(!listPublicly)
-            return
-          }
-          if (inTabs) {
-            event.preventDefault()
-            const at = TABS.indexOf(tab) + (event.key === 'ArrowRight' ? 1 : -1)
-            const next = TABS[(at + TABS.length) % TABS.length] as Tab
-            setTab(next)
-            tabs.current?.querySelector<HTMLElement>(`[data-console-tab="${next}"]`)?.focus()
-            return
-          }
-          if (inMenu && event.key === 'ArrowRight') {
-            event.preventDefault()
-            setTab('about')
-            requestAnimationFrame(() =>
-              buttons()
-                .find((one) => !one.hasAttribute('disabled'))
-                ?.focus(),
-            )
-            return
-          }
-          if (inActions && target !== null) {
-            event.preventDefault()
-            const list = buttons().filter((one) => !one.hasAttribute('disabled'))
-            const at = list.indexOf(target) + (event.key === 'ArrowRight' ? 1 : -1)
-            if (at < 0) itemAt(chosen)?.focus()
-            else list[Math.min(at, list.length - 1)]?.focus()
-          }
+          const at = TABS.indexOf(tab) + (event.key === 'ArrowRight' ? 1 : -1)
+          const next = TABS[(at + TABS.length) % TABS.length] as Tab
+          setTab(next)
+          tabs.current?.querySelector<HTMLElement>(`[data-console-tab="${next}"]`)?.focus()
           return
         }
-        case 'Enter':
-          // On a game, focused: open its room (a click on it only chooses it). Not from the page
-          // itself, where nothing says Enter would make a room
-          if (!onGame) return
-          event.preventDefault()
-          newRoom()
-          return
-        case 'Escape':
-          // Only in the page's own part: the top bar's menus have their own Esc
-          if (!onPage && !(screen.current?.contains(target) ?? false)) return
+        if (inMenu && event.key === 'ArrowRight') {
           event.preventDefault()
           setTab('about')
-          itemAt(chosen)?.focus()
+          requestAnimationFrame(() =>
+            buttons()
+              .find((one) => !one.hasAttribute('disabled'))
+              ?.focus(),
+          )
           return
+        }
+        if (inActions && target !== null) {
+          event.preventDefault()
+          const list = buttons().filter((one) => !one.hasAttribute('disabled'))
+          const at = list.indexOf(target) + (event.key === 'ArrowRight' ? 1 : -1)
+          if (at < 0) itemAt(chosen)?.focus()
+          else list[Math.min(at, list.length - 1)]?.focus()
+        }
+        return
       }
+      case 'Enter':
+        // On a game, focused: open its room (a click on it only chooses it). Not from the page
+        // itself, where nothing says Enter would make a room
+        if (!onGame) return
+        event.preventDefault()
+        newRoom()
+        return
+      case 'Escape':
+        // Only in the page's own part: the top bar's menus have their own Esc
+        if (!onPage && !(screen.current?.contains(target) ?? false)) return
+        event.preventDefault()
+        setTab('about')
+        itemAt(chosen)?.focus()
+        return
     }
-    addEventListener('keydown', onKey)
-    return () => removeEventListener('keydown', onKey)
-  }, [chosen, tab, choose, newRoom, listPublicly, onListPublicly])
+  })
 
   const { minPlayers, maxPlayers, minutes, i18nKey } = game.meta
   const players =
@@ -203,7 +196,7 @@ export default function ConsoleHome({
               const { minPlayers: min, maxPlayers: max } = one.meta
               return (
                 <li key={one.id}>
-                  <Item
+                  <MenuItem
                     type="button"
                     style={{ '--hue': gameHue(one.id) } as CSSProperties}
                     aria-current={index === chosen ? 'true' : undefined}
@@ -219,7 +212,7 @@ export default function ConsoleHome({
                         ? t('lobby.players.exact', { count: min })
                         : t('console.players.range', { min, max })}
                     </Unseen>
-                  </Item>
+                  </MenuItem>
                 </li>
               )
             })}
@@ -306,20 +299,13 @@ export default function ConsoleHome({
                   </Thick>
                 </Actions>
                 <Listed
-                  type="button"
-                  role="switch"
-                  aria-checked={listPublicly}
+                  label={t('console.listed')}
+                  value={t(listPublicly ? 'console.listed.on' : 'console.listed.off')}
+                  checked={listPublicly}
+                  onStep={() => onListPublicly(!listPublicly)}
                   aria-describedby="console-listed-hint"
-                  onClick={() => onListPublicly(!listPublicly)}
                   data-console-listed
-                >
-                  <span>{t('console.listed')}</span>
-                  <ListedValue>
-                    <span aria-hidden="true">◀</span>
-                    {t(listPublicly ? 'console.listed.on' : 'console.listed.off')}
-                    <span aria-hidden="true">▶</span>
-                  </ListedValue>
-                </Listed>
+                />
               </About>
             )}
             {tab === 'computer' && (
@@ -450,84 +436,6 @@ const MenuList = styled.ul`
   list-style: none;
 `
 
-// A thick slab: a solid edge under it, pressed down when pressed. Slanted like the site's buttons
-const slab = css`
-  --edge: color-mix(in srgb, var(--face) 55%, #000);
-  position: relative;
-  display: flex;
-  align-items: center;
-  border: 0;
-  background: var(--face);
-  color: ${color.text};
-  box-shadow:
-    inset 0 0 0 1px ${color.line},
-    0 6px 0 var(--edge);
-  transform: skewX(${SLANT});
-  transition:
-    transform 90ms ease-out,
-    box-shadow 90ms ease-out;
-  cursor: pointer;
-
-  & > * {
-    transform: skewX(calc(-1 * ${SLANT}));
-  }
-
-  &:active:not(:disabled) {
-    transform: skewX(${SLANT}) translateY(4px);
-    box-shadow:
-      inset 0 0 0 1px ${color.line},
-      0 2px 0 var(--edge);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-  }
-`
-
-const Item = styled.button`
-  ${slab}
-  --face: ${color.surface};
-  gap: ${space.md}px;
-  width: 100%;
-  min-height: 50px;
-  padding: 0 ${space.lg}px 0 ${space.xl}px;
-  box-shadow:
-    inset 6px 0 0 var(--hue),
-    inset 0 0 0 1px ${color.line},
-    0 5px 0 var(--edge);
-  text-align: left;
-
-  &:hover {
-    --face: color-mix(in srgb, ${color.surface} 85%, var(--hue));
-  }
-
-  &[aria-current] {
-    --face: var(--hue);
-    color: ${color.onAccent};
-    box-shadow:
-      inset 0 0 0 1px ${color.line},
-      0 6px 0 var(--edge);
-    transform: skewX(${SLANT}) translateX(${space.lg}px);
-  }
-
-  /* The pointer at the chosen one */
-  &[aria-current]::before {
-    content: '';
-    position: absolute;
-    left: -${space.xl}px;
-    top: 50%;
-    margin-top: -9px;
-    border: 9px solid transparent;
-    border-left: 13px solid ${color.text};
-    transform: skewX(calc(-1 * ${SLANT}));
-  }
-
-  &:focus-visible {
-    outline: 3px solid ${color.text};
-    outline-offset: 4px;
-  }
-`
-
 const ItemName = styled.span`
   ${displayType}
   font-size: ${fontSize.lg}px;
@@ -572,17 +480,6 @@ const TabButton = styled.button`
     outline: 3px solid ${color.text};
     outline-offset: 3px;
   }
-`
-
-// The stage: a panel with a solid edge of the game's hue down its left
-const Panel = styled.div`
-  min-height: 0;
-  background: ${color.surface};
-  box-shadow:
-    inset 6px 0 0 var(--hue),
-    inset 0 0 0 1px ${color.line},
-    0 8px 0 color-mix(in srgb, ${color.surface} 50%, #000);
-  overflow: hidden;
 `
 
 const About = styled.div`
@@ -660,100 +557,11 @@ const Actions = styled.div`
   padding-left: ${space.sm}px;
 `
 
-const thick = css<{ $primary?: boolean }>`
-  ${slab}
-  --face: ${({ $primary }) => ($primary ? 'var(--hue)' : color.sunken)};
-  justify-content: center;
-  min-height: 64px;
-  padding: 0 ${space.xl}px;
-  color: ${({ $primary }) => ($primary ? color.onAccent : color.text)};
-  ${displayType}
-  font-size: ${({ $primary }) => ($primary ? fontSize.xl : fontSize.lg)}px;
-  text-decoration: none;
-
-  &:hover:not(:disabled) {
-    --face: ${({ $primary }) =>
-      $primary
-        ? 'color-mix(in srgb, var(--hue) 85%, #fff)'
-        : `color-mix(in srgb, ${color.sunken} 70%, var(--hue))`};
-  }
-
-  &:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  &:focus-visible {
-    outline: 3px solid ${color.text};
-    outline-offset: 4px;
-  }
-
-  /* A narrower screen: the buttons on one row still */
-  @media (max-width: 1499px) {
-    flex: 1 1 auto;
-    min-width: 0;
-    min-height: 54px;
-    padding: 0 ${space.md}px;
-    font-size: ${fontSize.md}px;
-    white-space: nowrap;
-  }
-`
-
-const Thick = styled.button<{ $primary?: boolean }>`
-  ${thick}
-  ${({ $primary }) => $primary && 'min-width: 240px; @media (max-width: 1499px) { min-width: 0; }'}
-`
-
-const ThickLink = styled(Link)<{ $primary?: boolean }>`
-  ${thick}
-`
-
 // The room's listing as a switch of the same thickness as the buttons: ◀ its value ▶, a press (or
 // left and right on it) turns it over
-const Listed = styled.button`
-  ${slab}
-  --face: ${color.sunken};
-  gap: ${space.lg}px;
+const Listed = styled(ValueRow)`
   align-self: flex-start;
-  min-height: 52px;
   margin: ${space.lg}px 0 0 ${space.sm}px;
-  padding: 0 ${space.lg}px;
-  ${displayType}
-  font-size: ${fontSize.md}px;
-
-  &[aria-checked='true'] {
-    --face: color-mix(in srgb, ${color.sunken} 60%, var(--hue));
-  }
-
-  &:focus-visible {
-    outline: 3px solid ${color.text};
-    outline-offset: 4px;
-  }
-`
-
-const ListedValue = styled.span`
-  display: inline-flex;
-  align-items: center;
-  gap: ${space.sm}px;
-  min-width: 9em;
-  justify-content: space-between;
-  padding: ${space.xs}px ${space.sm}px;
-  background: ${color.surface};
-  box-shadow: inset 0 0 0 1px ${color.line};
-
-  & > span {
-    color: var(--hue);
-    font-size: ${fontSize.sm}px;
-  }
-
-  button[aria-checked='true'] > & {
-    color: ${color.onAccent};
-    background: var(--hue);
-  }
-
-  button[aria-checked='true'] > & > span {
-    color: inherit;
-  }
 `
 
 const Scroll = styled.div`
@@ -768,54 +576,6 @@ const JoinBox = styled.div`
   align-content: center;
   height: 100%;
   padding: 0 15%;
-`
-
-const Hints = styled.footer`
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: ${space.xl}px;
-  min-height: 60px;
-  margin: 0 -${space.xl}px;
-  padding: ${space.sm}px ${space.xl}px;
-  background: ${color.sunken};
-  box-shadow: inset 0 1px 0 ${color.line};
-`
-
-const HintKeys = styled.span`
-  display: contents;
-`
-
-const Hint = styled.span`
-  display: inline-flex;
-  align-items: center;
-  gap: ${space.xs}px;
-  font-weight: 700;
-  white-space: nowrap;
-`
-
-const Key = styled.kbd`
-  ${monoType}
-  display: inline-grid;
-  place-items: center;
-  min-width: 32px;
-  height: 30px;
-  padding: 0 ${space.xs}px;
-  background: ${color.surface};
-  box-shadow:
-    inset 0 0 0 1px ${color.border},
-    0 3px 0 ${color.border};
-  font-size: ${fontSize.sm}px;
-  font-weight: 700;
-`
-
-const HintNote = styled.span`
-  color: ${color.muted};
-  font-size: ${fontSize.sm}px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
 `
 
 const Who = styled.div`
