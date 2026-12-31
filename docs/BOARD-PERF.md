@@ -2075,3 +2075,181 @@ npm run perf:style -- promotion,holdem --screen fhd --count 10 --profile
   - 舊分頁還開著時，新 SW 一直停在 waiting（約 1 分鐘內都是）；關掉舊分頁後馬上接手，新分頁的 controller 變成 B，仍然沒有重載。本機靜態伺服器重現結果相同，所以加了上面的 3 秒重載。
   - 加了 3 秒重載之後再部署兩次：新分頁一樣不跳、不重載；舊分頁的「有新版」按下去重載到新版（meta 和 controller 都是新版）。
   - UpdatePrompt chunk 的 404、註冊前就開始安裝，都是預覽站第一、二輪發現的，修完後第三輪起提示都有出現。
+
+## 51. 今天合併後的整體回歸檢查，桌遊與進站（2026-12-29，`docs/regression-sweep-3`，只改文件）
+
+比照 §30（#293），把今天合併的 #300–#319 和今天早上的 main 前後交錯對照。卡丁車、等待室和車庫預覽在 KART-PERF §79。
+
+- **前（A）**：main `284f592c`（#307）。
+- **後（B）**：main `5f770b99`（#319 之後）。
+- **#320 以後**：`perf:loads` 另外再和 `330d1924` 對照，看 #320（`/assets/*` 先經過 Worker）有沒有影響。`330d1924` 含 #320、#322、#324。
+- **環境**：正式 build、`vite preview`（Worker 在本機）、1920×1080、真 GPU、CPU 1×。
+- **規則**：拿到機器鎖、可用記憶體 ≥ 3 GB 才跑。
+
+### 51.1 `perf:census` 冷快取 16 款（§36 的量法）
+
+每款點最常用的操作，最多 24 下或 75 秒，遊戲結束就再來一局。16 款分 4 組，每組前後各一次，順序交錯（A B、B A、A B、B A）。
+
+| 遊戲 | INP 前／後（ms） | interaction 數 | 點擊 > 100 ms | long task | > 33 ms 的幀 前／後（最長） |
+| --- | --- | --- | --- | --- | --- |
+| 陞官圖 | 40／32 | 22／24 | 0／0 | 0／0 | 0／0（33／17） |
+| 默契牌局 | 24／24 | 22／20 | 0／0 | 0／0 | 1／1（67／67） |
+| 光譜 | 48／40 | 61／59 | 0／0 | 2（117 ms）／0 | 7／5（133／117） |
+| 真假朗讀 | 16／32 | 6／6 | 0／0 | 0／0 | 0／1（17／83） |
+| 誰的詞不一樣 | 32／32 | 19／29 | 0／0 | 0／0 | 0／1（33／33） |
+| 宮燈點點 | 16／24 | 16／15 | 0／0 | 0／1（54 ms） | 1／1（50／50） |
+| 社辦牌陣 | 48／64 | 24／24 | 0／0 | 0／0 | 0／0（17／33） |
+| 放風箏 | 64／48 | 25／25 | 0／0 | 0／0 | 0／0（33／17） |
+| 滬尾商行 | 24／32 | 24／23 | 0／0 | 0／0 | 0／0（17／17） |
+| 奪祕笈 | 32／32 | 20／15 | 0／0 | 0／0 | 2／1（67／117） |
+| 芥末餃子 | 16／24 | 21／20 | 0／0 | 0／0 | 1／2（50／67） |
+| 朝堂暗鬥 | 32／48 | 13／24 | 0／0 | 0／0 | 0／1（33／33） |
+| 德州撲克 | 40／40 | 25／24 | 0／0 | 0／0 | 1／0（50／17） |
+| 慘度排排站 | 32／32 | 8／10 | 0／0 | 0／0 | 0／0（17／17） |
+| 搭橋 | 88／32 | 60／63 | 0／0 | 0／0 | 1／1（50／83） |
+| 撞詞 | 40／32 | 80／79 | 0／0 | 0／0 | 0／0（17／33） |
+
+- 前後都沒有一下點擊超過 100 ms。INP 最高前 88 ms（搭橋）、後 64 ms（社辦牌陣）。
+- **long task**：
+  - 前：光譜 2 個（56、117 ms）。117 ms 那個在「下一回合」換階段時（§36.4、§43）。
+  - 後：宮燈點點 1 個 54 ms，在點燈籠時。宮燈點點另外補跑前後交錯 3 + 3 輪（每輪 2 局，共 12 局），long task 都是 0，INP 16–32 ms。所以那一個不是退化。
+- 超過 33 ms 的幀合計前後都是 14。各款都在 0–7 之間，最長 133 ms（前，光譜）。
+- 每局點到的操作是隨機的，interaction 數和幀數的差別是局面不同，不是變化。
+
+### 51.2 `perf:loads`（首頁與進房，`--runs 3`，每列是一次 3 場的中位數）
+
+前後順序 B A A B：
+
+| | 首頁 FCP（ms） | 英文首頁 FCP | 首頁 long task（最長） | 開房 INP | 進房 FCP／LCP | 進房 INP | CLS 最大（首頁／開房／進房） |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 後 1 | 284 | 280 | 1（76–81 ms） | 104 | 208／472 | 64 | 0.0037／0.0384／0 |
+| 前 1 | 284 | 280 | 1（74–76 ms） | 104 | 220／460 | 88 | 0.0066／0.0384／0 |
+| 前 2 | 300 | 276 | 2（76–82 ms） | 96 | 232／508 | 72 | 0.0066／0.0384／0 |
+| 後 2 | 296 | 284 | 1（79–80 ms） | 104 | 228／520 | 80 | 0.0066／0.0384／0 |
+
+#320 以後（`330d1924`）和 `5f770b99` 再對照，順序 C B B C：
+
+| | 首頁 FCP | 英文首頁 FCP | 首頁 long task（最長） | 開房 INP | 進房 FCP／LCP | 進房 INP |
+| --- | --- | --- | --- | --- | --- | --- |
+| #320 後 1 | 284 | 296 | 1（77 ms） | 104 | 228／484 | 64 |
+| `5f770b99` 1 | 288 | 272 | 1（59–77 ms） | 96 | 216／500 | 80 |
+| `5f770b99` 2 | 284 | 284 | 1（77 ms） | 120 | 232／500 | 88 |
+| #320 後 2 | 292 | 276 | 1（72–74 ms） | 120 | 232／492 | 72 |
+
+- 首頁、開房、進房前後都在同一個範圍，相差 10–20 ms 以內，在各次之間的起伏裡。
+- #320 讓 `/assets/*` 先經過 Worker。在本機 preview 上看不出變慢：首頁 FCP 284、292 ms 對 288、284 ms，進房 LCP 484、492 ms 對 500、500 ms。
+  - 本機的 Worker 和瀏覽器在同一台機器上，部署後的網路往返這裡量不到。
+- 開房的 CLS 0.0384（語音按鈕與表情列）是 §22 已知的，前後一樣。首頁每場 1–2 個 59–82 ms 的 long task，前後也一樣。
+
+### 51.3 結論
+
+沒有一項變差：
+- 點擊沒有超過 100 ms，INP 都在 100 ms 以內。
+- 新出現的那一個 long task 補跑 12 局都沒有再出現。
+- 首頁與進房的載入前後一樣，#320 也沒有讓它變慢。
+
+所以不需要找是哪個 PR 造成的。
+
+## 52. 審查修正：`workerUpdate.ts` 抓不到時重試；chunk 來之前已被換掉的 SW 也看得到（2026-12-30，`fix/review-pace-worker`）
+
+#329 把 SW 的註冊與「有新版」移到晚載入的 `workerUpdate.ts`。審查找到兩個空窗：
+
+- **chunk 抓不到**（離線、中間剛好部署）：
+  - 問題：`import('./workerUpdate.ts')` 沒有 catch，會變成 unhandled rejection，被錯誤回報當成錯誤。
+  - 修法：失敗時不丟錯，在下一次 `visibilitychange` 再試一次；每次失敗只排一次重試。
+- **頁面開始之後、chunk 來之前，別的分頁讓新版 SW 接手了**：
+  - 問題：`controllerchange` 那時還沒有人在聽，這個頁面不知道自己已經是舊版。
+  - 修法：`installApp.ts` 載入時記下當時的 controller（`update.first`）。`registerWorker` 一開始如果發現 controller 已經不是同一個，就用 §50 的版本比對問它的版本，不同就設 `stale`。這段比對抽成 `checkStale`，和 `controllerchange` 共用。
+  - **沒有照「controller 版本和頁面不同就設 stale」直接比**：部署後第一次打開時，頁面是從網路拿到的新版，而一開始的 controller 是舊版 SW。兩者本來就不同，如果直接比，§50 修掉的「多跳有新版」就會回來。只有開始之後才換上的 controller 才拿來比。
+- **首屏大小**：`installApp.ts` 只多了重試和記下 controller 這兩小段，其他都在 `workerUpdate.ts`。陞官圖完整版首屏 149.6 / 150 kB。
+- **測試**：
+  - `tests/lib/installAppUpdate.test.ts` 新增三項：
+    - chunk 來之前被別的 build 接手：跳提示；
+    - 被同一個 build 接手：不跳；
+    - 從頭就是舊版 SW、頁面是新版：不跳。
+  - `tests/lib/installAppRetry.test.ts`：chunk 第一次抓不到時沒有 unhandled rejection，下一次 `visibilitychange` 會註冊，而且只註冊一次。
+  - 本機 build 後的 preview 跑 `e2e/pwa.spec.ts`，3 個全過。
+
+## 53. 每個首屏再省 2.2 kB：拿掉沒在跑的 stylis prefixer、晚出現的部分自己帶字串（2026-12-31，`perf/first-screen-room`）
+
+全面改版會加焦點導航和新元件，首屏會變大。陞官圖完整版首屏原本是 149.6 / 150 kB，所以先在不改外觀、不改行為的前提下騰出空間。目標是大廳和每一個房間首屏各省 ≥ 2 kB gzip。
+
+### 53.1 做了什麼
+
+- **styled-components 拿到的 stylis 不含 vendor prefixer**（`vite.config.ts` 的 `leanStylis`、`src/styles/stylisLean.ts`）。
+  - styled-components 是用 `import * as` 整包引入 stylis，所以 `Prefixer.js` 和 `Middleware.js` 裡的 `prefixer` 都會留在入口 chunk。
+  - 實際上它的預設實例根本不跑 prefixer（v6 的 `Xe()` 預設 `options = {}`；只有設了 `<StyleSheetManager enableVendorPrefixes>` 才會跑，本站沒有設）。
+  - 改法：只有 styled-components 自己的 `import 'stylis'` 被導到 `stylisLean.ts`。它只轉出 styled-components 用到的 `compile`、`middleware`、`rulesheet`、`RULESET`、`serialize`、`stringify`。`prefixer` 換成一個會丟錯的函式，以後如果有人打開 vendor prefixes，會直接報錯，不會默默失效。
+  - 入口 chunk 少 1.46 kB gzip。
+- **只有晚出現的部分才用到的字串，移出網站字串 chunk**（`src/i18n/later.en.ts`、`later.zh-TW.ts`、`laterStrings.ts`）。
+  - 移出的有：「跟電腦玩」(`lobby.quick.*`)、公開房間列表 (`lobby.publicRooms.*`，但不含大廳首屏就會顯示的 `choice`、`choiceHint`)、暱稱表單 (`nickname.*`，但不含房間首屏的標題 `dialogTitle`)、規則頁的版本切換和載入失敗、找不到頁面。
+  - 這些部分本來就是 lazy 載入，現在 `withLaterStrings()` 讓它們的 chunk 和字串並行抓，兩個都到了才顯示。所以不會出現只有 key 沒有字的畫面，失敗時也和 chunk 抓不到的處理一樣。
+  - **「有新版」提示的字串沒有搬**：舊分頁要在新版部署之後，才會從離線 shell 拿它的 chunk（§50）。字串如果分開放，就得一起放進 shell，不值得。
+  - 網站字串 chunk 少：中文 0.6 kB，英文 0.5 kB。
+  - `check-budget.mjs` 把 `src/i18n/later` 記為「首屏之後才用的語言檔」(`AFTER_PAINT_LANGUAGE`)。理由是用它的 chunk 本來也不算在任何首屏裡。
+  - `check-i18n.mjs` 也檢查這一對檔案：兩種語言的 key 要一致、不能和網站或房間字串重複、檔案不會被當成裸字串檢查。
+
+### 53.2 首屏大小（plain build，`check-budget`，main `2b815e74` → 本分支）
+
+| 首屏 | 前 | 後 | 差 |
+| --- | --- | --- | --- |
+| 大廳 (zh-TW) | 101.5 | 99.3 | −2.2 |
+| 陞官圖完整版 | 149.6 | 147.4 | −2.2 |
+| 陞官圖 | 148.6 | 146.3 | −2.3 |
+| 德州撲克 | 142.4 | 140.2 | −2.2 |
+| 光譜 | 142.0 | 139.8 | −2.2 |
+| 默契牌局 | 141.1 | 138.8 | −2.3 |
+| 其餘桌遊（12 款） | 136.2–140.3 | 134.0–138.1 | −2.2 到 −2.3 |
+| /kart 首屏（不設上限） | 257.3 | 255.0 | −2.3 |
+
+- 單位都是 kB gzip。
+- 英文頁沒有列在 budget 裡，budget 只列最重的語言。英文的入口加網站字串少 2.0 kB。
+- 陞官圖完整版之後還有 2.6 kB 的空間。
+
+### 53.3 有沒有變慢：點開或出現的時間
+
+本機 preview，兩個 build 交錯跑 5 輪，取中位數，單位 ms。大廳的時間從導航開始算，按鈕的時間從點擊開始算。
+
+| 項目 | main | 本分支 |
+| --- | --- | --- |
+| 大廳「跟電腦玩」出現 | 518 | 526 |
+| 大廳「公開房間」出現 | 553 | 567 |
+| 大廳按「建立房間」→ 暱稱框 | 123 | 106 |
+| 用連結進房 → 暱稱表單 | 663 | 619 |
+| 規則頁 → 版本切換 | 551 | 519 |
+| 找不到頁面 → 標題 | 456 | 434 |
+
+- 每一項的差距都在各輪之間的起伏裡，沒有一項明顯變慢。
+- 中文頁另外確認過：大廳、暱稱框、規則頁、找不到頁面顯示的都是中文，沒有出現 key。
+
+### 53.4 樣式沒有少前綴
+
+拿掉的 prefixer 原本就沒在跑。為了確認，比對了兩個 build 實際交給瀏覽器的樣式：
+- 方法：攔截 `CSSStyleSheet.insertRule` 收到的原始字串。這是瀏覽器解析之前的文字，不會被瀏覽器折疊或丟掉。
+- 範圍：大廳、規則頁、等待室。
+- 結果：除了 class 名稱的 hash 不同，規則全文一模一樣。
+  - hash 不同是因為 lazy chunk 的載入順序變了。
+  - 兩邊的前綴相同：`-webkit-backdrop-filter`、`-webkit-mask-image`、`-webkit-text-size-adjust`，都是原始碼裡手寫的。
+
+原始碼裡手寫的前綴不受影響，stylis 會原樣傳下去：`-webkit-backdrop-filter`（5 處）、`-webkit-line-clamp`（5）、`-webkit-mask-image`、`-webkit-user-select`、`-webkit-tap-highlight-color`、`-webkit-touch-callout`、`-webkit-text-size-adjust`。
+
+舊版 Safari 需要前綴、而原始碼一直沒寫的地方（這次沒有改，記下來）：
+- `backdrop-filter` 沒有 `-webkit-`，Safari 17 以前不會模糊：`SocialLayer.tsx:444`、`kart/challenge/ChallengeView.tsx:1391`。
+- `user-select: none` 沒有 `-webkit-`，Safari 只認帶前綴的寫法：`FullBoard.tsx`、`PromotionBoard.tsx`、`tiles/Tile.tsx`、`kart/editor/PieceList.tsx`。`WaitingRoom.tsx` 的 `user-select: all` 也一樣。
+- `mask` 沒有 `-webkit-mask`，Safari 15.4 以前不會套用：`kart/touch/TouchControls.tsx:518`。
+- 這些在 main 上本來就沒有前綴，這次的改動沒有讓它們變得不一樣。補上會改變舊版 Safari 的外觀，所以留到改版時一起處理。
+
+### 53.5 試過但沒有採用
+
+- **把房間共用的小 chunk 併進 RoomPage chunk**（rolldown 的 `codeSplitting` group），例如 `Avatar`、`roomParts`、`MemberEntry`、`HostControls` 這十個 0.2–0.7 kB 的 chunk。
+  - 估計每個房間能再省大約 3 kB。
+  - 但 group 預設會把成員的依賴一起拉進來（`includeDependenciesRecursively`）。結果 `protocol`、`pageFlags`、`lobbyPacing` 等也被帶進來，/kart 首屏反而多了 18 kB。
+  - 關掉這個選項需要改全域的執行順序設定，有風險，所以沒有做。
+
+### 53.6 驗證
+
+- `tsc -b`、oxlint（只有原本的 warning）、`check-i18n`（4207 keys）、budget 全部通過。
+- vitest：`tests/i18n`、`styles`、`pages`、`components`、`app`、`lib`、`scripts` 共 58 個檔案、801 項全過。新增兩個測試檔：
+  - `tests/styles/stylisLean.test.tsx`：prefixer 被呼叫時會丟錯；巢狀規則照樣編譯。
+  - `tests/i18n/laterStrings.test.ts`：later 字串不在網站字串裡；`withLaterStrings` 載入後就翻得出來。
+- 本機 preview 跑 e2e：`pwa`、`csp`、`room-code`、`app-shell`、`lobby-push`、`a11y` 共 48 項全過。

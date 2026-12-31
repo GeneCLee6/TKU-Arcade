@@ -25,6 +25,7 @@ import { Button } from '../components/Button.tsx'
 import { BackButton, ButtonLink } from '../components/ButtonLink.tsx'
 import { registerMessages, type MessageParams } from '../i18n/t.ts'
 import { useT } from '../i18n/useT.ts'
+import { isPlainClick } from '../lib/router.tsx'
 import { color, fontSize, radius, space } from '../styles/tokens.ts'
 import type { Callout } from './callouts.ts'
 import {
@@ -69,7 +70,8 @@ import { PauseButton, PauseLayer } from './ui/PauseLayer.tsx'
 import { CoachTip } from './school/CoachTip.tsx'
 import { useCoach } from './school/useCoach.ts'
 import { answerInvite, shouldInvite } from './school/store.ts'
-import { useGaragePace } from './useGaragePace.ts'
+import { useMenuPace } from './useMenuPace.ts'
+import type { MenuScreen } from './framePace.ts'
 import { PreviewQuiet } from './roster/previewQuiet.ts'
 
 // 2026-11-22: full screen (src/lib/fullscreen.ts), its button a small chunk of its own
@@ -182,9 +184,6 @@ export function SpikePage({
   const [tuning, setTuning] = useState<KartTuning>(() => loadTuning().tuning)
   const [open, setOpen] = useState<Open>(() => (openBots && onBotRace ? 'bots' : undefined))
   const controlsOpen = open === 'controls'
-  // 2026-12-29 (docs/KART-PERF.md §80): the race behind the open garage drawn slowly, then not at
-  // all; the garage's preview goes quiet with it (both the same for the page's life)
-  const { watch: garageQuiet, pace: garagePace } = useGaragePace(open === 'garage')
   const [callout, setCallout] = useState<{ callout: Callout; id: number }>()
   const controlsOpener = useRef<HTMLButtonElement>(null)
   const tuningOpener = useRef<HTMLButtonElement>(null)
@@ -237,6 +236,17 @@ export function SpikePage({
   const clock = useRef<RaceClockHandle>(null)
   const race = useRef<{ restart: () => void } | null>(null)
   const [trial, setTrial] = useState<SpikeTrial>()
+  // 2026-12-29 (docs/KART-PERF.md §80, §82, useMenuPace.ts): the race drawn slowly behind a panel
+  // and the results, then not at all; behind the menu left alone with the kart standing, slowly.
+  // The garage's preview goes quiet with it
+  const [touchPanel, setTouchPanel] = useState(false)
+  const menuScreen: MenuScreen =
+    open !== undefined || touchPanel
+      ? 'panel'
+      : trial?.phase === 'finished' && !trial.celebrating
+        ? 'results'
+        : 'plain'
+  const { watch: garageQuiet, pace: menuPaceNow } = useMenuPace(menuScreen, hudStore)
   // 2026-11-23 (§4.81): the last run recorded for the leaderboard, offered at its results
   const [boardRun, setBoardRun] = useState<BoardRunDone | null>(null)
   const chasing = chase && chase.track === course ? chase : null
@@ -316,7 +326,7 @@ export function SpikePage({
           : {}),
         ...(chaseGhost ? { ghost: chaseGhost } : {}),
         onWarm: setWarm,
-        pace: garagePace,
+        pace: menuPaceNow,
       })
       // The next scene (another track, quality, kart) is made ready from nothing again
       return () => {
@@ -327,7 +337,7 @@ export function SpikePage({
       // The probe passed but three.js still could not start
       queueMicrotask(() => setFailure('noWebgl'))
     }
-  }, [course, track, autopiloted, asked, drivers, pilot, quality, body, driver, outfit, ghostPick, touchSource, coachStep, engine, hasBoard, chaseGhost, statsStore, hudStore, garagePace])
+  }, [course, track, autopiloted, asked, drivers, pilot, quality, body, driver, outfit, ghostPick, touchSource, coachStep, engine, hasBoard, chaseGhost, statsStore, hudStore, menuPaceNow])
 
   const switchCourse = (next: PlayCourse) => {
     const url = new URL(window.location.href)
@@ -528,6 +538,8 @@ export function SpikePage({
                     $size="sm"
                     to="/kart?online"
                     onClick={(event) => {
+                      // Ctrl, Cmd or Shift: the link's own way, the online lobby in another tab
+                      if (!isPlainClick(event)) return
                       event.preventDefault()
                       onOnline()
                     }}
@@ -816,7 +828,7 @@ export function SpikePage({
           />
         </MapCorner>
       )}
-      <TouchControls t={t} touch={touch} hud={hudStore} maxStored={tuning.maxStoredBoosts} />
+      <TouchControls t={t} touch={touch} hud={hudStore} maxStored={tuning.maxStoredBoosts} onPanel={setTouchPanel} />
       {track && trial && <LapSplitShow t={t} lapTimes={trial.lapTimes} record={trial.bestLap} />}
       {track && trial && (
         <RaceCenter

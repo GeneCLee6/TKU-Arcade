@@ -24,16 +24,18 @@ import { InstallApp } from '../components/InstallApp.tsx'
 import { TopBar } from '../components/TopBar.tsx'
 import { JoinRoomForm } from '../components/JoinRoomForm.tsx'
 import { LoadingState } from '../components/States.tsx'
+import { withLaterStrings } from '../i18n/laterStrings.ts'
 import { registerMessages } from '../i18n/t.ts'
 import { useT } from '../i18n/useT.ts'
 import { hasRules } from '../lib/rulesList.ts'
 import { displayType, monoType } from '../styles/esports.ts'
 import { color, fontSize, gameHue, space } from '../styles/tokens.ts'
 
+// With the later words, as the lobby's own (src/i18n/laterStrings.ts)
 const PublicRooms = lazy(() =>
-  import('../components/PublicRooms.tsx').then(({ PublicRooms }) => ({ default: PublicRooms })),
+  withLaterStrings(import('../components/PublicRooms.tsx')).then(({ PublicRooms }) => ({ default: PublicRooms })),
 )
-const QuickPlay = lazy(() => import('../components/QuickPlay.tsx'))
+const QuickPlay = lazy(() => withLaterStrings(import('../components/QuickPlay.tsx')))
 
 registerMessages(CONSOLE_MESSAGES)
 

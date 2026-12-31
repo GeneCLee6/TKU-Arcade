@@ -59,10 +59,12 @@ export const SelectInput = styled.select`
   box-shadow: inset 3px 0 0 ${color.accent};
   cursor: pointer;
 
-  &:focus-visible {
-    box-shadow:
-      inset 3px 0 0 ${color.accent},
-      inset 0 -2px 0 ${color.accent};
+  /* 2026-12-30 (#323's review): the clip-path cuts off the site's ring outside the box
+     (GlobalStyle's :focus-visible), so the same 2px ring goes inside it; && to win over that rule */
+  &&:focus-visible {
+    outline: 2px solid ${color.accent};
+    outline-offset: -2px;
+    box-shadow: inset 3px 0 0 ${color.accent};
   }
 
   &:disabled {
