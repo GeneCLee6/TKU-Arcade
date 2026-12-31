@@ -11,7 +11,8 @@ import {
 } from '../../../shared/kart/touch.ts'
 import { Button } from '../../components/Button.tsx'
 import type { MessageParams } from '../../i18n/t.ts'
-import { color, fontSize, radius, space } from '../../styles/tokens.ts'
+import { color, fontSize, space } from '../../styles/tokens.ts'
+import { ControlRow, OnOffRow, OptionRow, PanelHead, PanelTitle, SettingRows, panelLook } from '../menu/SettingRows.tsx'
 import { VolumeSliders } from '../audio/VolumeSliders.tsx'
 
 type KartT = (key: KartMessageKey, params?: MessageParams) => string
@@ -51,85 +52,73 @@ export const TouchSettingsPanel = memo(function TouchSettingsPanel({
 
   return (
     <Panel role="dialog" aria-labelledby={titleId} data-testid="kart-touch-panel">
-      <Header>
-        <Title id={titleId} ref={title} tabIndex={-1}>
+      <PanelHead>
+        <PanelTitle id={titleId} ref={title} tabIndex={-1}>
           {t('kart.touch.title')}
-        </Title>
+        </PanelTitle>
         <Button type="button" $variant="secondary" $size="sm" onClick={onClose}>
           {t('kart.touch.close')}
         </Button>
-      </Header>
-      <Fields>
-        <legend>{t('kart.touch.steerStyle')}</legend>
-        {STEER_STYLES.map((style) => (
-          <label key={style}>
-            <input
-              type="radio"
-              name={`${titleId}-steer`}
-              checked={settings.steer === style}
-              onChange={() => change({ steer: style })}
-              data-testid={`kart-touch-steer-${style}`}
-            />
-            {t(style === 'buttons' ? 'kart.touch.steerButtons' : 'kart.touch.steerSlider')}
-          </label>
-        ))}
-      </Fields>
-      <Check>
-        <input
-          type="checkbox"
-          checked={settings.autoThrottle}
-          onChange={(event) => change({ autoThrottle: event.target.checked })}
-          data-testid="kart-touch-auto"
+      </PanelHead>
+      {/* 2026-12-31 ([prototype]): a row a setting, as the kart menu's */}
+      <SettingRows testId="kart-touch-rows">
+        <OptionRow
+          label={t('kart.touch.steerStyle')}
+          list={false}
+          choices={STEER_STYLES.map((style) => ({
+            value: style,
+            label: t(style === 'buttons' ? 'kart.touch.steerButtons' : 'kart.touch.steerSlider'),
+          }))}
+          value={settings.steer}
+          onPick={(value) => change({ steer: value as (typeof STEER_STYLES)[number] })}
+          testId="kart-touch-steer"
         />
-        <span>
-          {t('kart.touch.autoThrottle')}
-          <Note>{t('kart.touch.autoThrottleNote')}</Note>
-        </span>
-      </Check>
-      <Range>
-        <span>{t('kart.touch.size')}</span>
-        <input
-          type="range"
-          min={MIN_SCALE}
-          max={MAX_SCALE}
-          step={0.1}
-          value={settings.scale}
-          onChange={(event) => change({ scale: Number(event.target.value) })}
-          data-testid="kart-touch-size"
+        <OnOffRow
+          label={t('kart.touch.autoThrottle')}
+          note={t('kart.touch.autoThrottleNote')}
+          on={settings.autoThrottle}
+          onChange={(on) => change({ autoThrottle: on })}
+          testId="kart-touch-auto"
         />
-        <output>{t('kart.touch.percent', { value: Math.round(settings.scale * 100) })}</output>
-      </Range>
-      <Range>
-        <span>{t('kart.touch.opacity')}</span>
-        <input
-          type="range"
-          min={MIN_OPACITY}
-          max={MAX_OPACITY}
-          step={0.1}
-          value={settings.opacity}
-          onChange={(event) => change({ opacity: Number(event.target.value) })}
-          data-testid="kart-touch-opacity"
+        <ControlRow label={t('kart.touch.size')}>
+          <input
+            type="range"
+            aria-label={t('kart.touch.size')}
+            min={MIN_SCALE}
+            max={MAX_SCALE}
+            step={0.1}
+            value={settings.scale}
+            onChange={(event) => change({ scale: Number(event.target.value) })}
+            data-testid="kart-touch-size"
+          />
+          <output>{t('kart.touch.percent', { value: Math.round(settings.scale * 100) })}</output>
+        </ControlRow>
+        <ControlRow label={t('kart.touch.opacity')}>
+          <input
+            type="range"
+            aria-label={t('kart.touch.opacity')}
+            min={MIN_OPACITY}
+            max={MAX_OPACITY}
+            step={0.1}
+            value={settings.opacity}
+            onChange={(event) => change({ opacity: Number(event.target.value) })}
+            data-testid="kart-touch-opacity"
+          />
+          <output>{t('kart.touch.percent', { value: Math.round(settings.opacity * 100) })}</output>
+        </ControlRow>
+        <OnOffRow
+          label={t('kart.touch.leftHanded')}
+          on={settings.leftHanded}
+          onChange={(on) => change({ leftHanded: on })}
+          testId="kart-touch-lefty"
         />
-        <output>{t('kart.touch.percent', { value: Math.round(settings.opacity * 100) })}</output>
-      </Range>
-      <Check>
-        <input
-          type="checkbox"
-          checked={settings.leftHanded}
-          onChange={(event) => change({ leftHanded: event.target.checked })}
-          data-testid="kart-touch-lefty"
+        <OnOffRow
+          label={t('kart.touch.vibrate')}
+          on={settings.vibrate}
+          onChange={(on) => change({ vibrate: on })}
+          testId="kart-touch-vibrate"
         />
-        <span>{t('kart.touch.leftHanded')}</span>
-      </Check>
-      <Check>
-        <input
-          type="checkbox"
-          checked={settings.vibrate}
-          onChange={(event) => change({ vibrate: event.target.checked })}
-          data-testid="kart-touch-vibrate"
-        />
-        <span>{t('kart.touch.vibrate')}</span>
-      </Check>
+      </SettingRows>
       {unsaved && <Note role="status">{t('kart.touch.notSaved')}</Note>}
       <VolumeSliders t={t} />
       <Help>
@@ -151,70 +140,17 @@ const Panel = styled.section`
   max-height: calc(100% - ${2 * space.sm}px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  display: grid;
-  gap: ${space.md}px;
-  padding: ${space.md}px;
-  border: 1px solid ${color.border};
-  border-radius: ${radius.card}px;
-  background: ${color.surface};
-  color: ${color.text};
-  font-size: ${fontSize.sm}px;
+  ${panelLook}
+  width: min(560px, calc(100% - ${2 * space.sm}px));
+  max-height: calc(100% - ${2 * space.sm}px);
   pointer-events: auto;
   touch-action: pan-y;
 `
 
-const Header = styled.div`
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: ${space.sm}px;
-`
 
-const Title = styled.h2`
-  margin: 0;
-  font-size: ${fontSize.lg}px;
-`
 
-const Fields = styled.fieldset`
-  display: flex;
-  flex-wrap: wrap;
-  gap: ${space.xs}px ${space.md}px;
-  margin: 0;
-  padding: ${space.sm}px ${space.md}px;
-  border: 1px solid ${color.border};
-  border-radius: ${radius.component}px;
 
-  label {
-    display: flex;
-    align-items: center;
-    gap: ${space.sm}px;
-    min-height: 44px;
-  }
-`
 
-const Check = styled.label`
-  display: flex;
-  align-items: flex-start;
-  gap: ${space.sm}px;
-  min-height: 44px;
-
-  input {
-    margin-top: 3px;
-  }
-`
-
-const Range = styled.label`
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 4ch;
-  align-items: center;
-  gap: ${space.sm}px;
-  min-height: 44px;
-
-  output {
-    text-align: end;
-    font-variant-numeric: tabular-nums;
-  }
-`
 
 const Note = styled.span`
   display: block;

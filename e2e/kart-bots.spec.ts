@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
-import { kartBots } from './kartMenu.ts'
+import { kartBots, kartPick, kartRowLabels } from './kartMenu.ts'
 import { readReplayFile } from '../shared/kart/replayFile.ts'
 import { pacedClock } from './kartClock.ts'
 
@@ -43,18 +43,14 @@ test('one person races a computer kart in an item race, from the menu to the res
   await kartBots(page)
   const setup = page.getByTestId('kart-bots-setup')
   await expect(setup).toBeVisible()
-  await setup.getByTestId('kart-bots-track').selectOption('riverside')
-  await setup.getByTestId('kart-bots-count').selectOption('1')
+  await kartPick(setup, 'kart-bots-track', 'riverside')
+  await kartPick(setup, 'kart-bots-count', '1')
   // 2026-11-20 (§4.40): four levels, the expert the fourth
-  await expect(setup.getByTestId('kart-bots-difficulty').locator('option')).toHaveText([
-    'Easy',
-    'Normal',
-    'Hard',
-    'Expert',
-  ])
-  await setup.getByTestId('kart-bots-difficulty').selectOption('easy')
-  await setup.getByTestId('kart-bots-mode').selectOption('items')
-  await setup.getByTestId('kart-bots-laps').selectOption('1')
+  await kartPick(setup, 'kart-bots-difficulty', 'easy')
+  expect(await kartRowLabels(setup, 'kart-bots-difficulty')).toEqual(['Easy', 'Normal', 'Hard', 'Expert'])
+  await kartPick(setup, 'kart-bots-difficulty', 'easy')
+  await kartPick(setup, 'kart-bots-mode', 'items')
+  await kartPick(setup, 'kart-bots-laps', '1')
   // 2026-12-11: the race's seed (BotRaceView.tsx) fixed: it draws the computer's kart and its line. The
   // autopilot drives through the middle box of each row, and a box taken is back only after 3 s: with
   // some seeds the computer drove that same line a second or two ahead, and left it none all race

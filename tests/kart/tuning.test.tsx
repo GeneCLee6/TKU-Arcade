@@ -37,13 +37,20 @@ function Harness({ saves = true, onClose = () => {} }: { saves?: boolean; onClos
 }
 
 const status = () => screen.getByTestId('kart-tuning-status')
+// 2026-12-31 ([prototype]): the preset a row, ◀ value ▶, stepped to one
+const preset = () => screen.getByTestId('kart-preset')
+function pickPreset(value: string) {
+  for (let step = 0; step < 20 && preset().getAttribute('data-value') !== value; step += 1) {
+    fireEvent.click(screen.getByTestId('kart-preset-next'))
+  }
+}
 const jsonBox = () => screen.getByRole('textbox', { name: /The numbers as JSON/ })
 
 describe('the tuning panel', () => {
   it('starts on its title, on the standard preset, with a slider for every number', () => {
     render(<Harness />)
     expect(screen.getByRole('heading', { name: 'Tuning' })).toHaveFocus()
-    expect(screen.getByRole('combobox', { name: 'Preset' })).toHaveValue('standard')
+    expect(preset()).toHaveAttribute('data-value', 'standard')
     // A slider for every number the classic feel reads (the arcade feel's own are hidden)
     expect(screen.getAllByRole('slider')).toHaveLength(shownKeys(KART_TUNING).length)
     const top = screen.getByRole('slider', { name: 'Top speed' })
@@ -59,7 +66,7 @@ describe('the tuning panel', () => {
     render(<Harness />)
     fireEvent.change(screen.getByRole('slider', { name: 'Grip' }), { target: { value: '14.5' } })
     expect(current.grip).toBe(14.5)
-    expect(screen.getByRole('combobox', { name: 'Preset' })).toHaveValue('custom')
+    expect(preset()).toHaveAttribute('data-value', 'custom')
     fireEvent.change(screen.getByRole('slider', { name: 'Drift angle cap' }), {
       target: { value: '45' },
     })
@@ -68,15 +75,11 @@ describe('the tuning panel', () => {
 
   it('switches presets, and the drift angles follow', () => {
     render(<Harness />)
-    fireEvent.change(screen.getByRole('combobox', { name: 'Preset' }), {
-      target: { value: 'loose' },
-    })
+    pickPreset('loose')
     expect(current).toBe(PRESETS.loose)
     expect(status()).toHaveTextContent('Preset: Classic, loose.')
     expect(screen.getByTestId('kart-slips')).toHaveTextContent('48° steering into it')
-    fireEvent.change(screen.getByRole('combobox', { name: 'Preset' }), {
-      target: { value: 'arcade' },
-    })
+    pickPreset('arcade')
     expect(current).toBe(PRESETS.arcade)
     expect(status()).toHaveTextContent('Preset: Arcade (old).')
     // The arcade feel's own numbers come back on the panel
@@ -117,14 +120,12 @@ describe('the tuning panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Import' }))
     expect(status()).toHaveTextContent('Imported.')
     expect(current).toEqual(PRESETS.planted)
-    expect(screen.getByRole('combobox', { name: 'Preset' })).toHaveValue('planted')
+    expect(preset()).toHaveAttribute('data-value', 'planted')
   })
 
   it('says when the browser will not keep a change', () => {
     render(<Harness saves={false} />)
-    fireEvent.change(screen.getByRole('combobox', { name: 'Preset' }), {
-      target: { value: 'planted' },
-    })
+    pickPreset('planted')
     expect(status()).toHaveTextContent("won't keep the change")
   })
 

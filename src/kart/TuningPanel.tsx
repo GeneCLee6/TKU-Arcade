@@ -19,7 +19,8 @@ import {
 } from '../../shared/kart/tuning.ts'
 import { Button } from '../components/Button.tsx'
 import type { MessageParams } from '../i18n/t.ts'
-import { color, font, fontSize, radius, space } from '../styles/tokens.ts'
+import { color, font, space } from '../styles/tokens.ts'
+import { ControlRow, OptionRow, PanelHead, PanelTitle, RowsTitle, SettingRows, panelLook } from './menu/SettingRows.tsx'
 import { OVER_TOP_ROW } from './layout.ts'
 
 type KartT = (key: KartMessageKey, params?: MessageParams) => string
@@ -133,69 +134,64 @@ export const TuningPanel = memo(function TuningPanel({
 
   return (
     <Panel aria-labelledby={`${ids}title`} data-testid="kart-tuning">
-      <Header>
-        <Title id={`${ids}title`} ref={title} tabIndex={-1}>
+      <PanelHead>
+        <PanelTitle id={`${ids}title`} ref={title} tabIndex={-1}>
           {t('kart.tuning.title')}
-        </Title>
+        </PanelTitle>
         <Button type="button" $variant="secondary" $size="sm" onClick={onClose}>
           {t('kart.controls.close')}
         </Button>
-      </Header>
+      </PanelHead>
       <Muted>{t('kart.tuning.intro')}</Muted>
-      <PresetRow>
-        <label htmlFor={`${ids}preset`}>{t('kart.tuning.preset')}</label>
-        <Select
-          id={`${ids}preset`}
-          data-testid="kart-preset"
+      <SettingRows testId="kart-tuning-preset-rows">
+        <OptionRow
+          label={t('kart.tuning.preset')}
+          list={false}
+          choices={[
+            ...PRESET_IDS.map((id) => ({ value: id, label: t(`kart.preset.${id}`) })),
+            // Hand-tuned: shown, never picked
+            ...(preset ? [] : [{ value: CUSTOM, label: t('kart.tuning.custom') }]),
+          ]}
           value={preset ?? CUSTOM}
-          onChange={(event) => {
-            if (event.target.value !== CUSTOM) choosePreset(event.target.value as PresetId)
+          onPick={(value) => {
+            if (value !== CUSTOM) choosePreset(value as PresetId)
           }}
-        >
-          {PRESET_IDS.map((id) => (
-            <option key={id} value={id}>
-              {t(`kart.preset.${id}`)}
-            </option>
-          ))}
-          {!preset && (
-            <option value={CUSTOM} disabled>
-              {t('kart.tuning.custom')}
-            </option>
-          )}
-        </Select>
-      </PresetRow>
+          testId="kart-preset"
+        />
+      </SettingRows>
       <Muted data-testid="kart-slips">{t('kart.tuning.slips', slips)}</Muted>
       <Status role="status" data-testid="kart-tuning-status">
         {status}
       </Status>
       {TUNING_GROUPS.map((group) => (
-        <Group key={group}>
-          <legend>{t(`kart.tuning.group.${group}`)}</legend>
-          {shownKeys(tuning)
-            .filter((key) => TUNING_SPECS[key].group === group)
-            .map((key) => {
-              const spec = TUNING_SPECS[key]
-              const id = `${ids}${key}`
-              const shown = formatValue(t, key, tuning[key])
-              return (
-                <Slider key={key}>
-                  <label htmlFor={id}>{t(`kart.param.${key}`)}</label>
-                  <output htmlFor={id}>{shown}</output>
-                  <input
-                    id={id}
-                    type="range"
-                    min={spec.min}
-                    max={spec.max}
-                    step={spec.step}
-                    value={shownValue(key, tuning[key])}
-                    aria-valuetext={shown}
-                    data-testid={`tune-${key}`}
-                    onChange={(event) => setValue(key, Number(event.target.value))}
-                  />
-                </Slider>
-              )
-            })}
-        </Group>
+        <section key={group}>
+          <RowsTitle>{t(`kart.tuning.group.${group}`)}</RowsTitle>
+          <SettingRows testId={`kart-tuning-${group}`}>
+            {shownKeys(tuning)
+              .filter((key) => TUNING_SPECS[key].group === group)
+              .map((key) => {
+                const spec = TUNING_SPECS[key]
+                const id = `${ids}${key}`
+                const shown = formatValue(t, key, tuning[key])
+                return (
+                  <ControlRow key={key} label={<label htmlFor={id}>{t(`kart.param.${key}`)}</label>}>
+                    <Output htmlFor={id}>{shown}</Output>
+                    <input
+                      id={id}
+                      type="range"
+                      min={spec.min}
+                      max={spec.max}
+                      step={spec.step}
+                      value={shownValue(key, tuning[key])}
+                      aria-valuetext={shown}
+                      data-testid={`tune-${key}`}
+                      onChange={(event) => setValue(key, Number(event.target.value))}
+                    />
+                  </ControlRow>
+                )
+              })}
+          </SettingRows>
+        </section>
       ))}
       <Group>
         <legend>{t('kart.tuning.share')}</legend>
@@ -234,52 +230,14 @@ const Panel = styled.section`
   top: 56px;
   ${OVER_TOP_ROW}
   right: ${space.sm}px;
-
+  ${panelLook}
   bottom: ${space.sm}px;
-  width: min(420px, calc(100% - ${2 * space.sm}px));
-  overflow-y: auto;
-  display: grid;
-  align-content: start;
-  gap: ${space.md}px;
-  padding: ${space.md}px;
-  border: 1px solid ${color.border};
-  border-radius: ${radius.card}px;
-  background: ${color.surface};
-  color: ${color.text};
-  font-size: ${fontSize.sm}px;
-`
-
-const Header = styled.div`
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: ${space.sm}px;
-`
-
-const Title = styled.h2`
-  margin: 0;
-  font-size: ${fontSize.lg}px;
+  max-height: none;
 `
 
 const Muted = styled.p`
   margin: 0;
   color: ${color.muted};
-`
-
-const PresetRow = styled.div`
-  display: flex;
-  align-items: center;
-  gap: ${space.sm}px;
-`
-
-const Select = styled.select`
-  min-height: 32px;
-  padding: 0 ${space.sm}px;
-  border: 1px solid ${color.border};
-  border-radius: ${radius.component}px;
-  background: ${color.sunken};
-  color: ${color.text};
-  font: inherit;
 `
 
 const Status = styled.p`
@@ -293,7 +251,6 @@ const Group = styled.fieldset`
   margin: 0;
   padding: ${space.sm}px ${space.md}px ${space.md}px;
   border: 1px solid ${color.border};
-  border-radius: ${radius.component}px;
   min-width: 0;
 
   legend {
@@ -301,21 +258,10 @@ const Group = styled.fieldset`
   }
 `
 
-const Slider = styled.div`
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0 ${space.sm}px;
-
-  output {
-    font-variant-numeric: tabular-nums;
-  }
-
-  input {
-    grid-column: 1 / -1;
-    width: 100%;
-    margin: 0;
-    accent-color: ${color.accent};
-  }
+const Output = styled.output`
+  min-width: 6em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 `
 
 const TextBox = styled.textarea`
@@ -323,7 +269,6 @@ const TextBox = styled.textarea`
   box-sizing: border-box;
   padding: ${space.sm}px;
   border: 1px solid ${color.border};
-  border-radius: ${radius.component}px;
   background: ${color.sunken};
   color: ${color.text};
   font-family: ${font.mono};

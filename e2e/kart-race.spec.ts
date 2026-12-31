@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { kartPick } from './kartMenu.ts'
 import { joinRoom, newPerson } from './helpers.ts'
 import { pacedClock } from './kartClock.ts'
 
@@ -167,7 +168,7 @@ test('two people and a computer kart race one lap in one room', async ({ browser
   // 2026-11-22: the computer karts are in the waiting room's Room panel; the easy one, behind: the
   // room's ten seconds after the first finish count down
   await ann.getByTestId('kart-lobby-settings').click()
-  await ann.getByTestId('kart-room-bots-level').selectOption('easy')
+  await kartPick(ann, 'kart-room-bots-level', 'easy')
   await ann.getByTestId('kart-room-bots-add').click()
   await ann.getByRole('button', { name: 'Close' }).click()
   for (const page of [ann, bob]) {

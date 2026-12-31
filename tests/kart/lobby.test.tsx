@@ -148,9 +148,10 @@ describe('the waiting room over the whole screen (2026-11-22)', () => {
     fireEvent.click(screen.getByTestId('kart-lobby-settings'))
     fireEvent.click(screen.getByTestId('kart-room-bots-add'))
     expect(onAddBot).toHaveBeenCalled()
-    const auto = screen.getByTestId('kart-lobby-auto-fullscreen') as HTMLInputElement
-    expect(auto.checked).toBe(false)
-    fireEvent.click(auto)
+    // 2026-12-31 ([prototype]): a row, ◀ On / Off ▶
+    const auto = screen.getByTestId('kart-lobby-auto-fullscreen')
+    expect(auto).toHaveAttribute('data-value', 'off')
+    fireEvent.click(screen.getByTestId('kart-lobby-auto-fullscreen-next'))
     expect(localStorage.getItem('tku-arcade.fullscreen.auto')).toBe('on')
   })
 

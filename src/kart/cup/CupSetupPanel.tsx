@@ -9,7 +9,8 @@ import { MAX_LAPS } from '../../../shared/games/kart/info.ts'
 import type { KartMessageKey } from '../../../shared/kart/i18n.ts'
 import { Button } from '../../components/Button.tsx'
 import type { MessageParams } from '../../i18n/t.ts'
-import { color, fontSize, radius, space } from '../../styles/tokens.ts'
+import { color, space } from '../../styles/tokens.ts'
+import { OptionRow, PanelFoot, PanelHead, PanelTitle, SettingRows, ThickButton, panelLook } from '../menu/SettingRows.tsx'
 import { MAX_BOTS } from '../bots/roster.ts'
 import { DIFFICULTIES, type Difficulty } from '../bots/skill.ts'
 import {
@@ -86,17 +87,17 @@ export function CupSetupPanel({ t, onCup, onClose }: CupSetupPanelProps) {
 
   return (
     <Panel aria-labelledby={`${ids}title`} data-testid="kart-cup-setup">
-      <Header>
-        <Title id={`${ids}title`} ref={title} tabIndex={-1}>
+      <PanelHead>
+        <PanelTitle id={`${ids}title`} ref={title} tabIndex={-1}>
           {t('kart.cup.title')}
-        </Title>
+        </PanelTitle>
         <Button type="button" $variant="secondary" $size="sm" onClick={onClose}>
           {t('kart.cup.close')}
         </Button>
-      </Header>
+      </PanelHead>
       {underway && (
         <Underway>
-          <Button type="button" onClick={carryOn} data-testid="kart-cup-continue">
+          <ThickButton type="button" onClick={carryOn} data-testid="kart-cup-continue">
             {next
               ? t('kart.cup.continue', {
                   cup: cupName(underway.setup.cup),
@@ -104,7 +105,7 @@ export function CupSetupPanel({ t, onCup, onClose }: CupSetupPanelProps) {
                   races: raceCount(underway),
                 })
               : t('kart.cup.continuePodium', { cup: cupName(underway.setup.cup) })}
-          </Button>
+          </ThickButton>
           {abandoning ? (
             <Confirm role="group" aria-label={t('kart.cup.abandon')}>
               <span>{t('kart.cup.abandonSure')}</span>
@@ -134,103 +135,76 @@ export function CupSetupPanel({ t, onCup, onClose }: CupSetupPanelProps) {
           )}
         </Underway>
       )}
-      <Fields>
-        <Field>
-          <span>{t('kart.cup.cup')}</span>
-          <select
-            value={setup.cup}
-            onChange={(event) => change({ cup: event.target.value as CupId })}
-            data-testid="kart-cup-cup"
-          >
-            {cups.map((cup) => (
-              <option key={cup.id} value={cup.id}>
-                {cupName(cup.id)}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Tracks aria-label={t('kart.cup.tracksOf', { cup: cupName(setup.cup) })}>
-          {cupOf(setup.cup).tracks.map((track, index) => (
-            <li key={`${track}-${index}`}>{t(`kart.course.${track}`)}</li>
-          ))}
-        </Tracks>
-        <Muted data-testid="kart-cup-best">
-          {best
-            ? t('kart.cup.best', { place: best.place, points: best.points })
-            : t('kart.cup.noBest')}
-        </Muted>
-        <Field>
-          <span>{t('kart.bots.count')}</span>
-          <select
-            value={setup.bots}
-            onChange={(event) => change({ bots: Number(event.target.value) })}
-            data-testid="kart-cup-count"
-          >
-            {COUNTS.map((count) => (
-              <option key={count} value={count}>
-                {count}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field>
-          <span>{t('kart.bots.difficulty')}</span>
-          <select
-            value={setup.difficulty}
-            onChange={(event) => change({ difficulty: event.target.value as Difficulty })}
-            data-testid="kart-cup-difficulty"
-          >
-            {DIFFICULTIES.map((one) => (
-              <option key={one} value={one}>
-                {t(`kart.bots.difficulty.${one}`)}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field>
-          <span>{t('kart.bots.mode')}</span>
-          <select
-            value={setup.mode}
-            onChange={(event) => change({ mode: event.target.value === 'race' ? 'race' : 'items' })}
-            data-testid="kart-cup-mode"
-          >
-            <option value="items">{t('kart.bots.mode.items')}</option>
-            <option value="race">{t('kart.bots.mode.race')}</option>
-          </select>
-        </Field>
-        <Field>
-          <span>{t('kart.bots.teams')}</span>
-          <select
-            value={setup.teams ?? 'solo'}
-            onChange={(event) =>
-              change({ teams: event.target.value === 'teams' ? 'teams' : 'solo' })
-            }
-            data-testid="kart-cup-teams"
-          >
-            <option value="solo">{t('kart.bots.teams.solo')}</option>
-            <option value="teams">{t('kart.bots.teams.teams')}</option>
-          </select>
-        </Field>
-        <Field>
-          <span>{t('kart.bots.laps')}</span>
-          <select
-            value={setup.laps}
-            onChange={(event) => change({ laps: Number(event.target.value) })}
-            data-testid="kart-cup-laps"
-          >
-            {LAPS.map((laps) => (
-              <option key={laps} value={laps}>
-                {laps}
-              </option>
-            ))}
-          </select>
-        </Field>
-      </Fields>
+      <SettingRows testId="kart-cup-rows">
+        <OptionRow
+          label={t('kart.cup.cup')}
+          choices={cups.map((cup) => ({ value: cup.id, label: cupName(cup.id) }))}
+          value={setup.cup}
+          onPick={(value) => change({ cup: value as CupId })}
+          testId="kart-cup-cup"
+        />
+        <OptionRow
+          label={t('kart.bots.count')}
+          list={false}
+          choices={COUNTS.map((count) => ({ value: String(count), label: String(count) }))}
+          value={String(setup.bots)}
+          onPick={(value) => change({ bots: Number(value) })}
+          testId="kart-cup-count"
+        />
+        <OptionRow
+          label={t('kart.bots.difficulty')}
+          list={false}
+          choices={DIFFICULTIES.map((one) => ({ value: one, label: t(`kart.bots.difficulty.${one}`) }))}
+          value={setup.difficulty}
+          onPick={(value) => change({ difficulty: value as Difficulty })}
+          testId="kart-cup-difficulty"
+        />
+        <OptionRow
+          label={t('kart.bots.mode')}
+          list={false}
+          choices={[
+            { value: 'items', label: t('kart.bots.mode.items') },
+            { value: 'race', label: t('kart.bots.mode.race') },
+          ]}
+          value={setup.mode}
+          onPick={(value) => change({ mode: value === 'race' ? 'race' : 'items' })}
+          testId="kart-cup-mode"
+        />
+        <OptionRow
+          label={t('kart.bots.teams')}
+          list={false}
+          choices={[
+            { value: 'solo', label: t('kart.bots.teams.solo') },
+            { value: 'teams', label: t('kart.bots.teams.teams') },
+          ]}
+          value={setup.teams ?? 'solo'}
+          onPick={(value) => change({ teams: value === 'teams' ? 'teams' : 'solo' })}
+          testId="kart-cup-teams"
+        />
+        <OptionRow
+          label={t('kart.bots.laps')}
+          list={false}
+          choices={LAPS.map((laps) => ({ value: String(laps), label: String(laps) }))}
+          value={String(setup.laps)}
+          onPick={(value) => change({ laps: Number(value) })}
+          testId="kart-cup-laps"
+        />
+      </SettingRows>
+      <Tracks aria-label={t('kart.cup.tracksOf', { cup: cupName(setup.cup) })}>
+        {cupOf(setup.cup).tracks.map((track, index) => (
+          <li key={`${track}-${index}`}>{t(`kart.course.${track}`)}</li>
+        ))}
+      </Tracks>
+      <Muted data-testid="kart-cup-best">
+        {best ? t('kart.cup.best', { place: best.place, points: best.points }) : t('kart.cup.noBest')}
+      </Muted>
       <Muted>{t('kart.cup.pointsNote')}</Muted>
       {underway && <Muted>{t('kart.cup.replaces')}</Muted>}
-      <Button type="button" onClick={start} data-testid="kart-cup-start">
-        {t('kart.cup.start')}
-      </Button>
+      <PanelFoot>
+        <ThickButton type="button" onClick={start} data-testid="kart-cup-start">
+          {t('kart.cup.start')}
+        </ThickButton>
+      </PanelFoot>
     </Panel>
   )
 }
@@ -240,31 +214,7 @@ const Panel = styled.section`
   top: 56px;
   ${OVER_TOP_ROW}
   right: ${space.sm}px;
-
-  max-height: calc(100% - 56px - ${space.sm}px);
-  width: min(380px, calc(100% - ${2 * space.sm}px));
-  overflow-y: auto;
-  display: grid;
-  align-content: start;
-  gap: ${space.md}px;
-  padding: ${space.md}px;
-  border: 1px solid ${color.border};
-  border-radius: ${radius.card}px;
-  background: ${color.surface};
-  color: ${color.text};
-  font-size: ${fontSize.sm}px;
-`
-
-const Header = styled.div`
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: ${space.sm}px;
-`
-
-const Title = styled.h2`
-  margin: 0;
-  font-size: ${fontSize.md}px;
+  ${panelLook}
 `
 
 const Underway = styled.div`
@@ -281,33 +231,22 @@ const Confirm = styled.div`
   gap: ${space.sm}px;
 `
 
-const Fields = styled.div`
-  display: grid;
-  gap: ${space.sm}px;
-`
-
-const Field = styled.label`
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: ${space.sm}px;
-  font-weight: 700;
-
-  & > select {
-    min-height: 32px;
-    min-width: 10em;
-    color: ${color.text};
-    background: ${color.sunken};
-    border: 1px solid ${color.border};
-    font: inherit;
-    font-weight: 400;
-  }
-`
-
+// The cup's tracks in racing order, on a line under its row
 const Tracks = styled.ol`
+  display: flex;
+  flex-wrap: wrap;
+  gap: ${space.xs}px ${space.lg}px;
   margin: 0;
-  padding-left: ${space.xl}px;
+  padding: 0 ${space.xl}px;
   color: ${color.muted};
+  list-style: none;
+  counter-reset: race;
+
+  & > li::before {
+    counter-increment: race;
+    content: counter(race) '. ';
+    color: ${color.accent};
+  }
 `
 
 const Muted = styled.p`

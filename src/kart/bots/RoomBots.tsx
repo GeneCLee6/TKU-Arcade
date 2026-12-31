@@ -6,11 +6,11 @@
 import { useState } from 'react'
 import styled from 'styled-components'
 import { BOT_LEVELS, type BotLevel } from '../../../shared/games/kart/bots.ts'
-import { Button } from '../../components/Button.tsx'
 import { Heading, Muted, Section } from '../../components/roomParts.ts'
 import { useT } from '../../i18n/useT.ts'
 import { randomLook } from './botLook.ts'
-import { color, space } from '../../styles/tokens.ts'
+import { space } from '../../styles/tokens.ts'
+import { OptionRow, SettingRows, ThickButton } from '../menu/SettingRows.tsx'
 
 export interface RoomBotsProps {
   /** Seats nobody holds */
@@ -32,29 +32,26 @@ export default function RoomBots({ free, onAdd, level: given, onLevel }: RoomBot
   return (
     <Section data-testid="kart-room-bots">
       <Heading>{t('games.kart.bot.title')}</Heading>
+      {/* 2026-12-31 ([prototype]): the level a big row, ◀ value ▶, as the room's other settings */}
+      <SettingRows testId="kart-room-bots-rows">
+        <OptionRow
+          label={t('games.kart.bot.level')}
+          list={false}
+          choices={BOT_LEVELS.map((one) => ({ value: one, label: t(`games.kart.bot.level.${one}`) }))}
+          value={level}
+          onPick={(value) => setLevel(value as BotLevel)}
+          testId="kart-room-bots-level"
+        />
+      </SettingRows>
       <Row>
-        <Field>
-          <span>{t('games.kart.bot.level')}</span>
-          <select
-            value={level}
-            onChange={(event) => setLevel(event.target.value as BotLevel)}
-            data-testid="kart-room-bots-level"
-          >
-            {BOT_LEVELS.map((one) => (
-              <option key={one} value={one}>
-                {t(`games.kart.bot.level.${one}`)}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Button
+        <ThickButton
           $variant="secondary"
           disabled={free <= 0}
           onClick={() => onAdd(level, randomLook())}
           data-testid="kart-room-bots-add"
         >
           {t('games.kart.bot.add')}
-        </Button>
+        </ThickButton>
       </Row>
       {free <= 0 && <Muted>{t('games.kart.bot.full')}</Muted>}
       <Muted>{t('games.kart.bot.note')}</Muted>
@@ -66,23 +63,6 @@ const Row = styled.div`
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: ${space.sm}px;
-`
-
-const Field = styled.label`
-  display: inline-flex;
-  align-items: center;
-  gap: ${space.sm}px;
-  font-weight: 700;
-
-  & > select {
-    min-height: 32px;
-    min-width: 8em;
-    color: ${color.text};
-    background: ${color.sunken};
-    border: 1px solid ${color.border};
-    font: inherit;
-    font-weight: 400;
-  }
 `

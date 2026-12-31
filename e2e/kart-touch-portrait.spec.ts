@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { kartBots } from './kartMenu.ts'
+import { kartBots, kartPick } from './kartMenu.ts'
 import { pacedClock } from './kartClock.ts'
 
 // 2026-11-22 (#100; docs/ARCHITECTURE.md §4.63): a phone held upright in an item race against the
@@ -41,12 +41,12 @@ for (const [width, height] of [
       await kartBots(page)
       const setup = page.getByTestId('kart-bots-setup')
       await expect(setup).toBeVisible()
-      await setup.getByTestId('kart-bots-track').selectOption('riverside')
-      await setup.getByTestId('kart-bots-count').selectOption('1')
-      await setup.getByTestId('kart-bots-difficulty').selectOption('easy')
-      await setup.getByTestId('kart-bots-mode').selectOption('items')
+      await kartPick(setup, 'kart-bots-track', 'riverside')
+      await kartPick(setup, 'kart-bots-count', '1')
+      await kartPick(setup, 'kart-bots-difficulty', 'easy')
+      await kartPick(setup, 'kart-bots-mode', 'items')
       // Three laps: time for the autopilot to fill its gauge and fire a charge
-      await setup.getByTestId('kart-bots-laps').selectOption('3')
+      await kartPick(setup, 'kart-bots-laps', '3')
       await setup.getByTestId('kart-bots-start').tap()
 
       await expect(page.getByTestId('kart-race')).toBeVisible({ timeout: 60_000 })

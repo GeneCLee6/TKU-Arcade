@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { kartPick } from './kartMenu.ts'
 import { joinRoom, newPerson } from './helpers.ts'
 import { pacedClock } from './kartClock.ts'
 
@@ -52,7 +53,7 @@ test('a room restarted 25 s into a race: nobody put out, the laps go on, the rac
   await joinRoom(ann, `/r/${id}?autopilot`, 'Ann')
   await joinRoom(bob, `/r/${id}?autopilot`, 'Bob')
   await ann.getByTestId('kart-lobby-settings').click()
-  await ann.getByTestId('kart-room-bots-level').selectOption('easy')
+  await kartPick(ann, 'kart-room-bots-level', 'easy')
   await ann.getByTestId('kart-room-bots-add').click()
   await ann.getByRole('button', { name: 'Close' }).click()
   for (const page of [ann, bob]) await expect(page.getByTestId('bot-member')).toHaveText(/\(CPU\)$/)

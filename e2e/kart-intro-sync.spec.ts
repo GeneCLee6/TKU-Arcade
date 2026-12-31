@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { kartPick } from './kartMenu.ts'
 import { countdownMs } from '../shared/kart/opening.ts'
 import { joinRoom, newPerson } from './helpers.ts'
 
@@ -143,7 +144,7 @@ test('two screens count 3, 2, 1 at the same moment, one of them slow', async ({ 
   await joinRoom(ann, `/r/${id}?autopilot`, 'Ann')
   await joinRoom(bob, `/r/${id}?autopilot`, 'Bob')
   await ann.getByTestId('kart-lobby-settings').click()
-  await ann.getByTestId('kart-room-bots-level').selectOption('easy')
+  await kartPick(ann, 'kart-room-bots-level', 'easy')
   // Two computer karts: four on the grid
   await ann.getByTestId('kart-room-bots-add').click()
   await ann.getByTestId('kart-room-bots-add').click()

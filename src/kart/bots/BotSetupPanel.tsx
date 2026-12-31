@@ -9,7 +9,8 @@ import { trackMeta } from '../../../shared/kart/meta.ts'
 import { ALL_RACE_TRACK_IDS, type AnyRaceTrackId } from '../../../shared/kart/tracks/list.ts'
 import { Button } from '../../components/Button.tsx'
 import type { MessageParams } from '../../i18n/t.ts'
-import { color, fontSize, radius, space } from '../../styles/tokens.ts'
+import { color, space } from '../../styles/tokens.ts'
+import { OptionRow, PanelFoot, PanelHead, PanelTitle, SettingRows, ThickButton, panelLook } from '../menu/SettingRows.tsx'
 import { MAX_BOTS } from './roster.ts'
 import { loadBotSetup, saveBotSetup, type BotSetup } from './setup.ts'
 import { DIFFICULTIES, type Difficulty } from './skill.ts'
@@ -50,129 +51,102 @@ export function BotSetupPanel({ t, onStart, onClose, custom, onGrandPrix }: BotS
     onStart(setup)
   }
 
+  const tracks = [
+    ...(custom ? [{ value: 'custom', label: custom.name }] : []),
+    ...ALL_RACE_TRACK_IDS.map((id) => ({ value: id, label: t(`kart.course.${id}`) })),
+  ]
+  const meta = setup.track !== 'custom' ? trackMeta(setup.track) : undefined
+  // 2026-12-31 ([prototype], the main menu's style): a row a setting, ◀ value ▶
   return (
     <Panel aria-labelledby={`${ids}title`} data-testid="kart-bots-setup">
-      <Header>
-        <Title id={`${ids}title`} ref={title} tabIndex={-1}>
+      <PanelHead>
+        <PanelTitle id={`${ids}title`} ref={title} tabIndex={-1}>
           {t('kart.bots.title')}
-        </Title>
+        </PanelTitle>
         <Button type="button" $variant="secondary" $size="sm" onClick={onClose}>
           {t('kart.bots.close')}
         </Button>
-      </Header>
-      {onGrandPrix && (
-        <Button
-          type="button"
-          $variant="secondary"
-          onClick={onGrandPrix}
-          data-testid="kart-cup-open"
-        >
-          {t('kart.cup.open')}
-        </Button>
-      )}
-      <Fields>
-        <Field>
-          <span>{t('kart.bots.track')}</span>
-          <select
-            value={setup.track}
-            onChange={(event) =>
-              change(
-                event.target.value === 'custom' && custom
-                  ? { track: 'custom', custom: custom.code }
-                  : { track: event.target.value as AnyRaceTrackId, custom: undefined },
-              )
-            }
-            data-testid="kart-bots-track"
-          >
-            {custom && <option value="custom">{custom.name}</option>}
-            {ALL_RACE_TRACK_IDS.map((id) => (
-              <option key={id} value={id}>
-                {t(`kart.course.${id}`)}
-              </option>
-            ))}
-          </select>
-        </Field>
-        {setup.track !== 'custom' && trackMeta(setup.track) && (
-          // 2026-11-21 (docs/KART-META.md): the track's quickest three, the flagship aside
-          <Note data-testid="kart-bots-track-meta">
-            {t('kart.meta.line', {
-              karts: trackMeta(setup.track)!
-                .podium.map((one) => t(`kart.body.${one}`))
-                .join(' · '),
-            })}
-          </Note>
-        )}
-        <Field>
-          <span>{t('kart.bots.count')}</span>
-          <select
-            value={setup.bots}
-            onChange={(event) => change({ bots: Number(event.target.value) })}
-            data-testid="kart-bots-count"
-          >
-            {COUNTS.map((count) => (
-              <option key={count} value={count}>
-                {count}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field>
-          <span>{t('kart.bots.difficulty')}</span>
-          <select
-            value={setup.difficulty}
-            onChange={(event) => change({ difficulty: event.target.value as Difficulty })}
-            data-testid="kart-bots-difficulty"
-          >
-            {DIFFICULTIES.map((one) => (
-              <option key={one} value={one}>
-                {t(`kart.bots.difficulty.${one}`)}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field>
-          <span>{t('kart.bots.mode')}</span>
-          <select
-            value={setup.mode}
-            onChange={(event) => change({ mode: event.target.value === 'race' ? 'race' : 'items' })}
-            data-testid="kart-bots-mode"
-          >
-            <option value="items">{t('kart.bots.mode.items')}</option>
-            <option value="race">{t('kart.bots.mode.race')}</option>
-          </select>
-        </Field>
-        <Field>
-          <span>{t('kart.bots.teams')}</span>
-          <select
-            value={setup.teams ?? 'solo'}
-            onChange={(event) =>
-              change({ teams: event.target.value === 'teams' ? 'teams' : 'solo' })
-            }
-            data-testid="kart-bots-teams"
-          >
-            <option value="solo">{t('kart.bots.teams.solo')}</option>
-            <option value="teams">{t('kart.bots.teams.teams')}</option>
-          </select>
-        </Field>
-        <Field>
-          <span>{t('kart.bots.laps')}</span>
-          <select
-            value={setup.laps}
-            onChange={(event) => change({ laps: Number(event.target.value) })}
-            data-testid="kart-bots-laps"
-          >
-            {LAPS.map((laps) => (
-              <option key={laps} value={laps}>
-                {laps}
-              </option>
-            ))}
-          </select>
-        </Field>
-      </Fields>
+      </PanelHead>
+      <SettingRows testId="kart-bots-rows">
+        <OptionRow
+          label={t('kart.bots.track')}
+          note={
+            meta && (
+              // 2026-11-21 (docs/KART-META.md): the track's quickest three, the flagship aside
+              <span data-testid="kart-bots-track-meta">
+                {t('kart.meta.line', { karts: meta.podium.map((one) => t(`kart.body.${one}`)).join(' · ') })}
+              </span>
+            )
+          }
+          choices={tracks}
+          value={setup.track}
+          onPick={(value) =>
+            change(
+              value === 'custom' && custom
+                ? { track: 'custom', custom: custom.code }
+                : { track: value as AnyRaceTrackId, custom: undefined },
+            )
+          }
+          testId="kart-bots-track"
+        />
+        <OptionRow
+          label={t('kart.bots.count')}
+          list={false}
+          choices={COUNTS.map((count) => ({ value: String(count), label: String(count) }))}
+          value={String(setup.bots)}
+          onPick={(value) => change({ bots: Number(value) })}
+          testId="kart-bots-count"
+        />
+        <OptionRow
+          label={t('kart.bots.difficulty')}
+          list={false}
+          choices={DIFFICULTIES.map((one) => ({ value: one, label: t(`kart.bots.difficulty.${one}`) }))}
+          value={setup.difficulty}
+          onPick={(value) => change({ difficulty: value as Difficulty })}
+          testId="kart-bots-difficulty"
+        />
+        <OptionRow
+          label={t('kart.bots.mode')}
+          list={false}
+          choices={[
+            { value: 'items', label: t('kart.bots.mode.items') },
+            { value: 'race', label: t('kart.bots.mode.race') },
+          ]}
+          value={setup.mode}
+          onPick={(value) => change({ mode: value === 'race' ? 'race' : 'items' })}
+          testId="kart-bots-mode"
+        />
+        <OptionRow
+          label={t('kart.bots.teams')}
+          list={false}
+          choices={[
+            { value: 'solo', label: t('kart.bots.teams.solo') },
+            { value: 'teams', label: t('kart.bots.teams.teams') },
+          ]}
+          value={setup.teams ?? 'solo'}
+          onPick={(value) => change({ teams: value === 'teams' ? 'teams' : 'solo' })}
+          testId="kart-bots-teams"
+        />
+        <OptionRow
+          label={t('kart.bots.laps')}
+          list={false}
+          choices={LAPS.map((laps) => ({ value: String(laps), label: String(laps) }))}
+          value={String(setup.laps)}
+          onPick={(value) => change({ laps: Number(value) })}
+          testId="kart-bots-laps"
+        />
+      </SettingRows>
       <Note>{t('kart.bots.note')}</Note>
-      <Button type="button" onClick={start} data-testid="kart-bots-start">
-        {t('kart.bots.start')}
-      </Button>
+      <PanelFoot>
+        {onGrandPrix && (
+          <ThickButton type="button" $variant="secondary" onClick={onGrandPrix} data-testid="kart-cup-open">
+            {t('kart.cup.open')}
+          </ThickButton>
+        )}
+        <ThickButton type="button" onClick={start} data-testid="kart-bots-start">
+          {t('kart.bots.start')}
+        </ThickButton>
+      </PanelFoot>
     </Panel>
   )
 }
@@ -182,54 +156,7 @@ const Panel = styled.section`
   top: 56px;
   ${OVER_TOP_ROW}
   right: ${space.sm}px;
-
-  max-height: calc(100% - 56px - ${space.sm}px);
-  width: min(360px, calc(100% - ${2 * space.sm}px));
-  overflow-y: auto;
-  display: grid;
-  align-content: start;
-  gap: ${space.md}px;
-  padding: ${space.md}px;
-  border: 1px solid ${color.border};
-  border-radius: ${radius.card}px;
-  background: ${color.surface};
-  color: ${color.text};
-  font-size: ${fontSize.sm}px;
-`
-
-const Header = styled.div`
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: ${space.sm}px;
-`
-
-const Title = styled.h2`
-  margin: 0;
-  font-size: ${fontSize.md}px;
-`
-
-const Fields = styled.div`
-  display: grid;
-  gap: ${space.sm}px;
-`
-
-const Field = styled.label`
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: ${space.sm}px;
-  font-weight: 700;
-
-  & > select {
-    min-height: 32px;
-    min-width: 10em;
-    color: ${color.text};
-    background: ${color.sunken};
-    border: 1px solid ${color.border};
-    font: inherit;
-    font-weight: 400;
-  }
+  ${panelLook}
 `
 
 const Note = styled.p`

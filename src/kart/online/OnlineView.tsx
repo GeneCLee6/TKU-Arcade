@@ -13,6 +13,8 @@ import { ALL_RACE_TRACK_IDS, type AnyRaceTrackId } from '../../../shared/kart/tr
 import { MAX_PASSWORD_CHARS, normalizePassword, type RoomListing } from '../../../shared/protocol.ts'
 import { MAX_ROOM_NAME_CHARS, normalizeRoomName, roomNameIssue } from '../../../shared/roomName.ts'
 import { Button } from '../../components/Button.tsx'
+import { SegmentedSwitch } from '../../components/SegmentedSwitch.tsx'
+import { OptionRow, SettingRows, ThickButton } from '../menu/SettingRows.tsx'
 import { registerMessages, type MessageParams } from '../../i18n/t.ts'
 import { useT } from '../../i18n/useT.ts'
 import { readNickname } from '../../lib/nickname.ts'
@@ -137,7 +139,7 @@ export default function OnlineView({ onExit }: { onExit: () => void }) {
   const list = useKartRooms()
   const [weekly] = useState<AnyRaceTrackId>(() => weeklyTrack(Date.now()))
   const nick = readNickname()
-  const ids = { bots: useId(), level: useId(), show: useId(), mode: useId(), locked: useId() }
+  const ids = { locked: useId() }
 
   const [busy, setBusy] = useState<'quick' | 'create' | null>(null)
   const [problem, setProblem] = useState<RoomFailure | null>(null)
@@ -180,47 +182,37 @@ export default function OnlineView({ onExit }: { onExit: () => void }) {
           <Tile $primary aria-labelledby="kart-online-quick-title">
             <TileTitle id="kart-online-quick-title">{t('kart.online.quick.title')}</TileTitle>
             <Note>{t('kart.online.quick.note')}</Note>
-            <Fields>
-              <Field>
-                <label htmlFor={ids.bots}>{t('kart.online.quick.bots')}</label>
-                <select
-                  id={ids.bots}
-                  value={botCount}
-                  onChange={(event) => setBotCount(Number(event.target.value))}
-                  data-testid="kart-online-quick-bots"
-                >
-                  {BOT_COUNTS.map((count) => (
-                    <option key={count} value={count}>
-                      {count === 0 ? t('kart.online.quick.botsNone') : t('kart.online.quick.botsCount', { count })}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+            <SettingRows testId="kart-online-quick-rows">
+              <OptionRow
+                label={t('kart.online.quick.bots')}
+                list={false}
+                choices={BOT_COUNTS.map((count) => ({
+                  value: String(count),
+                  label: count === 0 ? t('kart.online.quick.botsNone') : t('kart.online.quick.botsCount', { count }),
+                }))}
+                value={String(botCount)}
+                onPick={(value) => setBotCount(Number(value))}
+                testId="kart-online-quick-bots"
+              />
               {botCount > 0 && (
-                <Field>
-                  <label htmlFor={ids.level}>{t('kart.online.quick.level')}</label>
-                  <select
-                    id={ids.level}
-                    value={botLevel}
-                    onChange={(event) => setBotLevel(event.target.value as BotLevel)}
-                  >
-                    {BOT_LEVELS.map((level) => (
-                      <option key={level} value={level}>
-                        {t(`kart.bots.difficulty.${level}`)}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
+                <OptionRow
+                  label={t('kart.online.quick.level')}
+                  list={false}
+                  choices={BOT_LEVELS.map((level) => ({ value: level, label: t(`kart.bots.difficulty.${level}`) }))}
+                  value={botLevel}
+                  onPick={(value) => setBotLevel(value as BotLevel)}
+                  testId="kart-online-quick-level"
+                />
               )}
-            </Fields>
-            <Button
+            </SettingRows>
+            <ThickButton
               type="button"
               disabled={busy !== null}
               onClick={() => void goQuick()}
               data-testid="kart-online-quick"
             >
               {busy === 'quick' ? t('kart.online.quick.going') : t('kart.online.quick.go')}
-            </Button>
+            </ThickButton>
           </Tile>
 
           <Tile aria-labelledby="kart-online-create-title">
@@ -248,7 +240,7 @@ export default function OnlineView({ onExit }: { onExit: () => void }) {
                 }}
               />
             ) : (
-              <Button
+              <ThickButton
                 type="button"
                 $variant="secondary"
                 disabled={busy !== null}
@@ -256,7 +248,7 @@ export default function OnlineView({ onExit }: { onExit: () => void }) {
                 data-testid="kart-online-create-open"
               >
                 {t('kart.online.create.open')}
-              </Button>
+              </ThickButton>
             )}
           </Tile>
         </Actions>
@@ -278,34 +270,26 @@ export default function OnlineView({ onExit }: { onExit: () => void }) {
         </ListHead>
 
         <Filters>
-          <Chips role="radiogroup" aria-label={t('kart.online.filter.label')}>
-            {(['all', 'open', 'live'] as ShowFilter[]).map((show) => (
-              <Chip
-                key={show}
-                type="button"
-                role="radio"
-                aria-checked={filters.show === show}
-                $on={filters.show === show}
-                onClick={() => setFilters((now) => ({ ...now, show }))}
-                data-testid={`kart-online-show-${show}`}
-              >
-                {t(`kart.online.filter.${show}`)}
-              </Chip>
-            ))}
-          </Chips>
-          <Field $inline>
-            <label htmlFor={ids.mode}>{t('kart.online.filter.mode')}</label>
-            <select
-              id={ids.mode}
-              value={filters.mode ?? ''}
-              onChange={(event) => setFilters((now) => ({ ...now, mode: event.target.value || null }))}
-              data-testid="kart-online-mode"
-            >
-              <option value="">{t('kart.online.filter.anyMode')}</option>
-              <option value="items">{t('kart.online.mode.items')}</option>
-              <option value="race">{t('kart.online.mode.race')}</option>
-            </select>
-          </Field>
+          {/* 2026-12-31 ([prototype]): the site's segmented switches */}
+          <SegmentedSwitch
+            label={t('kart.online.filter.label')}
+            options={(['all', 'open', 'live'] as ShowFilter[]).map((show) => ({
+              value: show,
+              label: t(`kart.online.filter.${show}`),
+            }))}
+            value={filters.show}
+            onChange={(show) => setFilters((now) => ({ ...now, show }))}
+          />
+          <SegmentedSwitch
+            label={t('kart.online.filter.mode')}
+            options={[
+              { value: 'any', label: t('kart.online.filter.anyMode') },
+              { value: 'items', label: t('kart.online.mode.items') },
+              { value: 'race', label: t('kart.online.mode.race') },
+            ]}
+            value={filters.mode ?? 'any'}
+            onChange={(mode) => setFilters((now) => ({ ...now, mode: mode === 'any' ? null : mode }))}
+          />
           <Check>
             <input
               id={ids.locked}
@@ -387,16 +371,15 @@ function RoomRow({ t, room, onGo }: { t: T; room: RoomListing; onGo: () => void 
         </Small>
       </People>
       <Go>
-        <Button
+        <ThickButton
           type="button"
-          $size="sm"
           $variant={watch ? 'secondary' : 'primary'}
           onClick={onGo}
           aria-label={t(watch ? 'kart.online.room.watchOf' : 'kart.online.room.joinOf', { room: title })}
           data-testid="kart-online-go"
         >
           {watch ? t('kart.online.room.watch') : t('kart.online.room.join')}
-        </Button>
+        </ThickButton>
       </Go>
     </Row>
   )
@@ -748,27 +731,7 @@ const Filters = styled.div`
   align-items: center;
 `
 
-const Chips = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  gap: ${space.xs}px;
-`
 
-const Chip = styled.button<{ $on: boolean }>`
-  ${(p) => ticker(p.$on ? color.accent : color.raised, 6)}
-  min-height: 32px;
-  padding: 0 ${space.md}px;
-  border: 0;
-  color: ${(p) => (p.$on ? color.onAccent : color.text)};
-  font: inherit;
-  font-size: ${fontSize.sm}px;
-  font-weight: 700;
-  cursor: pointer;
-
-  @media (pointer: coarse) {
-    min-height: 44px;
-  }
-`
 
 const Status = styled.p`
   margin: 0;
@@ -790,7 +753,7 @@ const columns = css`
 
 const Rooms = styled.ul`
   display: grid;
-  gap: 2px;
+  gap: ${space.sm}px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -799,11 +762,19 @@ const Rooms = styled.ul`
 const stateFill = (state: string) =>
   state === 'racing' ? color.magenta : state === 'open' ? color.success : color.muted
 
+// 2026-12-31 ([prototype]): a room a big row, as the main menu's settings
 const Row = styled.li<{ $state: string }>`
   ${columns}
-  padding: ${space.sm}px;
-  background: ${color.raised};
-  border-left: 3px solid ${(p) => stateFill(p.$state)};
+  min-height: 84px;
+  padding: ${space.sm}px ${space.lg}px;
+  background: ${color.panel};
+  border-left: 4px solid ${(p) => stateFill(p.$state)};
+  font-size: ${fontSize.md}px;
+
+  &:focus-within {
+    outline: 3px solid ${color.magenta};
+    outline-offset: 2px;
+  }
 `
 
 const StatePill = styled.span<{ $state: string }>`

@@ -309,13 +309,17 @@ describe('the cup’s screens', () => {
     const onCup = vi.fn()
     render(<CupSetupPanel t={en} onCup={onCup} onClose={vi.fn()} />)
     // The test cup is not on offer without the tests' autopilot
+    // 2026-12-31 ([prototype]): rows, the cup's list opened from its value, the count stepped
+    fireEvent.click(screen.getByTestId('kart-cup-cup-value'))
     expect(
-      within(screen.getByTestId('kart-cup-cup'))
+      within(screen.getByTestId('kart-cup-cup-choices'))
         .getAllByRole('option')
-        .map((option) => option.getAttribute('value')),
+        .map((option) => option.getAttribute('data-value')),
     ).toEqual(['ebb', 'hill', 'rivermouth', 'flood', 'backstreet', 'reverse', 'season2'])
-    fireEvent.change(screen.getByTestId('kart-cup-cup'), { target: { value: 'rivermouth' } })
-    fireEvent.change(screen.getByTestId('kart-cup-count'), { target: { value: '7' } })
+    fireEvent.click(within(screen.getByTestId('kart-cup-cup-choices')).getByRole('option', { name: /Rivermouth/ }))
+    while (screen.getByTestId('kart-cup-count').getAttribute('data-value') !== '7') {
+      fireEvent.click(screen.getByTestId('kart-cup-count-next'))
+    }
     fireEvent.click(screen.getByTestId('kart-cup-start'))
     const run = onCup.mock.calls[0]![0] as CupRun
     expect(run.setup).toMatchObject({ cup: 'rivermouth', bots: 7 })

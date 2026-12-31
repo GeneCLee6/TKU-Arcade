@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { kartBots, kartGo, kartSettings, kartPick } from './kartMenu.ts'
+import { kartBots, kartChoices, kartGo, kartPick, kartSettings } from './kartMenu.ts'
 import { pacedClock } from './kartClock.ts'
 
 // 2026-11-19 (docs/ARCHITECTURE.md §4.38, docs/KART-FEEL.md §11): the two tracks to learn by heart.
@@ -74,15 +74,15 @@ test('the race against the computer and the Backstreet Cup offer the two tracks'
   await kartBots(page)
   const setup = page.getByTestId('kart-bots-setup')
   await expect(setup).toBeVisible()
+  const tracks = await kartChoices(setup, 'kart-bots-track')
   for (const [id, name] of TRACKS) {
-    await expect(setup.getByTestId('kart-bots-track').locator(`option[value="${id}"]`)).toHaveText(
-      name,
-    )
+    await expect(tracks.and(setup.locator(`[data-value="${id}"]`))).toHaveText(name)
   }
+  await setup.getByTestId('kart-bots-track-value').click()
   await page.getByTestId('kart-cup-open').click()
   const cup = page.getByTestId('kart-cup-setup')
   await expect(cup).toBeVisible()
-  await cup.getByTestId('kart-cup-cup').selectOption('backstreet')
+  await kartPick(cup, 'kart-cup-cup', 'backstreet')
   await expect(cup.getByRole('listitem')).toHaveText([
     'Danhai Night Circuit',
     'Wharf Warehouses',

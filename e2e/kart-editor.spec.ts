@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { kartGo, kartSettings, toKartMenu } from './kartMenu.ts'
+import { kartGo, kartPick, kartSettings, toKartMenu } from './kartMenu.ts'
 import { joinRoom, newPerson } from './helpers.ts'
 import { pacedClock } from './kartClock.ts'
 
@@ -101,7 +101,7 @@ test('a race room on a track from the editor: pasted by the host, raced by two',
   // (2026-11-22: the room's options are in the waiting room's Room settings)
   await ann.getByTestId('kart-lobby-settings').click()
   await bob.getByTestId('kart-lobby-settings').click()
-  await ann.getByRole('combobox', { name: 'Track' }).selectOption('custom')
+  await kartPick(ann, 'kart-room-track', 'custom')
   await ann.getByTestId('kart-custom-paste').fill('https://example.com/kart?custom=nope')
   await ann.getByTestId('kart-custom-use').click()
   await expect(ann.getByText('That is not a working track link.')).toBeVisible()

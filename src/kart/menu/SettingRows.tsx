@@ -5,10 +5,22 @@
 // opens whole by Enter or a click on its value, to pick one at once.
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import styled, { css } from 'styled-components'
+import { KART_PAGES_MESSAGES } from '../../../shared/kart/i18n.pages.ts'
+import type { KartMessageKey } from '../../../shared/kart/i18n.ts'
+import { Button } from '../../components/Button.tsx'
+import { registerMessages, type MessageParams } from '../../i18n/t.ts'
+import { useT } from '../../i18n/useT.ts'
 import { Link } from '../../lib/router.tsx'
 import { clippedFill, displayType, monoType } from '../../styles/esports.ts'
 import { color, fontSize, space } from '../../styles/tokens.ts'
-import { cutClip } from '../ui/broadcast.ts'
+import { broadcastSolid, cutClip } from '../ui/broadcast.ts'
+
+// 2026-12-31: the words of every screen in this style beyond their own, with the rows
+registerMessages(KART_PAGES_MESSAGES)
+
+type KartT = (key: KartMessageKey, params?: MessageParams) => string
+/** The kart's words, as the rows' screens say them */
+export const useKartT = (): KartT => useT() as unknown as KartT
 
 export interface Choice {
   readonly value: string
@@ -34,9 +46,11 @@ function onRowsKey(event: KeyboardEvent<HTMLElement>) {
     event.preventDefault()
     moveRow(target, event.key === 'ArrowUp' ? -1 : 1)
   } else if (event.key === 'Escape') {
-    event.preventDefault()
+    // In the main menu, back to its modes; in a panel, the panel's own Esc closes it
     const menu = target.closest('[data-testid="kart-main-menu"]')
-    menu?.querySelector<HTMLElement>('[data-mode][aria-pressed="true"]')?.focus()
+    if (!menu) return
+    event.preventDefault()
+    menu.querySelector<HTMLElement>('[data-mode][aria-pressed="true"]')?.focus()
   } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'Enter') {
     // A row's own handler has had them; the menu's (the track, Go) must not
   } else {
@@ -73,12 +87,15 @@ export function OptionRow({
   value: string
   onPick: (value: string) => void
   testId: string
-  /** The arrows' names, for screen readers */
-  prev: string
-  next: string
+  /** The arrows' names, for screen readers (by default "Previous: label", "Next: label") */
+  prev?: string
+  next?: string
   /** Whether Enter and a click open the whole list (false: they step, as for a few values) */
   list?: boolean
 }) {
+  const t = useKartT()
+  prev ??= t('kart.pages.prev', { label })
+  next ??= t('kart.pages.next', { label })
   const [open, setOpen] = useState(false)
   const listId = useId()
   const listRef = useRef<HTMLDivElement>(null)
@@ -142,6 +159,7 @@ export function OptionRow({
       aria-label={`${label}: ${now?.label ?? ''}`}
       data-testid={testId}
       data-value={now?.value}
+      data-list={list ? '' : undefined}
       onKeyDown={onKey}
       onClick={(event) => {
         // A click on the row's name does what its value does; its buttons do their own
@@ -257,6 +275,134 @@ export function InfoRow({ label, value, valueTestId }: { label: string; value: s
   )
 }
 
+/** A row whose control is its own (a slider, a box to type in, key caps): its name, then it */
+export function ControlRow({
+  label,
+  note,
+  children,
+  testId,
+}: {
+  label: ReactNode
+  note?: ReactNode
+  children: ReactNode
+  testId?: string
+}) {
+  return (
+    <RowBox
+      data-row=""
+      tabIndex={-1}
+      data-testid={testId}
+      onKeyDown={(event) => {
+        // Enter on the row: into its control
+        if (event.key === 'Enter' && event.target === event.currentTarget) {
+          event.preventDefault()
+          event.currentTarget.querySelector<HTMLElement>('input, select, textarea, button')?.focus()
+        }
+      }}
+    >
+      <RowLine>
+        <RowName>
+          {label}
+          {note && <RowNote>{note}</RowNote>}
+        </RowName>
+        <ControlBox>{children}</ControlBox>
+      </RowLine>
+    </RowBox>
+  )
+}
+
+/** A yes or no as a row: ◀ On / Off ▶, a click on it or ← → turns it over */
+export function OnOffRow({
+  label,
+  note,
+  on,
+  onChange,
+  testId,
+}: {
+  label: string
+  note?: ReactNode
+  on: boolean
+  onChange: (on: boolean) => void
+  testId: string
+}) {
+  const t = useKartT()
+  return (
+    <OptionRow
+      label={label}
+      note={note}
+      list={false}
+      choices={[
+        { value: 'on', label: t('kart.pages.on') },
+        { value: 'off', label: t('kart.pages.off') },
+      ]}
+      value={on ? 'on' : 'off'}
+      onPick={(value) => onChange(value === 'on')}
+      testId={testId}
+    />
+  )
+}
+
+/** The big buttons of these screens (Go, Race again, Join): the main menu's Go, as thick */
+export const ThickButton = styled(Button)`
+  min-width: 200px;
+  min-height: 64px;
+  padding: 0 ${space.xl}px;
+  font-size: clamp(20px, 1.6vw, 28px);
+
+  ${(p) =>
+    (p.$variant ?? 'primary') === 'primary' &&
+    css`
+      box-shadow: 0 0 24px color-mix(in srgb, ${color.accent} 35%, transparent);
+    `}
+`
+
+/**
+ * A panel in these screens' style (the race against the computer, the Grand Prix, the tuning, the
+ * keys, the touch controls): square cut corners, solid, wide, its rows big
+ */
+export const panelLook = css`
+  ${broadcastSolid}
+  display: grid;
+  align-content: start;
+  gap: ${space.md}px;
+  width: min(760px, calc(100% - ${2 * space.sm}px));
+  max-height: calc(100% - 56px - ${space.sm}px);
+  overflow-y: auto;
+  padding: ${space.xl}px;
+  border: 0;
+  border-radius: 0;
+  color: ${color.text};
+  font-size: ${fontSize.md}px;
+
+  @media (max-width: 899px) {
+    padding: ${space.md}px;
+  }
+`
+
+/** A panel's head: its title big on the left, its close on the right */
+export const PanelHead = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: ${space.md}px;
+`
+
+export const PanelTitle = styled.h2`
+  ${displayType}
+  margin: 0;
+  font-size: clamp(28px, 2.4vw, 44px);
+  text-shadow: 0 0 18px color-mix(in srgb, ${color.accent} 40%, transparent);
+`
+
+/** A panel's own buttons at its foot, the big one last */
+export const PanelFoot = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: ${space.md}px;
+`
+
 /** A few words over a group of rows */
 export const RowsTitle = styled.h3`
   ${monoType}
@@ -327,7 +473,10 @@ const RowLink = styled(Link)`
   ${rowLook}
 `
 
+// A container (2026-12-31): its value and its slider sized by the row, so that a narrow panel's
+// rows (touch, the waiting room's dialog) keep room for their names
 const RowLine = styled.div`
+  container-type: inline-size;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -339,6 +488,8 @@ const RowName = styled.span`
   ${displayType}
   display: grid;
   gap: 2px;
+  flex: 1 1 0;
+  min-width: 0;
   font-size: clamp(20px, 1.6vw, 28px);
   line-height: 1.1;
 `
@@ -353,7 +504,22 @@ const RowNote = styled.span`
   color: ${color.muted};
 `
 
+const ControlBox = styled.span`
+  display: flex;
+  align-items: center;
+  gap: ${space.sm}px;
+  font-size: ${fontSize.md}px;
+
+  flex: none;
+
+  input[type='range'] {
+    width: clamp(100px, 40cqi, 300px);
+    accent-color: ${color.accent};
+  }
+`
+
 const RowValueBox = styled.span`
+  flex: none;
   display: flex;
   align-items: center;
   gap: ${space.xs}px;
@@ -377,7 +543,7 @@ const Arrow = styled.button`
 
 const RowValue = styled.button`
   ${displayType}
-  min-width: clamp(160px, 16vw, 300px);
+  min-width: clamp(100px, min(16vw, 40cqi), 300px);
   padding: 0 ${space.sm}px;
   border: 0;
   background: transparent;

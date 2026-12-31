@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { kartBots } from './kartMenu.ts'
+import { kartBots, kartPick } from './kartMenu.ts'
 import { pacedClock } from './kartClock.ts'
 
 // The Grand Prix (owner 2026-11-17; docs/ARCHITECTURE.md §4.24): /kart's menu (through the race
@@ -26,11 +26,11 @@ test('a one-race cup from the menu to the podium, kept across reloads', async ({
   await page.getByTestId('kart-cup-open').click()
   const setup = page.getByTestId('kart-cup-setup')
   await expect(setup).toBeVisible()
-  await setup.getByTestId('kart-cup-cup').selectOption('sprint')
-  await setup.getByTestId('kart-cup-count').selectOption('1')
-  await setup.getByTestId('kart-cup-difficulty').selectOption('easy')
-  await setup.getByTestId('kart-cup-mode').selectOption('race')
-  await setup.getByTestId('kart-cup-laps').selectOption('1')
+  await kartPick(setup, 'kart-cup-cup', 'sprint')
+  await kartPick(setup, 'kart-cup-count', '1')
+  await kartPick(setup, 'kart-cup-difficulty', 'easy')
+  await kartPick(setup, 'kart-cup-mode', 'race')
+  await kartPick(setup, 'kart-cup-laps', '1')
   await expect(setup.getByTestId('kart-cup-best')).toHaveText('Not won a place yet')
   await setup.getByTestId('kart-cup-start').click()
 
@@ -69,7 +69,7 @@ test('a one-race cup from the menu to the podium, kept across reloads', async ({
   await expect(page.locator('canvas[data-engine]')).toBeVisible({ timeout: 30_000 })
   await kartBots(page)
   await page.getByTestId('kart-cup-open').click()
-  await setup.getByTestId('kart-cup-cup').selectOption('sprint')
+  await kartPick(setup, 'kart-cup-cup', 'sprint')
   await expect(setup.getByTestId('kart-cup-best')).toHaveText(
     /^Your best: place [12], [35] points$/,
   )
