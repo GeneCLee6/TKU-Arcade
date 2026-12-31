@@ -23,10 +23,12 @@ import { forgetRoomPassword, keepRoomPassword, readRoomPassword } from '../../li
 import { displayType, monoType, SLANT } from '../../styles/esports.ts'
 import { color, fontSize, gameHue, seatColor, space } from '../../styles/tokens.ts'
 import { Avatar } from '../Avatar.tsx'
+import { Dialog } from '../Dialog.tsx'
 import { DissolveButton } from '../HostControls.tsx'
 import { MemberEntry } from '../MemberEntry.tsx'
 import { OptionsForm } from '../OptionsForm.tsx'
 import { QrCode } from '../QrCode.tsx'
+import { LoadingState } from '../States.tsx'
 import { useToast } from '../useToast.ts'
 import type { WaitingRoomProps } from '../WaitingRoom.tsx'
 import { Hint, HintKeys, HintNote, Hints, Key } from './hints.ts'
@@ -82,6 +84,8 @@ export default function ConsoleWaiting({
   const grid = useRef<HTMLUListElement>(null)
   const screen = useRef<HTMLDivElement>(null)
   const noteId = useId()
+  const [focusHint, setFocusHint] = useState<string | null>(null)
+  const [hoverHint, setHoverHint] = useState<string | null>(null)
 
   const seatAt = (seat: number) => grid.current?.querySelector<HTMLElement>(`[data-console-seat="${seat}"]`)
   const choose = (seat: number, focus: boolean) => {
@@ -155,7 +159,14 @@ export default function ConsoleWaiting({
       data-testid="console-waiting"
       style={{ '--hue': gameHue(room.gameId) } as CSSProperties}
     >
-      <Rules aria-labelledby="console-rules">
+      <Rules
+        aria-labelledby="console-rules"
+        // A row's meaning in the hint bar while it is chosen: focused, or under the pointer
+        onFocus={(event) => setFocusHint(hintOf(event.target))}
+        onBlur={() => setFocusHint(null)}
+        onPointerOver={(event) => setHoverHint(hintOf(event.target))}
+        onPointerLeave={() => setHoverHint(null)}
+      >
         <PanelTitle id="console-rules">{t('room.setup.heading')}</PanelTitle>
         <RuleRows room={room} isHost={isHost} onSetGame={onSetGame} onSetOptions={onSetOptions} />
 
@@ -165,24 +176,11 @@ export default function ConsoleWaiting({
           locked={room.locked === true}
           onSet={isHost ? onSetPublic : undefined}
         />
-        {(isHost || room.locked === true) && (
-          <Suspense>
-            <RoomPasswordSetting
-              locked={room.locked === true}
-              known={room.locked === true ? readRoomPassword(roomId) : null}
-              onSet={
-                isHost && onSetPassword
-                  ? (password) => {
-                      // Kept for this browser: the room itself only has the hash to show
-                      if (password === null) forgetRoomPassword(roomId)
-                      else keepRoomPassword(roomId, password)
-                      onSetPassword(password)
-                    }
-                  : undefined
-              }
-            />
-          </Suspense>
-        )}
+        <PasswordRow
+          roomId={roomId}
+          locked={room.locked === true}
+          onSet={isHost ? onSetPassword : undefined}
+        />
         {computer && (
           <ValueRow
             label={t('console.waiting.botLevel')}
@@ -352,7 +350,8 @@ export default function ConsoleWaiting({
             {t('chat.heading')}
           </Hint>
         </HintKeys>
-        <HintNote id={noteId}>{note}</HintNote>
+        <HintNote>{hoverHint ?? focusHint ?? note}</HintNote>
+        <Unseen id={noteId}>{note}</Unseen>
       </Foot>
 
       {/* Last, a div: the side column the room's checks look for (e2e/app-shell.spec.ts) */}
@@ -460,6 +459,7 @@ function OptionRow({
           <ValueRow
             label={label}
             value={choice ? t(choice.labelKey as TextKey) : String(value)}
+            hint={choice?.hintKey ? t(choice.hintKey as TextKey) : undefined}
             onStep={
               onPick &&
               ((by) => {
@@ -468,7 +468,7 @@ function OptionRow({
               })
             }
           />
-          {choice?.hintKey && <RowHint>{t(choice.hintKey as TextKey)}</RowHint>}
+
         </>
       )
     }
@@ -499,7 +499,6 @@ function Visibility({
   onSet?: (value: boolean) => void
 }) {
   const t = useT()
-  const hintId = useId()
   const text = !isPublic
     ? t('room.visibility.private')
     : locked
@@ -512,10 +511,69 @@ function Visibility({
         value={t(isPublic ? 'console.listed.on' : 'console.listed.off')}
         checked={onSet ? isPublic : undefined}
         onStep={onSet && (() => onSet(!isPublic))}
-        aria-describedby={hintId}
+        hint={text}
         data-testid="room-visibility"
       />
-      <RowHint id={hintId}>{text}</RowHint>
+    </>
+  )
+}
+
+/** The hint of the row an event came from (ValueRow's `data-console-hint`), if any */
+const hintOf = (target: EventTarget) =>
+  target instanceof Element ? (target.closest('[data-console-hint]')?.getAttribute('data-console-hint') ?? null) : null
+
+/**
+ * The room's password as a row like the others: whether it has one; the host's press opens a small
+ * panel to set or take it away (RoomPasswordSetting, its own chunk)
+ */
+function PasswordRow({
+  roomId,
+  locked,
+  onSet,
+}: {
+  roomId: string
+  locked: boolean
+  onSet?: (password: string | null) => void
+}) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  const title = t('console.waiting.password')
+  return (
+    <>
+      <ValueRow
+        label={title}
+        value={t(locked ? 'console.waiting.password.on' : 'console.waiting.password.off')}
+        more={onSet !== undefined}
+        onStep={onSet && (() => setOpen(true))}
+        hint={
+          onSet
+            ? t('console.waiting.password.hint')
+            : locked
+              ? t('console.waiting.password.guestHint')
+              : undefined
+        }
+        aria-haspopup="dialog"
+        data-testid="console-password"
+      />
+      {onSet && (
+        <Dialog open={open} onClose={() => setOpen(false)} title={title}>
+          {open && (
+            <Suspense fallback={<LoadingState inline label={t('common.loading')} />}>
+              <RoomPasswordSetting
+                locked={locked}
+                known={locked ? readRoomPassword(roomId) : null}
+                onSet={(password) => {
+                  // Kept for this browser: the room itself only has the hash to show
+                  if (password === null) forgetRoomPassword(roomId)
+                  else keepRoomPassword(roomId, password)
+                  onSet(password)
+                  setOpen(false)
+                }}
+              />
+            </Suspense>
+          )}
+        </Dialog>
+      )}
     </>
   )
 }
@@ -645,10 +703,14 @@ const Rules = styled(Panel).attrs({ as: 'section' })`
   }
 `
 
-const RowHint = styled.p`
-  margin: -${space.xs}px ${space.sm}px 0;
-  color: ${color.muted};
-  font-size: ${fontSize.sm}px;
+// Words only a screen reader reads
+const Unseen = styled.span`
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 `
 
 const Dissolve = styled.div`
@@ -753,6 +815,12 @@ const SeatTile = styled.button`
 
     & > span:last-child {
       flex-wrap: nowrap;
+      gap: 2px;
+    }
+
+    & > span:last-child > span {
+      padding: 0 3px;
+      font-size: ${fontSize.xs}px;
     }
   }
 

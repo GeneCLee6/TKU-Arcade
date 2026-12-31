@@ -21,6 +21,11 @@ export const CONSOLE_MESSAGES = {
     'console.waiting.addBot': 'Add computer',
     'console.waiting.fill': 'Fill seats ({count})',
     'console.waiting.canStart': 'Everyone in? Start the game',
+    'console.waiting.password': 'Room password',
+    'console.waiting.password.on': 'Set',
+    'console.waiting.password.off': 'None',
+    'console.waiting.password.hint': 'With a password, newcomers type it to come in, and the room is not listed',
+    'console.waiting.password.guestHint': 'Newcomers need the password from the host; you are in already',
   },
   'zh-TW': {
     'console.choose': '選遊戲',
@@ -41,5 +46,10 @@ export const CONSOLE_MESSAGES = {
     'console.waiting.addBot': '加電腦',
     'console.waiting.fill': '補滿空位（{count}）',
     'console.waiting.canStart': '人到齊了就能開始遊戲',
+    'console.waiting.password': '房間密碼',
+    'console.waiting.password.on': '已設定',
+    'console.waiting.password.off': '沒有',
+    'console.waiting.password.hint': '有密碼時，新來的人要輸入才能進房，房間也不會公開列出',
+    'console.waiting.password.guestHint': '新來的人要向房主要密碼，已經在房裡的人不用',
   },
 } as const

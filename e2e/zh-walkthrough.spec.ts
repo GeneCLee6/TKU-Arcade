@@ -345,7 +345,17 @@ for (const [label, viewport, touch] of [
 
       // The host's room password setting, and the reactions open
       // On a phone it is in the invitation, a sheet away (the app shell)
-      await inPanel(host, '邀請', () => expect(host.getByLabel('房間密碼（選填）')).toBeVisible())
+      // On a wide screen's console waiting room it is a row whose press opens a small panel
+      if (await onConsole(host)) {
+        await host.getByTestId('console-password').click()
+        const panel = host.getByRole('dialog', { name: '房間密碼' })
+        await expect(panel.getByLabel('房間密碼（選填）')).toBeVisible()
+        await expectAllChinese(host, 'password panel')
+        await host.keyboard.press('Escape')
+        await expect(panel).toBeHidden()
+      } else {
+        await inPanel(host, '邀請', () => expect(host.getByLabel('房間密碼（選填）')).toBeVisible())
+      }
       await host.getByRole('button', { name: '表情' }).click()
       await expectAllChinese(host, 'reactions open, password setting')
       await host.getByRole('button', { name: '拍手' }).click()
