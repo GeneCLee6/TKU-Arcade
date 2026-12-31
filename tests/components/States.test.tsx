@@ -2,7 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { BackButton, ButtonAnchor, ButtonLink } from '../../src/components/ButtonLink.tsx'
 import { IconButton, ICONS } from '../../src/components/IconButton.tsx'
-import { EmptyState, LoadingState, ProblemState } from '../../src/components/States.tsx'
+import { EmptyState } from '../../src/components/EmptyState.tsx'
+import { LoadingState, ProblemState } from '../../src/components/States.tsx'
 import { MemoryRouter } from '../../src/lib/router.tsx'
 
 // 2026-12-29 (owner: "links that are a line of text"): the site's look for links that are actions,

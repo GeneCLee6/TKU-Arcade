@@ -5,6 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
     <title>TKU Arcade</title>
+    <!-- 2026-12-31 [prototype]: the console's problem panel (src/components/States.tsx's ProblemState)
+         by hand, as this page has no app to draw it: a solid face, a thick edge in the accent down its
+         left, the mark on a slanted slab, the title large, the way on as a thick button. Solid edges
+         and a transform only: no blur, nothing that moves on its own. Colours are tokens.ts's (dark) -->
     <style>
       body {
         margin: 0;
@@ -16,35 +20,93 @@
         background: #06070f;
         color: #eef1ff;
         font-family: system-ui, sans-serif;
-        text-align: center;
       }
-      img { width: 72px; height: 72px; }
-      h1 { font-size: 24px; margin: 16px 0 8px; }
-      p { margin: 4px 0; color: #a6aed6; }
+      main {
+        display: grid;
+        justify-items: start;
+        gap: 16px;
+        width: min(640px, 100%);
+        box-sizing: border-box;
+        padding: 48px 32px 32px 40px;
+        background: #10142b;
+        box-shadow:
+          inset 8px 0 0 #2be6ff,
+          inset 0 0 0 1px #96aaff29,
+          0 8px 0 color-mix(in srgb, #10142b 50%, black);
+      }
+      .mark {
+        display: grid;
+        place-items: center;
+        width: 72px;
+        height: 56px;
+        background: #2be6ff;
+        box-shadow: 0 5px 0 color-mix(in srgb, #2be6ff 55%, black);
+        transform: skewX(-14deg);
+      }
+      .mark img {
+        width: 44px;
+        height: 44px;
+        transform: skewX(14deg);
+      }
+      h1 {
+        margin: 8px 0 0;
+        font-size: clamp(32px, 6vw, 48px);
+        font-style: italic;
+        font-weight: 900;
+        line-height: 1.05;
+      }
+      p {
+        margin: 0;
+        color: #a6aed6;
+        font-size: 18px;
+      }
       a {
         display: inline-flex;
         align-items: center;
-        text-decoration: none;
-        margin-top: 20px;
-        min-height: 44px;
-        padding: 0 24px;
-        border: 0;
+        justify-content: center;
+        margin: 16px 8px 8px;
+        min-height: 56px;
+        padding: 0 32px;
         background: #2be6ff;
-        color: #06070f;
-        font: inherit;
-        font-weight: 700;
+        color: #05060d;
+        box-shadow:
+          inset 0 0 0 1px #96aaff29,
+          0 6px 0 color-mix(in srgb, #2be6ff 55%, black);
+        transform: skewX(-14deg);
+        font-size: 20px;
+        font-style: italic;
+        font-weight: 900;
+        text-decoration: none;
+      }
+      a span {
+        transform: skewX(14deg);
+      }
+      a:active {
+        transform: skewX(-14deg) translateY(4px);
+        box-shadow:
+          inset 0 0 0 1px #96aaff29,
+          0 2px 0 color-mix(in srgb, #2be6ff 55%, black);
+      }
+      a:focus-visible {
+        outline: 3px solid #eef1ff;
+        outline-offset: 4px;
+      }
+      @media (max-width: 599px) {
+        main {
+          padding: 32px 24px 24px 32px;
+        }
       }
     </style>
   </head>
   <body>
     <main>
-      <img src="/icon-192.png" alt="" />
+      <span class="mark"><img src="/icon-192.png" alt="" /></span>
       <h1>需要網路 · You are offline</h1>
       <p>TKU Arcade 要連上網路才能開房和玩。</p>
       <p lang="en">TKU Arcade needs a connection to open rooms and play.</p>
       <!-- A link to this same address, not a script: the site's Content-Security-Policy allows no
            inline script, and following it is the retry -->
-      <a href="" role="button">再試一次 · Try again</a>
+      <a href="" role="button"><span>再試一次 · Try again</span></a>
     </main>
   </body>
 </html>

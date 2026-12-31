@@ -1,15 +1,14 @@
-// 2026-12-29 (owner: "it looks as if nobody designed it"): what a page shows when there is nothing,
-// not yet anything, or a problem, as a panel of the site (a glass Card with its cut corner, a slanted
-// badge in the current hue, a display-type title) rather than one line of text.
-import type { ReactNode } from 'react'
+// 2026-12-29 (owner: "it looks as if nobody designed it"): what a page shows when there is not yet
+// anything, or a problem, as a panel of the site rather than one line of text. 2026-12-31 [prototype]:
+// a problem as the console's panel; an empty list's panel (EmptyState.tsx) out of this file, which the
+// entry loads, into the one chunk that shows it
+import type { CSSProperties, ReactNode } from 'react'
 import styled, { css, keyframes } from 'styled-components'
-import { clippedFill, displayType, slantClip } from '../styles/esports.ts'
-import { color, fontSize, space } from '../styles/tokens.ts'
+import { displayType, SLANT } from '../styles/esports.ts'
+import { color, space } from '../styles/tokens.ts'
 import { Card } from './Card.tsx'
 
 const PATHS = {
-  // A table with no one at it
-  empty: 'M3 8h14M5 8v8M15 8v8M7 4h6',
   // A warning sign
   problem: 'M10 3 18 17H2L10 3ZM10 8v4M10 14.5v.5',
   // A broken link
@@ -19,41 +18,6 @@ const PATHS = {
 } as const
 
 export type StateIcon = keyof typeof PATHS
-
-function Badge({ icon, tone }: { icon: StateIcon; tone: 'accent' | 'danger' }) {
-  return (
-    <Mark $tone={tone} aria-hidden="true">
-      <svg viewBox="0 0 20 20" width="26" height="26" focusable="false">
-        <path d={PATHS[icon]} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" strokeLinejoin="miter" />
-      </svg>
-    </Mark>
-  )
-}
-
-/** Nothing here yet: a list with no rows. `message` says so; an action may follow */
-export function EmptyState({
-  message,
-  title,
-  icon = 'empty',
-  action,
-  status = false,
-}: {
-  message: ReactNode
-  title?: ReactNode
-  icon?: StateIcon
-  action?: ReactNode
-  /** Read out when it changes (a list that may empty or fail while the page is open) */
-  status?: boolean
-}) {
-  return (
-    <Panel $size="small" data-state="empty" role={status ? 'status' : undefined}>
-      <Badge icon={icon} tone="accent" />
-      {title && <Title as="p">{title}</Title>}
-      <Message>{message}</Message>
-      {action && <Actions>{action}</Actions>}
-    </Panel>
-  )
-}
 
 /**
  * Something is on its way. A panel of its own on a page (`inline` false), or a line with the same
@@ -76,7 +40,7 @@ export function LoadingState({ label, inline = false }: { label: string; inline?
     )
   }
   return (
-    <Panel $size="small" role="status" data-state="loading">
+    <Panel role="status" data-state="loading">
       {bars}
       <Message>{label}</Message>
     </Panel>
@@ -85,7 +49,10 @@ export function LoadingState({ label, inline = false }: { label: string; inline?
 
 /**
  * What stopped the page: a missing room or page, a room that turned someone away, a lost connection.
- * `alert`: said at once by a screen reader (it happened while the person was here)
+ * `alert`: said at once by a screen reader (it happened while the person was here). 2026-12-31
+ * [prototype]: the console's panel (A's layout, B's neon) at every size: a solid face, a thick edge
+ * down its left in the problem's hue, its mark on a slanted slab, the title large. The error page
+ * (ErrorBoundary.tsx) and the offline page (public/offline.html) draw the same with their own rules
  */
 export function ProblemState({
   title,
@@ -103,43 +70,64 @@ export function ProblemState({
   alert?: boolean
 }) {
   return (
-    <Panel $size="large" data-state="problem">
-      <Badge icon={icon} tone={icon === 'problem' ? 'danger' : 'accent'} />
+    <Problem data-state="problem" style={{ '--hue': icon === 'problem' ? color.danger : color.accent } as CSSProperties}>
+      <Slab aria-hidden="true">
+        <svg viewBox="0 0 20 20" width="26" height="26" focusable="false">
+          <path d={PATHS[icon]} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" strokeLinejoin="miter" />
+        </svg>
+      </Slab>
       {/* The alert inside the heading: a heading it stays */}
       <Title as={level === 1 ? 'h1' : 'h2'}>{alert ? <span role="alert">{title}</span> : title}</Title>
       {message && <Message>{message}</Message>}
       {actions && <Actions>{actions}</Actions>}
-    </Panel>
+    </Problem>
   )
 }
 
-const Panel = styled(Card)<{ $size: 'small' | 'large' }>`
+const Panel = styled(Card)`
   display: grid;
   justify-items: center;
   gap: ${space.md}px;
-  width: min(${(p) => (p.$size === 'large' ? 560 : 480)}px, 100%);
-  margin: ${(p) => (p.$size === 'large' ? space.xxl : space.lg)}px auto;
-  padding: ${(p) => (p.$size === 'large' ? space.xxl : space.xl)}px ${space.xl}px;
+  width: min(480px, 100%);
+  margin: ${space.lg}px auto;
+  padding: ${space.xl}px;
   text-align: center;
 `
 
-const Mark = styled.span<{ $tone: 'accent' | 'danger' }>`
-  ${(p) => clippedFill(slantClip(10), `color-mix(in srgb, ${p.$tone === 'danger' ? color.danger : color.accent} 18%, transparent)`)}
+// A solid face with the hue's thick edge, a solid edge under it: no glass, no blur
+const Problem = styled.section`
+  display: grid;
+  justify-items: start;
+  gap: ${space.md}px;
+  width: min(640px, 100%);
+  margin: ${space.xxl}px auto;
+  padding: ${space.xxl}px ${space.xl}px ${space.xl}px ${space.xl + 8}px;
+  background: ${color.surface};
+  box-shadow:
+    inset 8px 0 0 var(--hue),
+    inset 0 0 0 1px ${color.line},
+    0 8px 0 color-mix(in srgb, ${color.surface} 50%, #000);
+`
+
+const Slab = styled.span`
   display: grid;
   place-items: center;
-  width: 64px;
-  height: 48px;
-  color: ${(p) => (p.$tone === 'danger' ? color.danger : color.accent)};
+  width: 72px;
+  height: 56px;
+  background: var(--hue);
+  color: ${color.onAccent};
+  box-shadow: 0 5px 0 color-mix(in srgb, var(--hue) 55%, #000);
+  transform: skewX(${SLANT});
 
-  &::before {
-    box-shadow: inset 0 0 0 1px currentColor;
+  svg {
+    transform: skewX(calc(-1 * ${SLANT}));
   }
 `
 
 const Title = styled.h1`
   ${displayType}
   margin: 0;
-  font-size: ${fontSize.xl}px;
+  font-size: 40px;
   overflow-wrap: anywhere;
 `
 
@@ -152,8 +140,7 @@ const Message = styled.p`
 const Actions = styled.div`
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: ${space.sm}px;
+  gap: ${space.md}px;
   margin-top: ${space.xs}px;
 `
 
