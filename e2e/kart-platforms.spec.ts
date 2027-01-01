@@ -37,7 +37,8 @@ test('the Breakwater Roofs open from the course picker', async ({ page }) => {
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
   await kartSettings(page)
   await kartPick(page, 'kart-course', 'breakwater')
-  await expect(page).toHaveURL(/track=breakwater/)
+  // 2027-01-01: the menu's choice is not in the address (src/kart/menu/courseMemory.ts)
+  await expect(page).not.toHaveURL(/track=/)
   await expect(page.getByTestId('kart-course-value')).toHaveText(
     'Breakwater Roofs',
   )

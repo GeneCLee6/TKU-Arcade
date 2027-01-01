@@ -72,3 +72,20 @@ test('a smaller screen keeps the lobby as it was', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'New room' }).first()).toBeVisible()
   await expect(page.getByTestId('console-home')).toHaveCount(0)
 })
+
+// 2027-01-01 (src/components/console/consoleQuery.ts): a touch screen keeps the lobby as it was,
+// however big: an iPad Pro on its side (1366 x 1024), as Playwright's touch device emulates it
+test('a big touch screen keeps the lobby as it was', async ({ browser }) => {
+  const context = await browser.newContext({
+    locale: 'en-US',
+    viewport: { width: 1366, height: 1024 },
+    hasTouch: true,
+    isMobile: true,
+  })
+  const page = await context.newPage()
+  await page.goto('/')
+  expect(await page.evaluate(() => matchMedia('(pointer: fine)').matches)).toBe(false)
+  await expect(page.getByRole('button', { name: 'New room' }).first()).toBeVisible()
+  await expect(page.getByTestId('console-home')).toHaveCount(0)
+  await context.close()
+})

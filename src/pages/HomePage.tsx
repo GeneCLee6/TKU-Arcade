@@ -5,6 +5,7 @@ import { LOBBY_GAMES } from '../../shared/games/lobby.ts'
 import { AccountControl } from '../components/AccountControl.tsx'
 import { Button } from '../components/Button.tsx'
 import { ButtonLink } from '../components/ButtonLink.tsx'
+import { CONSOLE_QUERY } from '../components/console/consoleQuery.ts'
 import { GameCard } from '../components/GameCard.tsx'
 import { InstallApp } from '../components/InstallApp.tsx'
 import { JoinRoomForm } from '../components/JoinRoomForm.tsx'
@@ -71,8 +72,8 @@ const HeroArena = lazy(() =>
 )
 
 // 2026-12-30 [prototype] (owner: "still looks like a web page"): on a screen at least 1200 x 760 the
-// lobby is a games console's menu (ConsoleHome.tsx, its own chunk); anything smaller keeps the page below
-const CONSOLE_QUERY = '(min-width: 1200px) and (min-height: 760px)'
+// lobby is a games console's menu (ConsoleHome.tsx, its own chunk); anything smaller keeps the page below.
+// 2027-01-01: with a mouse, not on a touch screen (console/consoleQuery.ts)
 // With the later words: its tabs say Play the computer and Public rooms (src/i18n/laterStrings.ts)
 const consoleChunk = preload(() => withLaterStrings(import('./ConsoleHome.tsx')))
 const ConsoleHome = lazyFrom(consoleChunk, (module) => module.default)
@@ -196,9 +197,13 @@ export function HomePage() {
     </DialogBoundary>
   )
 
+  // 2027-01-01: the nickname dialog in the same place in both layouts, the third of the page's parts
+  // (`{null}` stands for the page's top bar here): a window made wider or narrower across the console's
+  // size keeps it open with what was typed in it, by its place and not by its key alone
   if (consoleView) {
     return (
       <>
+        {null}
         {/* While it loads: the top bar and a loading line, not a blank page */}
         <Suspense
           fallback={

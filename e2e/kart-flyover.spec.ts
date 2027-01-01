@@ -39,7 +39,8 @@ test('the Zhuwei Flyover opens from the course picker, its viaduct drawn over th
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
   await kartSettings(page)
   await kartPick(page, 'kart-course', 'zhuwei')
-  await expect(page).toHaveURL(/track=zhuwei/)
+  // 2027-01-01: the menu's choice is not in the address (src/kart/menu/courseMemory.ts)
+  await expect(page).not.toHaveURL(/track=/)
   await expect(page.getByTestId('kart-course-value')).toHaveText(
     'Zhuwei Flyover',
   )
