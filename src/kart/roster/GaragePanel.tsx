@@ -5,9 +5,8 @@ import styled from 'styled-components'
 import type { DriverId, KartId } from '../../../shared/kart/karts.ts'
 import type { OutfitId } from '../../../shared/kart/outfits.ts'
 import { Button } from '../../components/Button.tsx'
-import { displayType } from '../../styles/esports.ts'
-import { color, fontSize, space } from '../../styles/tokens.ts'
-import { broadcastSolid } from '../ui/broadcast.ts'
+import { space } from '../../styles/tokens.ts'
+import { PanelHead, PanelTitle, panelLook } from '../menu/SettingRows.tsx'
 import { RosterPicker, type RosterT } from './RosterPicker.tsx'
 import { usePlayWin } from './usePlayWin.ts'
 import { OVER_TOP_ROW } from '../layout.ts'
@@ -56,14 +55,14 @@ export function GaragePanel({
 
   return (
     <Panel aria-labelledby={`${ids}title`} data-testid="kart-garage">
-      <Header>
-        <Title id={`${ids}title`} ref={title} tabIndex={-1}>
+      <PanelHead>
+        <PanelTitle id={`${ids}title`} ref={title} tabIndex={-1}>
           {t('kart.roster.title')}
-        </Title>
+        </PanelTitle>
         <Button type="button" $variant="secondary" $size="sm" onClick={onClose}>
           {t('kart.roster.close')}
         </Button>
-      </Header>
+      </PanelHead>
       <RosterPicker
         t={t}
         kart={kart}
@@ -100,34 +99,14 @@ export function GaragePanel({
   )
 }
 
+// 2026-12-31 ([prototype], the main menu's style): square, wide, its title big
 const Panel = styled.section`
-  ${broadcastSolid}
   position: absolute;
   top: 56px;
   ${OVER_TOP_ROW}
   right: ${space.sm}px;
-
+  ${panelLook}
   bottom: ${space.sm}px;
-  width: min(420px, calc(100% - ${2 * space.sm}px));
-  overflow-y: auto;
-  display: grid;
+  max-height: none;
   align-content: start;
-  gap: ${space.md}px;
-  padding: ${space.md}px;
-  color: ${color.text};
-  font-size: ${fontSize.sm}px;
-`
-
-const Header = styled.div`
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: ${space.sm}px;
-`
-
-const Title = styled.h2`
-  ${displayType}
-  margin: 0;
-  font-size: ${fontSize.lg}px;
-  text-transform: uppercase;
 `

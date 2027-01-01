@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { kartGo } from './kartMenu.ts'
+import { kartGo, kartPick } from './kartMenu.ts'
 import { readFile } from 'node:fs/promises'
 import { pacedClock } from './kartClock.ts'
 
@@ -40,7 +40,7 @@ test('a time trial goes up on the leaderboard, and its replay comes back as a gh
   const board = page.getByTestId('kart-board')
   await expect(board).toBeVisible()
   await expect(page).toHaveURL(/board/)
-  await page.getByTestId('kart-board-track').selectOption(TRACK)
+  await kartPick(page, 'kart-board-track', TRACK)
   await expect(page.getByTestId('kart-board-you')).toBeVisible()
   await page.getByTestId('kart-board-exit').click()
 

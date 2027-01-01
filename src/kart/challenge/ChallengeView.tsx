@@ -1171,21 +1171,39 @@ const MenuPage = styled.main`
   background: ${color.bg};
 `
 
+// 2026-12-31 ([prototype], the main menu's style): solid and wide, a mission a big row, the buttons
+// thick, the magenta frame on the one with the focus
 const MenuCard = styled.section`
-  ${broadcast}
+  ${broadcastSolid}
   display: grid;
   gap: ${space.md}px;
   justify-items: start;
-  width: min(760px, 100%);
-  padding: ${space.lg}px;
+  width: min(1000px, 100%);
+  padding: ${space.xl}px;
   color: ${color.text};
+
+  & button:focus-visible {
+    outline: 3px solid ${color.magenta};
+    outline-offset: 2px;
+  }
+
+  & > button {
+    min-height: 56px;
+    padding: 0 ${space.xl}px;
+    font-size: clamp(18px, 1.4vw, 24px);
+  }
+
+  @media (max-width: 599px) {
+    padding: ${space.md}px;
+  }
 `
 
 const Title = styled.h1`
   ${displayType}
   margin: 0;
-  font-size: ${fontSize.xxl}px;
+  font-size: clamp(32px, 3vw, 56px);
   text-transform: uppercase;
+  text-shadow: 0 0 18px color-mix(in srgb, ${color.accent} 40%, transparent);
 `
 
 const Intro = styled.p`
@@ -1196,7 +1214,13 @@ const Intro = styled.p`
 const Tabs = styled.div`
   display: flex;
   flex-wrap: wrap;
-  gap: ${space.xs}px;
+  gap: ${space.sm}px;
+
+  & > button {
+    min-height: 48px;
+    padding: 0 ${space.lg}px;
+    font-size: ${fontSize.md}px;
+  }
 `
 
 const Total = styled.p`
@@ -1223,7 +1247,8 @@ const ChapterHead = styled.div`
 const ChapterName = styled.h2`
   ${displayType}
   margin: 0;
-  font-size: ${fontSize.lg}px;
+  color: ${color.accent};
+  font-size: clamp(20px, 1.6vw, 28px);
   text-transform: uppercase;
 `
 
@@ -1234,7 +1259,7 @@ const ChapterNote = styled.span`
 
 const List = styled.ol`
   display: grid;
-  gap: ${space.xs}px;
+  gap: ${space.sm}px;
   width: 100%;
   margin: 0;
   padding: 0;
@@ -1245,10 +1270,22 @@ const Row = styled.li<{ $locked: boolean }>`
   display: grid;
   grid-template-columns: 2em minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: ${space.sm}px;
-  padding: ${space.xs}px ${space.sm}px;
-  background: ${color.raised};
+  gap: ${space.md}px;
+  min-height: 72px;
+  padding: ${space.sm}px ${space.lg}px;
+  background: ${color.panel};
+  box-shadow: inset 0 0 0 1px ${color.line};
   opacity: ${({ $locked }) => ($locked ? 0.55 : 1)};
+
+  & > button {
+    min-height: 48px;
+    padding: 0 ${space.lg}px;
+    font-size: ${fontSize.md}px;
+  }
+
+  &:focus-within {
+    box-shadow: inset 0 0 0 3px ${color.magenta};
+  }
 
   @media (max-width: 520px) {
     grid-template-columns: 2em minmax(0, 1fr) auto;
@@ -1262,8 +1299,8 @@ const Row = styled.li<{ $locked: boolean }>`
 
 const Number = styled.span`
   ${displayType}
-  color: ${color.muted};
-  font-size: ${fontSize.lg}px;
+  color: ${color.accent};
+  font-size: clamp(22px, 2vw, 32px);
 `
 
 const RowText = styled.span`
@@ -1272,7 +1309,8 @@ const RowText = styled.span`
 `
 
 const RowName = styled.span`
-  font-weight: 700;
+  ${displayType}
+  font-size: clamp(18px, 1.4vw, 24px);
 `
 
 const RowGoal = styled.span`
@@ -1530,10 +1568,10 @@ const Result = styled.section`
   display: grid;
   gap: ${space.sm}px;
   justify-items: center;
-  width: min(420px, calc(100% - ${2 * space.lg}px));
+  width: min(640px, calc(100% - ${2 * space.lg}px));
   max-height: calc(100dvh - ${2 * space.lg}px);
   overflow-y: auto;
-  padding: ${space.lg}px;
+  padding: ${space.xl}px;
   color: ${color.text};
   text-align: center;
 `
@@ -1567,5 +1605,17 @@ const ResultActions = styled.div`
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: ${space.sm}px;
+  gap: ${space.md}px;
+
+  & > button {
+    min-width: 180px;
+    min-height: 60px;
+    padding: 0 ${space.xl}px;
+    font-size: clamp(18px, 1.5vw, 26px);
+  }
+
+  & > button:focus-visible {
+    outline: 3px solid ${color.magenta};
+    outline-offset: 2px;
+  }
 `

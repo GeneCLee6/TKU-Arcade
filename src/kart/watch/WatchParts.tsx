@@ -8,8 +8,8 @@ import type { WatchCommand } from '../../../shared/kart/watch.ts'
 import type { Translate } from '../../i18n/t.ts'
 import { Button } from '../../components/Button.tsx'
 import { displayType, monoType } from '../../styles/esports.ts'
-import { broadcast } from '../ui/broadcast.ts'
-import { color, fontSize, radius, space } from '../../styles/tokens.ts'
+import { broadcast, broadcastSolid } from '../ui/broadcast.ts'
+import { color, fontSize, space } from '../../styles/tokens.ts'
 import { ItemSlot } from '../race/ItemHud.tsx'
 
 export interface WatchedPanelProps {
@@ -137,7 +137,6 @@ export const CleanHint = styled.p`
   left: 50%;
   margin: 0;
   padding: ${space.xs}px ${space.md}px;
-  border-radius: ${radius.component}px;
   color: ${color.text};
   background: color-mix(in srgb, ${color.bg} 70%, transparent);
   font-size: ${fontSize.sm}px;
@@ -260,16 +259,18 @@ const Detail = styled.span`
   font-size: ${fontSize.sm}px;
 `
 
+// 2026-12-31 ([prototype], the main menu's style): a solid bar (no blur over the race), its buttons
+// big, the magenta frame on the one with the focus
 const Controls = styled.section`
-  ${broadcast}
+  ${broadcastSolid}
   position: absolute;
   bottom: ${space.sm}px;
   left: 50%;
   display: grid;
-  gap: ${space.xs}px;
+  gap: ${space.sm}px;
   justify-items: center;
-  width: min(640px, calc(100% - ${2 * space.sm}px));
-  padding: ${space.sm}px;
+  width: min(1000px, calc(100% - ${2 * space.sm}px));
+  padding: ${space.md}px ${space.lg}px;
   translate: -50% 0;
 `
 
@@ -278,7 +279,26 @@ export const Row = styled.div`
   flex-wrap: wrap;
   justify-content: center;
   align-items: center;
-  gap: ${space.xs}px;
+  gap: ${space.sm}px;
+
+  & > button {
+    min-height: 48px;
+    padding: 0 ${space.lg}px;
+    font-size: ${fontSize.md}px;
+  }
+
+  & > button:focus-visible {
+    outline: 3px solid ${color.magenta};
+    outline-offset: 2px;
+  }
+
+  @media (pointer: coarse), (max-height: 480px) {
+    & > button {
+      min-height: 44px;
+      padding: 0 ${space.md}px;
+      font-size: ${fontSize.sm}px;
+    }
+  }
 `
 
 const Keys = styled.p`

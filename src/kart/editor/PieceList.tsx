@@ -6,7 +6,7 @@ import { useState, type DragEvent, type MouseEvent } from 'react'
 import styled from 'styled-components'
 import type { Piece } from '../../../shared/kart/editor/spec.ts'
 import { monoType } from '../../styles/esports.ts'
-import { color, fontSize, radius, space } from '../../styles/tokens.ts'
+import { color, fontSize, space } from '../../styles/tokens.ts'
 import type { EditorT } from './editorTypes.ts'
 
 export interface PieceListProps {
@@ -149,9 +149,15 @@ const PieceButton = styled.button<{ $faulty: boolean; $chosen: boolean }>`
   font-size: ${fontSize.sm}px;
   cursor: pointer;
 
+  /* 2026-12-31 ([prototype]): the main menu's magenta frame on the one picked */
   &[aria-pressed='true'] {
-    border-color: ${color.accent};
-    box-shadow: inset 4px 0 0 ${color.accent};
+    border-color: ${color.magenta};
+    box-shadow: inset 0 0 0 2px ${color.magenta};
+  }
+
+  &:focus-visible {
+    outline: 3px solid ${color.magenta};
+    outline-offset: 2px;
   }
 `
 
@@ -163,7 +169,6 @@ const Number = styled.span`
 
 const Tag = styled.span<{ $tone?: 'danger' | 'warning' }>`
   padding: 0 ${space.xs}px;
-  border-radius: ${radius.component}px;
   background: ${({ $tone }) =>
     $tone === 'danger' ? color.danger : $tone === 'warning' ? color.warning : color.surface};
   color: ${({ $tone }) => ($tone ? color.onAccent : color.muted)};

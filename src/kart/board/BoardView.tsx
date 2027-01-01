@@ -2,7 +2,7 @@
 // race broadcast's standings. A track at a time (the track of the week first), its top 100, your own
 // rank wherever it is, and on every row its replay to download or its ghost to race. Its own lazy
 // chunk: the kart's menu and a race never load it.
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import styled, { css } from 'styled-components'
 import {
   BOARD_TRACKS,
@@ -22,7 +22,8 @@ import { readNickname } from '../../lib/nickname.ts'
 import { displayType } from '../../styles/esports.ts'
 import { color, fontSize, space } from '../../styles/tokens.ts'
 import { useMenuMusic } from '../audio/useMenuMusic.ts'
-import { broadcast, digits, ticker } from '../ui/broadcast.ts'
+import { broadcastSolid, digits, ticker } from '../ui/broadcast.ts'
+import { OptionRow, SettingRows } from '../menu/SettingRows.tsx'
 import { fetchBoard, fetchGhost, replayAddress } from './api.ts'
 import type { BoardChase } from './chase.ts'
 
@@ -56,7 +57,6 @@ export default function BoardView({
   const t: T = useT()
   const language = useLanguage()
   useMenuMusic()
-  const pickId = useId()
   const [track, setTrack] = useState<AnyRaceTrackId>(() => boardTrackAsked())
   const [weekly] = useState<AnyRaceTrackId>(() => weeklyTrack(Date.now()))
   const [attempt, setAttempt] = useState(0)
@@ -114,21 +114,20 @@ export default function BoardView({
         </Header>
         <Intro>{t('kart.board.intro')}</Intro>
 
-        <Picker>
-          <label htmlFor={pickId}>{t('kart.board.track')}</label>
-          <select
-            id={pickId}
+        {/* 2026-12-31 ([prototype], the main menu's style): the track a row, ◀ value ▶, its list opened */}
+        <SettingRows testId="kart-board-rows">
+          <OptionRow
+            label={t('kart.board.track')}
+            choices={BOARD_TRACKS.map((one) => ({
+              value: one,
+              label: `${t(`kart.course.${one}`)}${one === weekly ? ` · ${t('kart.board.weekly')}` : ''}`,
+            }))}
             value={track}
-            onChange={(event) => pick(event.target.value as AnyRaceTrackId)}
-            data-testid="kart-board-track"
-          >
-            {BOARD_TRACKS.map((one) => (
-              <option key={one} value={one}>
-                {t(`kart.course.${one}`)}
-                {one === weekly ? ` · ${t('kart.board.weekly')}` : ''}
-              </option>
-            ))}
-          </select>
+            onPick={(one) => pick(one as AnyRaceTrackId)}
+            testId="kart-board-track"
+          />
+        </SettingRows>
+        <Picker>
           {track !== weekly && (
             <Button type="button" $size="sm" $variant="ghost" onClick={() => pick(weekly)} data-testid="kart-board-weekly">
               {t('kart.board.weekly')}
@@ -262,11 +261,11 @@ const Page = styled.main`
 `
 
 const Card = styled.section`
-  ${broadcast}
+  ${broadcastSolid}
   display: grid;
   gap: ${space.md}px;
-  width: min(900px, 100%);
-  padding: ${space.lg}px;
+  width: min(1000px, 100%);
+  padding: ${space.xl}px;
   color: ${color.text};
 
   @media (max-width: 599px) {
@@ -285,8 +284,9 @@ const Header = styled.div`
 const Title = styled.h1`
   ${displayType}
   margin: 0;
-  font-size: ${fontSize.xxl}px;
+  font-size: clamp(32px, 3vw, 56px);
   text-transform: uppercase;
+  text-shadow: 0 0 18px color-mix(in srgb, ${color.accent} 40%, transparent);
 `
 
 const Intro = styled.p`
@@ -300,11 +300,6 @@ const Picker = styled.div`
   gap: ${space.sm}px;
   align-items: center;
 
-  select {
-    min-height: 36px;
-    max-width: 100%;
-    font: inherit;
-  }
 `
 
 const TrackBar = styled.div`
@@ -368,7 +363,7 @@ const columns = css`
 
 const Standings = styled.ol`
   display: grid;
-  gap: 2px;
+  gap: ${space.sm}px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -386,11 +381,14 @@ const HeadRow = styled.li`
   }
 `
 
+// A racer a big row; yours in the menu's magenta frame
 const Row = styled.li<{ $you: boolean }>`
   ${columns}
-  padding: ${space.xs}px ${space.sm}px;
-  background: ${(p) => (p.$you ? color.raisedHover : color.raised)};
-  border-left: 3px solid ${(p) => (p.$you ? color.accent : 'transparent')};
+  min-height: 60px;
+  padding: ${space.xs}px ${space.lg}px;
+  background: ${color.panel};
+  box-shadow: ${(p) => (p.$you ? `inset 0 0 0 3px ${color.magenta}` : `inset 0 0 0 1px ${color.line}`)};
+  font-size: ${fontSize.md}px;
 `
 
 const Rank = styled.span<{ $top: boolean }>`

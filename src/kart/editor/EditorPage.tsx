@@ -34,7 +34,7 @@ import { registerMessages } from '../../i18n/t.ts'
 import { useT } from '../../i18n/useT.ts'
 import { Link } from '../../lib/router.tsx'
 import { displayType, monoType } from '../../styles/esports.ts'
-import { color, fontSize, radius, space } from '../../styles/tokens.ts'
+import { color, fontSize, space } from '../../styles/tokens.ts'
 import { broadcastSolid } from '../ui/broadcast.ts'
 import type { BotCheck } from './botCheck.ts'
 import {
@@ -871,12 +871,15 @@ const Page = styled.main`
   color: ${color.text};
 `
 
+// 2026-12-31 ([prototype], the main menu's style): the bar and the panels' heads bigger, the buttons
+// thicker, the magenta frame on the one with the focus (the map itself as it was)
 const Top = styled.header`
   display: flex;
   align-items: center;
   gap: ${space.xs}px ${space.md}px;
   min-width: 0;
-  padding: ${space.xs}px ${space.md}px;
+  min-height: 64px;
+  padding: ${space.sm}px ${space.md}px;
   border-bottom: 1px solid ${color.line};
   background: ${color.surface};
   box-shadow: inset 0 3px 0 ${color.accent};
@@ -895,8 +898,9 @@ const Brand = styled.div`
 const Title = styled.h1`
   margin: 0;
   ${displayType}
-  font-size: ${fontSize.lg}px;
+  font-size: clamp(22px, 1.8vw, 32px);
   text-transform: uppercase;
+  text-shadow: 0 0 14px color-mix(in srgb, ${color.accent} 40%, transparent);
 `
 
 const Fields = styled.div`
@@ -928,6 +932,18 @@ const Group = styled.div`
   gap: ${space.xs}px;
   padding-left: ${space.sm}px;
   border-left: 1px solid ${color.line};
+
+  & > button,
+  & > a {
+    min-height: 40px;
+    font-size: ${fontSize.md}px;
+  }
+
+  & > button:focus-visible,
+  & > a:focus-visible {
+    outline: 3px solid ${color.magenta};
+    outline-offset: 2px;
+  }
 
   &:first-child {
     padding-left: 0;
@@ -997,9 +1013,10 @@ const Panel = styled.section`
 
 const PanelTitle = styled.h2`
   margin: 0;
-  padding: ${space.xs}px ${space.md}px;
+  padding: ${space.sm}px ${space.md}px ${space.xs}px;
   ${displayType}
-  font-size: ${fontSize.md}px;
+  color: ${color.accent};
+  font-size: clamp(18px, 1.3vw, 24px);
   text-transform: uppercase;
 `
 
@@ -1023,7 +1040,16 @@ const Note = styled.p`
 const Palette = styled.div`
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-  gap: ${space.xs}px;
+  gap: ${space.sm}px;
+
+  & > button {
+    min-height: 48px;
+  }
+
+  & > button:focus-visible {
+    outline: 3px solid ${color.magenta};
+    outline-offset: 2px;
+  }
 `
 
 const SelectionBar = styled.div`
@@ -1039,7 +1065,6 @@ const Count = styled.span`
   padding: 0 ${space.xs}px;
   color: ${color.onAccent};
   background: ${color.accent};
-  border-radius: ${radius.component}px;
   font-size: ${fontSize.sm}px;
 `
 

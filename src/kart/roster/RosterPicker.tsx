@@ -281,8 +281,8 @@ export function RosterPicker({
 
 const Picker = styled.div`
   display: grid;
-  gap: ${space.sm}px;
-  font-size: ${fontSize.sm}px;
+  gap: ${space.md}px;
+  font-size: ${fontSize.md}px;
 `
 
 const Label = styled.span`
@@ -301,16 +301,17 @@ const Tabs = styled.div`
   gap: ${space.xs}px;
 `
 
+// 2026-12-31 ([prototype], the main menu's style): slanted chips, the picked one filled
 const Tab = styled.button<{ $gap: boolean }>`
   ${monoType}
-  min-height: 32px;
+  min-height: 36px;
   margin-inline-start: ${(p) => (p.$gap ? space.sm : 0)}px;
-  padding: 0 ${space.sm}px;
+  padding: 0 ${space.md}px;
   color: ${color.muted};
-  background: none;
+  background: ${color.raised};
   border: 0;
-  border-bottom: 2px solid ${color.line};
-  font-size: 12px;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+  font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -325,8 +326,13 @@ const Tab = styled.button<{ $gap: boolean }>`
   }
 
   &[aria-selected='true'] {
-    color: ${color.text};
-    border-bottom-color: ${color.accent};
+    color: ${color.onAccent};
+    background: ${color.accent};
+  }
+
+  &:focus-visible {
+    outline: 3px solid ${color.magenta};
+    outline-offset: -3px;
   }
 `
 
@@ -337,7 +343,7 @@ const Picked = styled.div`
 
 const PickedName = styled.strong`
   ${displayType}
-  font-size: ${fontSize.md}px;
+  font-size: clamp(22px, 1.8vw, 32px);
   text-transform: uppercase;
 `
 
@@ -376,8 +382,8 @@ const Tag = styled.span<{ $strong?: boolean; $flagship?: boolean }>`
 
 const Choices = styled.div`
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
-  gap: ${space.xs}px;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: ${space.sm}px;
 `
 
 // A cut card. The fill is on ::before, so the focus ring is whole
@@ -387,8 +393,8 @@ const Choice = styled.button`
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   column-gap: ${space.sm}px;
-  min-height: 48px;
-  padding: ${space.xs}px ${space.sm}px;
+  min-height: 64px;
+  padding: ${space.xs}px ${space.md}px;
   color: ${color.text};
   background: none;
   border: 0;
@@ -402,7 +408,12 @@ const Choice = styled.button`
 
   &[aria-checked='true']::before {
     background: color-mix(in srgb, ${color.accent} 18%, ${color.raised});
-    box-shadow: inset 0 0 0 2px ${color.accent};
+    box-shadow: inset 0 0 0 3px ${color.magenta};
+  }
+
+  &:focus-visible {
+    outline: 3px solid ${color.magenta};
+    outline-offset: 2px;
   }
 `
 
@@ -417,7 +428,7 @@ const Swatch = styled.span`
 
 const ChoiceName = styled.span`
   ${displayType}
-  font-size: ${fontSize.sm}px;
+  font-size: ${fontSize.md}px;
   overflow-wrap: anywhere;
 `
 
@@ -460,12 +471,12 @@ const StatRow = styled.div`
     grid-template-columns: repeat(${SEGMENTS}, minmax(0, 1fr));
     gap: 3px;
     margin: 0;
-    max-width: 180px;
+    max-width: 320px;
   }
 `
 
 const Segment = styled.span<{ $on: boolean }>`
-  height: 10px;
+  height: 14px;
   transform: skewX(${SLANT});
   background: ${(p) => (p.$on ? color.accent : color.raised)};
   box-shadow: ${(p) => (p.$on ? 'none' : `inset 0 0 0 1px ${color.line}`)};
@@ -509,7 +520,7 @@ const MetaPick = styled.button`
 
   &[aria-pressed='true']::before {
     background: color-mix(in srgb, ${color.accent} 18%, ${color.raised});
-    box-shadow: inset 0 0 0 2px ${color.accent};
+    box-shadow: inset 0 0 0 3px ${color.magenta};
   }
 
   /* The swatch is shorter here: one row */

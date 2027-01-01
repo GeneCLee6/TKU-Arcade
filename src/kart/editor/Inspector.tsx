@@ -388,6 +388,7 @@ const Form = styled.div`
 
 const SubTitle = styled.h3`
   margin: ${space.sm}px 0 0;
+  color: ${color.accent};
   font-size: ${fontSize.md}px;
 `
 
@@ -407,7 +408,7 @@ export const Inline = styled.label`
 
   & > input:not([type='checkbox']),
   & > select {
-    min-height: 32px;
+    min-height: 40px;
     min-width: 0;
     max-width: 14em;
     padding: 0 ${space.xs}px;
