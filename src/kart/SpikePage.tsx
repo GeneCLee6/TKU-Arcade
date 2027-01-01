@@ -57,6 +57,7 @@ import { useKartLoad } from './load/useKartLoad.ts'
 import { KART_COMPACT } from './layout.ts'
 import { loadBotSetup, saveBotSetup, type BotSetup } from './bots/setup.ts'
 import { KartMainMenu, MAIN_MODES, type MainMode, type Stepper } from './menu/KartMainMenu.tsx'
+import { addressAfterChoice, rememberedTrack, rememberTrack } from './menu/courseMemory.ts'
 import { ActionRow, InfoRow, OptionRow, RowsTitle, SettingRows, type Choice } from './menu/SettingRows.tsx'
 import { loadBestRun } from './records.ts'
 import { recordKey } from '../../shared/kart/track.ts'
@@ -257,7 +258,9 @@ export function SpikePage({
   const [course, setCourse] = useState<PlayCourse>(() => {
     if (custom) return 'custom'
     const asked = new URLSearchParams(window.location.search).get('track')
-    return courses.find((one) => one === asked) ?? (play ? 'riverside' : 'arena')
+    // A link's track first; else, on the menu, the one chosen there last this session (courseMemory.ts)
+    const kept = play ? rememberedTrack() : null
+    return courses.find((one) => one === asked) ?? courses.find((one) => one === kept) ?? (play ? 'riverside' : 'arena')
   })
   const courseMeta = course === 'custom' ? null : trackMeta(course)
   const track = useMemo(
@@ -391,6 +394,8 @@ export function SpikePage({
   const switchCourseSoon = (next: PlayCourse) => {
     window.clearTimeout(courseTimer.current)
     setCourseSoon(next)
+    // Kept at once, as the name shows it: a reload within the 250 ms still comes back to it
+    if (play) rememberTrack(next === 'arena' || next === 'custom' ? null : next)
     courseTimer.current = window.setTimeout(() => {
       setCourseSoon(null)
       switchCourse(next)
@@ -404,10 +409,17 @@ export function SpikePage({
     switchCourse(courseSoon)
   }
   const switchCourse = (next: PlayCourse) => {
-    const url = new URL(window.location.href)
-    if (next === 'arena' || next === 'custom') url.searchParams.delete('track')
-    else url.searchParams.set('track', next)
-    window.history.replaceState(null, '', url)
+    if (play) {
+      // 2027-01-01: the menu's choice kept for the session, not as `?track=` in the address, which is
+      // a link's and drives at once without the menu (courseMemory.ts)
+      rememberTrack(next === 'arena' || next === 'custom' ? null : next)
+      window.history.replaceState(null, '', addressAfterChoice(window.location.href))
+    } else {
+      const url = new URL(window.location.href)
+      if (next === 'arena' || next === 'custom') url.searchParams.delete('track')
+      else url.searchParams.set('track', next)
+      window.history.replaceState(null, '', url)
+    }
     hudStore.set(EMPTY_HUD)
     setTrial(undefined)
     setCourse(next)

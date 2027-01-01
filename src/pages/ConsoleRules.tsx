@@ -42,7 +42,11 @@ export default function ConsoleRules({ id, edition, two }: { id: string; edition
     } else if (two && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       if (target?.closest('[data-console-doc]')) return
       event.preventDefault()
-      navigate(address(event.key === 'ArrowRight' ? 'full' : 'simple'))
+      // 2027-01-01: the other edition in place of this one, not a history entry per press; on the
+      // one already shown, nothing
+      const next: RulesEdition = event.key === 'ArrowRight' ? 'full' : 'simple'
+      if (next === edition) return
+      navigate(address(next), { replace: true })
     }
   })
 

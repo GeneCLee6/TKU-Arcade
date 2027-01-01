@@ -11,6 +11,7 @@ import type { RoomView } from '../../../shared/protocol.ts'
 import { registerMessages, type TextKey } from '../../i18n/t.ts'
 import { useLanguage, useT } from '../../i18n/useT.ts'
 import { memberName } from '../../lib/memberName.ts'
+import { isPlainClick } from '../../lib/router.tsx'
 import { displayType, monoType, SLANT } from '../../styles/esports.ts'
 import { color, fontSize, gameHue, seatColor, space } from '../../styles/tokens.ts'
 import { Avatar } from '../Avatar.tsx'
@@ -156,7 +157,13 @@ export default function ConsoleResult({
             <span>{t('room.result.replay')}</span>
           </ThickLink>
         )}
-        <ThickLink to="/" onClick={onLeave} data-console-action="">
+        {/* Leaving the room only on a plain click, as BackButton does: Ctrl, Cmd or Shift opens the
+            lobby in another tab and leaves this one in the room */}
+        <ThickLink
+          to="/"
+          onClick={onLeave && ((event) => isPlainClick(event) && onLeave())}
+          data-console-action=""
+        >
           <span>{t('room.backToLobby')}</span>
         </ThickLink>
       </Actions>

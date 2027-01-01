@@ -3,7 +3,7 @@
 // title as a "◀ value ▶" row (no drop-down) and its sharing as a switch row; the achievements at the
 // right as a grid of squares under the categories, the stats below them, scrolling inside the panel;
 // the keys on a hint bar. Solid edges and transforms only
-import { type CSSProperties, type ReactNode } from 'react'
+import { useRef, type CSSProperties, type ReactNode } from 'react'
 import styled from 'styled-components'
 import { CONSOLE_MESSAGES } from '../../shared/console/i18n.ts'
 import { BackButton } from '../components/ButtonLink.tsx'
@@ -58,15 +58,21 @@ export function ConsoleProfile({
   stats,
 }: ConsoleProfileProps) {
   const { unlocked } = saved
+  const filterGroup = useRef<HTMLDivElement>(null)
 
-  // Left and right step through the categories, from anywhere but a control that takes them itself
+  // Left and right step through the categories, from anywhere but a control that takes them itself.
+  // 2027-01-01: the focus goes with them to the new one's button, so that Enter or a screen reader is
+  // on the category shown, not the one before
   useConsoleKeys((event, target) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
     if (target !== null && target !== document.body && !target.closest('[data-console-filter]')) return
     event.preventDefault()
     const at = filters.indexOf(filter)
-    const next = filters[Math.min(Math.max(at + (event.key === 'ArrowRight' ? 1 : -1), 0), filters.length - 1)]
-    if (next !== undefined) onFilter(next)
+    const to = Math.min(Math.max(at + (event.key === 'ArrowRight' ? 1 : -1), 0), filters.length - 1)
+    const next = filters[to]
+    if (next === undefined) return
+    onFilter(next)
+    filterGroup.current?.querySelectorAll<HTMLButtonElement>('button')[to]?.focus()
   })
 
   return (
@@ -94,7 +100,7 @@ export function ConsoleProfile({
         <Wall aria-labelledby="profile-wall">
           <WallHead>
             <SectionTitle id="profile-wall">{t('ach.profile.achievements')}</SectionTitle>
-            <Filters role="group" aria-label={t('ach.profile.filter')} data-console-filter="">
+            <Filters ref={filterGroup} role="group" aria-label={t('ach.profile.filter')} data-console-filter="">
               {filters.map((value) => (
                 <FilterButton
                   key={value}

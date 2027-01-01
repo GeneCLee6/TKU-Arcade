@@ -42,7 +42,8 @@ test('the season and its two new tracks open from the course picker', async ({ p
     ['bali', 'Bali Left Bank · NEW'],
   ] as const) {
     await kartPick(page, 'kart-course', id)
-    await expect(page).toHaveURL(new RegExp(`track=${id}`))
+    // 2027-01-01: the menu's choice is not in the address (src/kart/menu/courseMemory.ts)
+    await expect(page).not.toHaveURL(/track=/)
     await expect(page.getByTestId('kart-course-value')).toHaveText(name)
     await expect
       .poll(async () => (await spike(page))?.frames ?? 0, { timeout: 40_000 })
