@@ -7,7 +7,7 @@ import { useEffect, useState, useSyncExternalStore, type MouseEvent } from 'reac
 import styled, { keyframes } from 'styled-components'
 import type { TextKey } from '../i18n/t.ts'
 import { useT } from '../i18n/useT.ts'
-import { clippedFill, displayType, monoType } from '../styles/esports.ts'
+import { clippedFill, displayType, monoType, SLANT } from '../styles/esports.ts'
 import { color, fontSize, space } from '../styles/tokens.ts'
 import { BadgeEmblem } from './Badge.tsx'
 import { TIER_COLORS } from './tiers.ts'
@@ -78,7 +78,7 @@ export function Popups() {
                   {t(`ach.rule.${rule.id}.desc` as TextKey, rule.game ? { game: t(`games.${rule.game}.name`) } : undefined)}
                 </Line>
                 <Open href="/me" onClick={openProfile}>
-                  {t('ach.popup.open')}
+                  <span>{t('ach.popup.open')}</span>
                 </Open>
               </Text>
             </>
@@ -88,7 +88,7 @@ export function Popups() {
               <Name>{t('ach.popup.more', { count: item.kind === 'more' ? item.count : 0 })}</Name>
               <Line>{t('ach.popup.moreHint')}</Line>
               <Open href="/me" onClick={openProfile}>
-                {t('ach.popup.open')}
+                <span>{t('ach.popup.open')}</span>
               </Open>
             </Text>
           )}
@@ -195,6 +195,49 @@ const Open = styled.a`
   color: ${color.accent};
   font-size: ${fontSize.sm}px;
   font-weight: 700;
+
+  /* 2027-01-01: on a wide screen (console/useConsoleScreen.ts's size) a thick slanted button, as the
+     console screens' (console/slab.ts's thick, written again here: this is its own React root's
+     chunk, and slab.ts would bring the console's chunk with it). A phone keeps the link */
+  @media (min-width: 1200px) and (min-height: 760px) {
+    --edge: color-mix(in srgb, ${color.accent} 55%, #000);
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    margin-top: ${space.sm}px;
+    padding: 0 ${space.lg}px;
+    background: ${color.accent};
+    color: ${color.onAccent};
+    ${displayType}
+    text-decoration: none;
+    box-shadow: 0 4px 0 var(--edge);
+    transform: skewX(${SLANT});
+    transition:
+      transform 90ms ease-out,
+      box-shadow 90ms ease-out;
+
+    & > span {
+      transform: skewX(calc(-1 * ${SLANT}));
+    }
+
+    &:hover {
+      background: color-mix(in srgb, ${color.accent} 85%, #fff);
+    }
+
+    &:active {
+      transform: skewX(${SLANT}) translateY(3px);
+      box-shadow: 0 1px 0 var(--edge);
+    }
+
+    &:focus-visible {
+      outline: 3px solid ${color.text};
+      outline-offset: 3px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
 `
 
 const Close = styled.button`

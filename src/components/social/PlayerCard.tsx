@@ -2,6 +2,7 @@
 // room. What it shows is what that member's own browser sent (RoomMember.profile, shared/social.ts):
 // their title, achievements, games and wins, favourite vehicle, driver and best lap. Its own lazy
 // chunk, with the words it needs: the achievements' names, the vehicles', drivers' and tracks'.
+import { useSyncExternalStore } from 'react'
 import styled from 'styled-components'
 import { ACHIEVEMENT_MESSAGES } from '../../../shared/achievements/i18n.ts'
 import { kartMessages } from '../../../shared/games/kart/i18n.ts'
@@ -15,11 +16,22 @@ import { Link } from '../../lib/router.tsx'
 import { clippedFill, displayType, monoType } from '../../styles/esports.ts'
 import { color, fontSize, space } from '../../styles/tokens.ts'
 import { Avatar } from '../Avatar.tsx'
+import { ThickLink } from '../console/slab.ts'
+import { ValueRow } from '../console/ValueRow.tsx'
 import { Dialog } from '../Dialog.tsx'
 
 registerMessages(ACHIEVEMENT_MESSAGES)
 registerMessages(KART_ROSTER_MESSAGES)
 registerMessages(kartMessages)
+
+// console/useConsoleScreen.ts's query, written again: imported, the room's chunk (which has it for the
+// waiting room) would export it to this one, and every game's first screen would carry the export
+const wideQuery = typeof matchMedia === 'function' ? matchMedia('(min-width: 1200px) and (min-height: 760px)') : null
+const isWide = () => wideQuery?.matches === true
+const onWide = (changed: () => void) => {
+  wideQuery?.addEventListener('change', changed)
+  return () => wideQuery?.removeEventListener('change', changed)
+}
 
 interface PlayerCardProps {
   member: RoomMember
@@ -32,6 +44,7 @@ interface PlayerCardProps {
 export default function PlayerCard({ member, name, isYou, onClose }: PlayerCardProps) {
   const t = useT()
   const shared = useCardShared()
+  const wide = useSyncExternalStore(onWide, isWide, () => false)
   const profile = member.profile
   // An id from someone else's browser: shown only when this page has a name for it
   const named = (key: string): string | null => (hasMessage(key) ? t(key as TextKey) : null)
@@ -99,7 +112,22 @@ export default function PlayerCard({ member, name, isYou, onClose }: PlayerCardP
             {t(isYou && shared ? 'room.extra.card.missing' : 'room.extra.card.hidden', { name })}
           </Note>
         )}
-        {isYou && (
+        {isYou && wide && (
+          // 2027-01-01: on a wide screen the console's switch row and a thick button, as /me's
+          <ConsoleMine>
+            <ValueRow
+              label={t('room.extra.card.share')}
+              aria-label={t('room.extra.card.share')}
+              value={t(shared ? 'room.options.on' : 'room.options.off')}
+              checked={shared}
+              onStep={() => setCardShared(!shared)}
+            />
+            <ThickLink to="/me" onClick={onClose}>
+              <span>{t('room.extra.card.profile')}</span>
+            </ThickLink>
+          </ConsoleMine>
+        )}
+        {isYou && !wide && (
           <Mine>
             <Check>
               <input
@@ -233,6 +261,20 @@ const Mine = styled.div`
   a {
     color: ${color.accent};
     font-weight: 700;
+  }
+`
+
+const ConsoleMine = styled.div`
+  --hue: ${color.accent};
+  display: grid;
+  gap: ${space.md}px;
+  padding: ${space.md}px 0 ${space.sm}px;
+  border-top: 1px solid ${color.line};
+
+  & > a {
+    justify-self: end;
+    min-height: 48px;
+    font-size: ${fontSize.md}px;
   }
 `
 

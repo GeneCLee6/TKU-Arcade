@@ -1,4 +1,4 @@
-import { createElement, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createElement, lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import '../i18n/roomExtras.ts'
 import styled from 'styled-components'
 import type { ReplayResponse } from '../../shared/games/replay.ts'
@@ -101,6 +101,7 @@ function Player({ id, replay }: { id: string; replay: ReplayResponse }) {
   const last = projections.length - 1
   const [step, setStep] = useState(0)
   const [playing, setPlaying] = useState(false)
+  const wide = useSyncExternalStore(onWide, isWide, () => false)
 
   // Playing stops by itself at the end: it is only "playing" while there is a next step
   const running = playing && step < last
@@ -199,15 +200,27 @@ function Player({ id, replay }: { id: string; replay: ReplayResponse }) {
         >
           {t('room.extra.replay.last')}
         </Button>
-        <Slider
-          type="range"
-          min={0}
-          max={last}
-          value={step}
-          aria-label={t('room.extra.replay.step')}
-          aria-valuetext={t('room.extra.replay.stepOf', { step, total: last })}
-          onChange={(event) => setStep(Number(event.target.value))}
-        />
+        {wide ? (
+          // 2027-01-01: on a wide screen the console's "◀ value ▶" row in place of the slider
+          <Suspense>
+            <StepRow
+              label={t('room.extra.replay.step')}
+              aria-label={`${t('room.extra.replay.step')}: ${t('room.extra.replay.stepOf', { step, total: last })}`}
+              value={`${step} / ${last}`}
+              onStep={(by) => setStep(Math.min(last, Math.max(0, step + by)))}
+            />
+          </Suspense>
+        ) : (
+          <Slider
+            type="range"
+            min={0}
+            max={last}
+            value={step}
+            aria-label={t('room.extra.replay.step')}
+            aria-valuetext={t('room.extra.replay.stepOf', { step, total: last })}
+            onChange={(event) => setStep(Number(event.target.value))}
+          />
+        )}
         <StepText role="status">
           {t('room.extra.replay.stepOf', { step, total: last })}
           {actor !== null &&
@@ -246,6 +259,21 @@ const Controls = styled.section`
   padding: ${space.md}px;
   background: ${color.sunken};
 `
+
+// console/useConsoleScreen.ts's query, written again (as ResultPanel's): imported, the room's chunk
+// would export it, and every game's first screen would carry the export
+const wideQuery = typeof matchMedia === 'function' ? matchMedia('(min-width: 1200px) and (min-height: 760px)') : null
+const isWide = () => wideQuery?.matches === true
+const onWide = (changed: () => void) => {
+  wideQuery?.addEventListener('change', changed)
+  return () => wideQuery?.removeEventListener('change', changed)
+}
+
+// Its own chunk (ReplayStepRow.tsx), fetched here once the screen is wide: in this chunk, the room's
+// chunk, which opens the replay, would list the console's chunks to fetch with it on every first screen
+const replayStepRow = () => import('./ReplayStepRow.tsx')
+const StepRow = lazy(replayStepRow)
+if (isWide()) void replayStepRow().catch(() => {})
 
 const Slider = styled.input`
   flex: 1 1 200px;
