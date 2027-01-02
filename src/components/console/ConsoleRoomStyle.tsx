@@ -1,21 +1,23 @@
 // 2027-01-01 [prototype]: the frame of a table game's room as a console's screen (A's layout, B's
 // neon), on a wide screen only: mounted by the chat (ChatPanel.tsx) and the nickname and password
-// forms, all off a game's first screen, and its rules held to useConsoleScreen.ts' query. Only the
-// room's own parts: its bar, the members and the game's side panels, the bar of actions under the
-// board, the chat, the dialogs, the nickname and password cards. Nothing inside the game's stage ([data-game-stage]: its cards, cells,
-// chips, pieces, boards) and nothing of its animations. A thick slab is a solid edge under the face;
-// no blur (the panels' glass loses its own here), nothing that moves on its own (the primary
+// forms, all off a game's first screen, and its rules held to the console layouts' query
+// (consoleQuery.ts). Only the room's own parts: its bar, the members and the game's side panels, the
+// bar of actions under the board, the chat, the dialogs, the nickname and password cards. Nothing
+// inside the game's stage ([data-game-stage]: its cards, cells, chips, pieces, boards) but the frame
+// of the player's own panel, and nothing of its animations. A thick slab is a solid edge under the
+// face; no blur (the panels' glass loses its own here), nothing that moves on its own (the primary
 // button's sweep is off)
 import { createGlobalStyle } from 'styled-components'
-import { displayType, SLANT } from '../../styles/esports.ts'
+import { displayType, SLANT, slantClip } from '../../styles/esports.ts'
 import { color, fontSize, space } from '../../styles/tokens.ts'
+import { CONSOLE_QUERY } from './consoleQuery.ts'
 
 // A table game's room: the game's hue is on the page (pageFlags.ts' useGameHue); not the race's
 const ROOM = `:root[data-game-hue]:not([data-game-hue='kart'])`
 const EDGE = `color-mix(in srgb, ${color.surface} 50%, #000)`
 
 export default createGlobalStyle`
-@media (min-width: 1200px) and (min-height: 760px) {
+@media ${CONSOLE_QUERY} {
   /* The room's bar: a slab in the game's hue down its left, a solid edge under it */
   ${ROOM} main > [data-game] {
     margin-bottom: 6px;
@@ -31,17 +33,12 @@ export default createGlobalStyle`
     font-size: ${fontSize.xxl}px;
   }
 
-  /* Its buttons, the way out first: thick keys */
+  /* Its buttons, the way out first: thick keys (the band below, inside their slant, not a square
+     shadow round their box; a drop shadow would double a ghost button's words). The emote button has
+     its own, below */
   ${ROOM} main > [data-game] a,
-  ${ROOM} main > [data-game] button {
+  ${ROOM} main > [data-game] button:not([aria-controls='room-reactions']) {
     min-height: 44px;
-    box-shadow: 0 4px 0 ${EDGE};
-  }
-
-  ${ROOM} main > [data-game] a:active,
-  ${ROOM} main > [data-game] button:active:not(:disabled) {
-    transform: translateY(3px);
-    box-shadow: 0 1px 0 ${EDGE};
   }
 
   /* The side column's panels (the members, the game's own, the chat) and the cards before a room is
@@ -70,12 +67,13 @@ export default createGlobalStyle`
   /* The members: slabs as the console's menu, each in its seat's colour */
   ${ROOM} [data-side-panel] > div:first-child > section > ul {
     gap: ${space.sm}px;
-    padding: 0 ${space.md}px ${space.xs}px ${space.xs}px;
+    padding: 0 ${space.sm}px ${space.xs}px 0;
   }
 
   ${ROOM} [data-side-panel] > div:first-child > section > ul > li {
     min-height: 52px;
-    padding: ${space.xs}px ${space.sm}px ${space.xs}px ${space.lg}px;
+    column-gap: 5px;
+    padding: ${space.xs}px 6px ${space.xs}px ${space.md}px;
     background: linear-gradient(
       90deg,
       color-mix(in srgb, var(--seat, transparent) 26%, ${color.sunken}),
@@ -92,6 +90,79 @@ export default createGlobalStyle`
     }
   }
 
+  /* The side column 360 px, not 340: a member's row holds its turn mark on one line. Not where the
+     board fits itself to the screen (promotion's, main[data-has-fit]): its room is as it was */
+  ${ROOM} main:not([data-has-fit]) [data-wide-room][data-wide-room] {
+    grid-template-columns: minmax(0, 1fr) 360px;
+  }
+
+  /* The room as a full-screen game (2027-01-02): from 1600 px wide the board and the side column take
+     nearly all the window, the side column a fixed width and the board's column the rest. The board
+     fits itself to whatever it is given, as before (fitZoom.ts, a board's own layout) */
+  @media (min-width: 1600px) {
+    ${ROOM} main[data-has-wide]:not([data-has-fit]) {
+      width: min(1840px, 100%);
+    }
+
+    ${ROOM} main:not([data-has-fit]) [data-wide-room][data-wide-room] {
+      grid-template-columns: minmax(0, 1fr) 400px;
+    }
+  }
+
+  /* A panel of the player's own under the board (holdem's cards): what it holds on the left, its
+     buttons and notes on the right, not a wide panel empty on its right. The cards are as they were */
+  ${ROOM} [data-game-stage] [data-testid='your-hand'] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: ${space.xl}px;
+
+    & > h2 {
+      grid-column: 1 / -1;
+    }
+
+    & > :nth-child(2) {
+      grid-column: 1;
+      grid-row: 2 / span 3;
+    }
+
+    & > :nth-child(n + 3) {
+      grid-column: 2;
+      justify-self: end;
+      text-align: end;
+    }
+  }
+
+  /* The emote button (the room bar's, or the one in the corner): a thick key, its glass gone */
+  ${ROOM} button[aria-controls='room-reactions'],
+  ${ROOM} main > [data-game] button[aria-controls='room-reactions'] {
+    background: ${color.surface};
+    border: 0;
+    clip-path: none;
+    box-shadow:
+      inset 0 0 0 1px ${color.line},
+      inset 0 -4px 0 color-mix(in srgb, #000 30%, transparent),
+      0 5px 0 ${EDGE};
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    transform: skewX(${SLANT});
+
+    & > * {
+      transform: skewX(calc(-1 * ${SLANT}));
+    }
+
+    &[aria-expanded='true'] {
+      background: color-mix(in srgb, ${color.accent} 30%, ${color.surface});
+    }
+
+    &:active {
+      transform: skewX(${SLANT}) translateY(3px);
+      box-shadow:
+        inset 0 0 0 1px ${color.line},
+        inset 0 -2px 0 color-mix(in srgb, #000 30%, transparent),
+        0 2px 0 ${EDGE};
+    }
+  }
+
   /* The bar of actions under the board: the console's bottom bar */
   ${ROOM} [data-wide-room] [data-dock] {
     gap: ${space.md}px;
@@ -104,26 +175,34 @@ export default createGlobalStyle`
     font-size: ${fontSize.md}px;
   }
 
-  /* Buttons outside the board become thick keys: the fill's lower edge darker, pressed down */
+  /* Buttons outside the board become thick keys: a darker band along the bottom of their slant, pressed
+     down. The band is a layer of its own over the fill (::after, where the primary button's sweep was),
+     so that each kind keeps its own edge on ::before: ghost's hairline, secondary's, danger's. Not the
+     members' rows (their names, kick and host buttons) */
+  ${ROOM} main > [data-game] a,
+  ${ROOM} main > [data-game] button:not([aria-controls='room-reactions']),
   ${ROOM} [data-wide-room] [data-dock] button,
-  ${ROOM} [data-wide-room] [data-side-panel] button,
-  ${ROOM} dialog button,
+  ${ROOM} [data-wide-room] [data-side-panel] button:not(li button),
   ${ROOM} section[aria-labelledby='join-title'] button,
   ${ROOM} form[aria-labelledby='room-password-title'] button {
-    &::before {
-      box-shadow: inset 0 -5px 0 color-mix(in srgb, #000 30%, transparent);
-    }
-
     &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      display: block;
+      background: none;
+      box-shadow: inset 0 -5px 0 color-mix(in srgb, #000 30%, transparent);
+      clip-path: ${slantClip(12)};
       animation: none;
-      display: none;
+      pointer-events: none;
     }
 
     &:active:not(:disabled) {
       transform: translateY(3px);
     }
 
-    &:active:not(:disabled)::before {
+    &:active:not(:disabled)::after {
       box-shadow: inset 0 -2px 0 color-mix(in srgb, #000 30%, transparent);
     }
   }
@@ -133,8 +212,11 @@ export default createGlobalStyle`
     font-size: ${fontSize.lg}px;
   }
 
-  /* The dialogs (end the game, dissolve the room, a password): a console's panel, thick keys */
-  ${ROOM} dialog {
+  /* The dialogs a game under way opens (end the game, dissolve the room): a console's panel, thick keys.
+     Only those of the side column and the bar under the board: not how to play (the room's bar), not
+     a waiting room's, not a board's own */
+  ${ROOM} [data-wide-room] [data-side-panel] dialog,
+  ${ROOM} [data-wide-room] [data-dock] dialog {
     width: min(560px, calc(100vw - ${space.xxl}px));
     border: 0;
     background: ${color.surface};

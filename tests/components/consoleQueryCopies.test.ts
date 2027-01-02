@@ -12,12 +12,6 @@ const EXCEPTIONS: Readonly<Record<string, string>> = {
   'src/components/console/consoleQuery.ts': 'the source',
   // The race's waiting room: its own layout at its own height (700 px), not the console's
   'src/kart/lobby/KartLobby.tsx': 'the kart lobby',
-  // TEMPORARY: the room's console frame (#338); the design line's PR brings these four to the query
-  // and takes them off this list
-  'src/components/ChatPanel.tsx': 'design line',
-  'src/components/NicknameForm.tsx': 'design line',
-  'src/components/PasswordForm.tsx': 'design line',
-  'src/components/console/ConsoleRoomStyle.tsx': 'design line',
 }
 
 const sources = readdirSync('src', { recursive: true, encoding: 'utf8' })
