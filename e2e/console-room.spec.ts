@@ -42,6 +42,21 @@ test('the console room frame: a window made wide gets it, and the room fills 192
   await close.click()
   await expect(dialog).toHaveCount(0)
 
+  // Leaving a game in play asks in the same panel (LeaveGame.tsx, a child of the room's bar); the
+  // action bar sits right under the game, not at the window's bottom
+  await host.getByRole('link', { name: 'Back to the lobby' }).first().click()
+  const leave = host.getByRole('dialog', { name: 'Leave this game?' })
+  await expect(leave).toBeVisible()
+  expect(await leave.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe('0px')
+  await leave.getByRole('button', { name: 'Stay' }).click()
+  await expect(leave).toBeHidden()
+  const gap = await host.evaluate(() => {
+    const stage = document.querySelector('[data-game-stage]')!.getBoundingClientRect()
+    const dock = document.querySelector('[data-dock]')!.getBoundingClientRect()
+    return dock.top - stage.bottom
+  })
+  expect(gap).toBeLessThan(24)
+
   // Narrow again: the room as it was
   await host.setViewportSize({ width: 1100, height: 800 })
   await expect.poll(width).toBeLessThanOrEqual(1100)

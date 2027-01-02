@@ -37,7 +37,7 @@ export default createGlobalStyle`
      shadow round their box; a drop shadow would double a ghost button's words). The emote button has
      its own, below */
   ${ROOM} main > [data-game] a,
-  ${ROOM} main > [data-game] button:not([aria-controls='room-reactions']) {
+  ${ROOM} main > [data-game] button:not([aria-controls='room-reactions']):not(dialog button) {
     min-height: 44px;
   }
 
@@ -94,6 +94,22 @@ export default createGlobalStyle`
      board fits itself to the screen (promotion's, main[data-has-fit]): its room is as it was */
   ${ROOM} main:not([data-has-fit]) [data-wide-room][data-wide-room] {
     grid-template-columns: minmax(0, 1fr) 360px;
+  }
+
+  /* 2027-01-02: the bar of actions right under the game, not at the window's bottom with an empty band
+     between (a game shorter than the screen: most of them at 1920 x 1080). The stage is as tall as the
+     game, up to what the bar leaves; a taller game still gets that much and is fitted to it as before
+     (fitZoom.ts, unchanged) */
+  ${ROOM}[data-app-shell] [data-wide-room] > div:first-child {
+    grid-template-rows: minmax(0, max-content) auto;
+    align-content: start;
+  }
+
+  /* Traders keeps its column of phone-sized cards narrow (640 px, its own): in the middle of the board's
+     column, not against its left edge with the rest of a wide screen empty on its right */
+  :root[data-game-hue='traders'] [data-game-stage] > div > div {
+    justify-self: center;
+    width: 100%;
   }
 
   /* The room as a full-screen game (2027-01-02): from 1600 px wide the board and the side column take
@@ -180,9 +196,10 @@ export default createGlobalStyle`
      so that each kind keeps its own edge on ::before: ghost's hairline, secondary's, danger's. Not the
      members' rows (their names, kick and host buttons) */
   ${ROOM} main > [data-game] a,
-  ${ROOM} main > [data-game] button:not([aria-controls='room-reactions']),
+  ${ROOM} main > [data-game] button:not([aria-controls='room-reactions']):not(dialog button),
   ${ROOM} [data-wide-room] [data-dock] button,
   ${ROOM} [data-wide-room] [data-side-panel] button:not(li button),
+  ${ROOM} main > [data-game] > dialog button,
   ${ROOM} section[aria-labelledby='join-title'] button,
   ${ROOM} form[aria-labelledby='room-password-title'] button {
     &::after {
@@ -212,9 +229,10 @@ export default createGlobalStyle`
     font-size: ${fontSize.lg}px;
   }
 
-  /* The dialogs a game under way opens (end the game, dissolve the room): a console's panel, thick keys.
-     Only those of the side column and the bar under the board: not how to play (the room's bar), not
-     a waiting room's, not a board's own */
+  /* The dialogs a game under way opens (end the game, dissolve the room, leave the game: LeaveGame.tsx,
+     a child of the room's bar): a console's panel, thick keys. Not how to play (inside the bar's
+     buttons), not a waiting room's, not a board's own */
+  ${ROOM} main > [data-game] > dialog,
   ${ROOM} [data-wide-room] [data-side-panel] dialog,
   ${ROOM} [data-wide-room] [data-dock] dialog {
     width: min(560px, calc(100vw - ${space.xxl}px));
