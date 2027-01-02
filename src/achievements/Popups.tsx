@@ -12,6 +12,7 @@ import { color, fontSize, space } from '../styles/tokens.ts'
 import { BadgeEmblem } from './Badge.tsx'
 import { TIER_COLORS } from './tiers.ts'
 import { nextPopup, popupQueue, subscribePopups, type PopupItem } from './popups.ts'
+import { goTo } from '../lib/router.tsx'
 import { RULES } from './rules.ts'
 import { playUnlock } from './sound.ts'
 import './strings.ts'
@@ -22,12 +23,15 @@ export const POPUP_MS = 5000
 
 const ruleOf = (id: string) => RULES.find((rule) => rule.id === id)
 
-/** Goes to the profile page through the site's router (it listens for popstate), without a reload */
+/**
+ * Goes to the profile page through the site's router, without a reload. 2027-01-02: its `goTo`, a
+ * link's move, so that a table game in play asks first (useLeaveGuard) and no entry is pushed
+ * before it is answered (it was a pushState and a made-up popstate)
+ */
 function openProfile(event: MouseEvent<HTMLAnchorElement>) {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
   event.preventDefault()
-  window.history.pushState(null, '', '/me')
-  window.dispatchEvent(new PopStateEvent('popstate'))
+  goTo('/me')
   nextPopup()
 }
 

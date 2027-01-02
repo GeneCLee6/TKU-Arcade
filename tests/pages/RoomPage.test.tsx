@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CloseCode, type RoomSummary } from '../../shared/protocol.ts'
@@ -17,7 +17,8 @@ import { stubDialog } from '../lib/stubDialog.ts'
 const screenDraws = vi.hoisted(() => ({ count: 0, names: {} as Record<string, string> }))
 vi.mock('../../src/games/promotion/PromotionScreen.tsx', async (importOriginal) => {
   const { createElement } = await import('react')
-  const actual = await importOriginal<typeof import('../../src/games/promotion/PromotionScreen.tsx')>()
+  const actual =
+    await importOriginal<typeof import('../../src/games/promotion/PromotionScreen.tsx')>()
   return {
     ...actual,
     default: function CountedScreen(props: Parameters<typeof actual.default>[0]) {
@@ -522,7 +523,8 @@ describe('outside the waiting room', () => {
   describe('leaving a game in play', () => {
     const leaveDialog = () => screen.findByRole('dialog', { name: 'Leave this game?' })
     // Only what matters here: the card's summary may go out on its own meanwhile
-    const leaveSent = () => FakeWebSocket.last.sent.some((data) => JSON.parse(data as string).t === 'leave')
+    const leaveSent = () =>
+      FakeWebSocket.last.sent.some((data) => JSON.parse(data as string).t === 'leave')
 
     it('asks first; Stay keeps the room, with the focus on it', async () => {
       await inStatus('playing')
@@ -548,6 +550,36 @@ describe('outside the waiting room', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Leave' }))
       expect(lastSent()).toEqual({ t: 'leave' })
       expect(await screen.findByText('the lobby')).toBeInTheDocument()
+    })
+
+    // 2027-01-02 (#341's review): every way off the room asks, not the room's way back only
+    it("the top bar's logo asks too; Leave sends leave, then the lobby", async () => {
+      await inStatus('playing', { host: false })
+      fireEvent.click(screen.getByRole('link', { name: 'TKU Arcade' }))
+      const dialog = await leaveDialog()
+      expect(leaveSent()).toBe(false)
+      expect(screen.queryByText('the lobby')).toBeNull()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Leave' }))
+      expect(lastSent()).toEqual({ t: 'leave' })
+      expect(await screen.findByText('the lobby')).toBeInTheDocument()
+    })
+
+    it('a question open when the game ends goes with it, and the next game does not ask by itself', async () => {
+      let rev = await inStatus('playing')
+      fireEvent.click(backLink())
+      await leaveDialog()
+      serverSays(patch(rev++, ['room', 'status'], 'ended'))
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: 'Leave this game?' })).toBeNull(),
+      )
+      serverSays(patch(rev++, ['room', 'status'], 'playing'))
+      // Its chunk is in already: anything it would show, it shows now
+      await act(async () => {})
+      expect(screen.queryByRole('dialog', { name: 'Leave this game?' })).toBeNull()
+      expect(leaveSent()).toBe(false)
+      // Asked again only when asked
+      fireEvent.click(backLink())
+      await leaveDialog()
     })
 
     it('a Ctrl click opens the lobby elsewhere: no question, no leaving', async () => {
@@ -1005,7 +1037,10 @@ describe('chat', () => {
     expect(draws).toBeGreaterThan(0)
     for (let id = 1; id <= 3; id++) {
       serverSays(
-        JSON.stringify({ t: 'chat', messages: [{ id, from: 'm2', name: 'Bo', text: `line ${id}`, at: id }] }),
+        JSON.stringify({
+          t: 'chat',
+          messages: [{ id, from: 'm2', name: 'Bo', text: `line ${id}`, at: id }],
+        }),
       )
       expect(within(chatLog()).getByText(`line ${id}`)).toBeInTheDocument()
     }
@@ -1024,7 +1059,12 @@ describe('chat', () => {
     await act(async () => {})
     const draws = screenDraws.count
     for (const remainingMs of [5_000, 4_000, 3_000]) {
-      serverSays(JSON.stringify({ t: 'timer', timers: [{ id: `turn-${remainingMs}`, remainingMs, totalMs: 30_000 }] }))
+      serverSays(
+        JSON.stringify({
+          t: 'timer',
+          timers: [{ id: `turn-${remainingMs}`, remainingMs, totalMs: 30_000 }],
+        }),
+      )
       expect(screen.getByRole('timer')).toHaveTextContent(new RegExp(`^${remainingMs / 1000}s`))
     }
     serverSays(JSON.stringify({ t: 'timer', timers: [] }))
@@ -1089,9 +1129,14 @@ describe('chat', () => {
     expect(draws).toBeGreaterThan(0)
     for (let id = 1; id <= 3; id++) {
       serverSays(
-        JSON.stringify({ t: 'chat', messages: [{ id, from: 'm2', name: 'Bo', text: `line ${id}`, at: id }] }),
+        JSON.stringify({
+          t: 'chat',
+          messages: [{ id, from: 'm2', name: 'Bo', text: `line ${id}`, at: id }],
+        }),
       )
-      expect(chatButton).toHaveTextContent(en['room.panel.chatUnread'].replace('{count}', String(id)))
+      expect(chatButton).toHaveTextContent(
+        en['room.panel.chatUnread'].replace('{count}', String(id)),
+      )
     }
     expect(lobbyDraws.count).toBe(draws)
     fireEvent.click(chatButton)

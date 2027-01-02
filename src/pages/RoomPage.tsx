@@ -1,4 +1,14 @@
-import { createElement, lazy, memo, Suspense, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
+import {
+  createElement,
+  lazy,
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react'
 import styled, { keyframes } from 'styled-components'
 import type { RoomStatus } from '../../shared/protocol.ts'
 import { isRoomId } from '../../shared/room-id.ts'
@@ -9,7 +19,13 @@ import { Button } from '../components/Button.tsx'
 import { BackButton } from '../components/ButtonLink.tsx'
 import { LoadingState, ProblemState, type StateIcon } from '../components/States.tsx'
 import { Card } from '../components/Card.tsx'
-import { GameLayout, RoomChatPanel, RoomChatView, type GamePanel, type RoomParts } from '../components/GameLayout.tsx'
+import {
+  GameLayout,
+  RoomChatPanel,
+  RoomChatView,
+  type GamePanel,
+  type RoomParts,
+} from '../components/GameLayout.tsx'
 import { RoomChatContext, type RoomChat } from '../components/roomChat.ts'
 import { RoomTimersContext } from '../components/roomTimers.ts'
 import { HowToPlay } from '../components/HowToPlay.tsx'
@@ -31,7 +47,8 @@ import { useCompact } from '../lib/useMediaQuery.ts'
 import { useRoom } from '../lib/useRoom.ts'
 import { withBotNames } from '../lib/memberName.ts'
 import type { LeaveGameProps } from '../components/LeaveGame.tsx'
-import { useParams } from '../lib/useRouter.ts'
+import { useLeaveGuard } from '../lib/router.tsx'
+import { parsePath, useLocation, useParams } from '../lib/useRouter.ts'
 import { mainFlags, MainFlagsProvider, useGameHue, useMainFlag } from '../lib/pageFlags.ts'
 import { useTableQuiet } from '../components/table/useTableQuiet.ts'
 import { clippedFill, displayType, monoType, SLANT, slantClip } from '../styles/esports.ts'
@@ -71,10 +88,14 @@ function prefetchWaiting(gameId: string): void {
   void waitingChunk.load().catch(() => {})
   // (Through its own small module: the kart lobby's list of chunks stays out of the room's first load)
   if (gameId === 'kart') {
-    void import('../kart/lobby/kartLobbyChunk.ts').then(({ kartLobbyChunk }) => kartLobbyChunk.load()).catch(() => {})
+    void import('../kart/lobby/kartLobbyChunk.ts')
+      .then(({ kartLobbyChunk }) => kartLobbyChunk.load())
+      .catch(() => {})
   } else {
     // 2026-12-23 (§23): its computer players' row, which came in a moment after the rest
-    void import('../components/tableBotsChunk.ts').then(({ tableBotsChunk }) => tableBotsChunk.load()).catch(() => {})
+    void import('../components/tableBotsChunk.ts')
+      .then(({ tableBotsChunk }) => tableBotsChunk.load())
+      .catch(() => {})
   }
 }
 
@@ -83,7 +104,9 @@ function prefetchWaiting(gameId: string): void {
  * its own small module (as the kart lobby's), so that its list of chunks stays out of this one
  */
 function prefetchPodium(): void {
-  void import('../kart/ceremony/podiumChunk.ts').then(({ podiumCeremony }) => podiumCeremony.load()).catch(() => {})
+  void import('../kart/ceremony/podiumChunk.ts')
+    .then(({ podiumCeremony }) => podiumCeremony.load())
+    .catch(() => {})
 }
 
 // 2026-11-22: full screen (src/lib/fullscreen.ts), its button and words a small chunk of their own
@@ -177,10 +200,12 @@ function RoomEntry({ id }: { id: string }) {
         // race view and podium): the screen fetches what it shows, the podium once it is up
         else {
           prefetchScreen(result.summary.gameId, undefined, () => false)
-          if (result.summary.gameId === 'promotion') prefetchScreen('promotion', 'full', () => false)
+          if (result.summary.gameId === 'promotion')
+            prefetchScreen('promotion', 'full', () => false)
           // 2026-12-23 (§29): a kart race already over shows its podium first, which nothing else
           // fetches here (KartScreen's fetches the podium during a race)
-          if (result.summary.gameId === 'kart' && result.summary.status === 'ended') prefetchPodium()
+          if (result.summary.gameId === 'kart' && result.summary.status === 'ended')
+            prefetchPodium()
         }
       }
       if (!controller.signal.aborted) setLookup(result)
@@ -194,7 +219,8 @@ function RoomEntry({ id }: { id: string }) {
   // widening the page under it. Not for someone who will be asked for a nickname first (its card is
   // narrow), nor once the room is known to be past waiting
   const keepWaiting =
-    name !== null && (lookup === null || (lookup.status === 'found' && lookup.summary.status === 'waiting'))
+    name !== null &&
+    (lookup === null || (lookup.status === 'found' && lookup.summary.status === 'waiting'))
   // 2026-12-23 (§26): a room known to be past waiting takes its game's width at once (GameLayout's,
   // and a board that fits itself), rather than 480 px until the game's screen is in
   const keepGame =
@@ -216,7 +242,13 @@ function RoomEntry({ id }: { id: string }) {
       setLookup(null)
       setAttempt((count) => count + 1)
     }
-    return <Problem icon="lost" message={t('room.loadFailed')} action={<RetryButton onClick={retry} />} />
+    return (
+      <Problem
+        icon="lost"
+        message={t('room.loadFailed')}
+        action={<RetryButton onClick={retry} />}
+      />
+    )
   }
 
   const title = gameTitle(t, lookup.summary.gameId)
@@ -354,8 +386,24 @@ function RoomSession({ id, name, title, members, keepWaiting, keepGame, kart }: 
             actFor,
             onLeave: leave,
           },
-    [joinedView, joinedYou, language, sit, cover, kick, transfer, dissolve, reopen, rematch, act, unsent,
-      realtime, setLook, actFor, leave],
+    [
+      joinedView,
+      joinedYou,
+      language,
+      sit,
+      cover,
+      kick,
+      transfer,
+      dissolve,
+      reopen,
+      rematch,
+      act,
+      unsent,
+      realtime,
+      setLook,
+      actFor,
+      leave,
+    ],
   )
   // 2026-12-23: the chat beside the parts, not in them (components/roomChat.ts): a message draws the
   // chat panel and the dock's count, not the game's screen
@@ -369,11 +417,20 @@ function RoomSession({ id, name, title, members, keepWaiting, keepGame, kart }: 
   // reopen, or another game picked): its code, the kart's lobby too, fetched at idle while the results
   // are read. Someone who came in under way had none of it (the summary said playing)
   const endedGame = joinedView?.room.status === 'ended' ? joinedView.room.gameId : null
-  useEffect(() => (endedGame === null ? undefined : whenIdle(() => prefetchWaiting(endedGame))), [endedGame])
+  useEffect(
+    () => (endedGame === null ? undefined : whenIdle(() => prefetchWaiting(endedGame))),
+    [endedGame],
+  )
   // 2026-12-29 (docs/BOARD-PERF.md §47): 30 s with nothing happening, the turn's glow stops pulsing
-  useTableQuiet(joinedView?.room.status === 'playing' && joinedView.room.gameId !== 'kart', joinedGame)
+  useTableQuiet(
+    joinedView?.room.status === 'playing' && joinedView.room.gameId !== 'kart',
+    joinedGame,
+  )
   const screen = useMemo(
-    () => (Screen && parts && joinedGame ? createElement(Screen, { room: parts, game: joinedGame }) : null),
+    () =>
+      Screen && parts && joinedGame
+        ? createElement(Screen, { room: parts, game: joinedGame })
+        : null,
     [Screen, parts, joinedGame],
   )
   // The waiting room's chat, kept the same way. 2026-11-22: the race room's waiting room covers the
@@ -414,7 +471,10 @@ function RoomSession({ id, name, title, members, keepWaiting, keepGame, kart }: 
         return <Problem message={t('room.full')} />
       case 'tooManyConnections':
         return (
-          <Problem message={t('room.tooManyConnections')} action={<RetryButton onClick={retry} />} />
+          <Problem
+            message={t('room.tooManyConnections')}
+            action={<RetryButton onClick={retry} />}
+          />
         )
       case 'replaced':
         return <Problem message={t('room.replaced')} />
@@ -426,10 +486,20 @@ function RoomSession({ id, name, title, members, keepWaiting, keepGame, kart }: 
         return <Problem message={t('room.left')} />
       case 'connectionLost':
         return (
-          <Problem icon="lost" message={t('room.connectionLost')} action={<RetryButton onClick={retry} />} />
+          <Problem
+            icon="lost"
+            message={t('room.connectionLost')}
+            action={<RetryButton onClick={retry} />}
+          />
         )
       case 'disconnected':
-        return <Problem icon="lost" message={t('room.disconnected')} action={<RetryButton onClick={retry} />} />
+        return (
+          <Problem
+            icon="lost"
+            message={t('room.disconnected')}
+            action={<RetryButton onClick={retry} />}
+          />
+        )
     }
   }
 
@@ -628,7 +698,15 @@ function NotFound() {
   )
 }
 
-function Problem({ message, action, icon }: { message: string; action?: ReactNode; icon?: StateIcon }) {
+function Problem({
+  message,
+  action,
+  icon,
+}: {
+  message: string
+  action?: ReactNode
+  icon?: StateIcon
+}) {
   return (
     // The page's one heading (nothing else is shown once a room has ended for someone): an h1
     <ProblemState
@@ -652,45 +730,52 @@ function RetryButton({ onClick }: { onClick: () => void }) {
 
 /**
  * `onLeave`: from inside a room, which is left on purpose on the way (shared/protocol.ts 17.).
- * `ask` (2027-01-02): a table game in play, where a plain click and the browser's Back ask first
- * (LeaveGame.tsx); Ctrl, Cmd, Shift or a middle click still open the lobby in another tab
+ * `ask` (2027-01-02): a table game in play, where every way off the room asks first (LeaveGame.tsx,
+ * through the router's guard) and Leave sends `leave`; Ctrl, Cmd, Shift or a middle click still open
+ * the lobby in another tab, with no question and no leaving
  */
-function LobbyLink({ onLeave, compact, ask }: { onLeave?: () => void; compact?: boolean; ask?: { host: boolean } }) {
+function LobbyLink({
+  onLeave,
+  compact,
+  ask,
+}: {
+  onLeave?: () => void
+  compact?: boolean
+  ask?: { host: boolean }
+}) {
   const t = useT()
-  const [asked, setAsked] = useState(false)
   return (
     <>
-      <BackButton
-        to="/"
-        onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-          if (!ask) return onLeave?.()
-          event.preventDefault()
-          setAsked(true)
-        }}
-        compact={compact}
-      >
+      <BackButton to="/" onClick={ask ? undefined : onLeave} compact={compact}>
         {t('room.backToLobby')}
       </BackButton>
+      {/* Mounted while asked for only: a question held when the game ends goes with it */}
       {ask && (
         <Suspense>
-          <LeaveGame asked={asked} host={ask.host} onStay={() => setAsked(false)} onLeave={onLeave} />
+          <LeaveGame host={ask.host} onLeave={onLeave} />
         </Suspense>
       )}
     </>
   )
 }
 
-// Its chunk not fetched (offline, a deploy in between): the way back goes back, as before it asked
+// Its chunk not fetched (offline, a deploy in between): nothing asked, as before, but a way off the
+// room still leaves it on purpose
 const LeaveGame = lazy<(props: LeaveGameProps) => ReactNode>(() =>
   import('../components/LeaveGame.tsx').catch(() => ({ default: LeaveWithoutAsking })),
 )
 
-function LeaveWithoutAsking({ asked, onLeave }: LeaveGameProps) {
-  useEffect(() => {
-    if (!asked) return
-    onLeave?.()
-    window.location.assign('/')
-  }, [asked, onLeave])
+function LeaveWithoutAsking({ onLeave }: LeaveGameProps) {
+  const { pathname } = useLocation()
+  useLeaveGuard(
+    useCallback(
+      (to: string) => {
+        if (parsePath(to).pathname !== pathname) onLeave?.()
+        return false
+      },
+      [pathname, onLeave],
+    ),
+  )
   return null
 }
 
@@ -760,7 +845,8 @@ const Main = styled.main`
 
     @media (max-width: 899px) {
       padding: ${space.xs}px max(${space.sm}px, env(safe-area-inset-right))
-        max(${space.xs}px, env(safe-area-inset-bottom)) max(${space.sm}px, env(safe-area-inset-left));
+        max(${space.xs}px, env(safe-area-inset-bottom))
+        max(${space.sm}px, env(safe-area-inset-left));
     }
   }
 `
@@ -899,7 +985,6 @@ const MemberCount = styled.p`
   color: ${color.muted};
   font-size: ${fontSize.sm}px;
 `
-
 
 // The nickname step's card (2026-12-15): framed like the lobby's panels instead of a bare form
 const JoinCard = styled(Card).attrs({ as: 'section' })`
