@@ -10,13 +10,7 @@ import {
   useLeaveGuard,
   type LeaveGuard,
 } from '../../src/lib/router.tsx'
-import {
-  matchPath,
-  parsePath,
-  useLocation,
-  useNavigate,
-  useParams,
-} from '../../src/lib/useRouter.ts'
+import { matchPath, parsePath, useLocation, useNavigate, useParams } from '../../src/lib/useRouter.ts'
 
 afterEach(() => {
   cleanup()

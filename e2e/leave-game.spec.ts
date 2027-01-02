@@ -7,9 +7,7 @@ import { createRoom, joinRoom, newPerson } from './helpers.ts'
 
 const back = (page: Page) => page.getByRole('link', { name: 'Back to the lobby' }).first()
 
-test('in a game the way back asks first: Stay keeps the seat, Leave leaves', async ({
-  browser,
-}) => {
+test('in a game the way back asks first: Stay keeps the seat, Leave leaves', async ({ browser }) => {
   const host = await newPerson(browser)
   const guest = await newPerson(browser)
   await createRoom(host, 'Ann')

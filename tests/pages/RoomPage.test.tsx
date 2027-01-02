@@ -17,8 +17,7 @@ import { stubDialog } from '../lib/stubDialog.ts'
 const screenDraws = vi.hoisted(() => ({ count: 0, names: {} as Record<string, string> }))
 vi.mock('../../src/games/promotion/PromotionScreen.tsx', async (importOriginal) => {
   const { createElement } = await import('react')
-  const actual =
-    await importOriginal<typeof import('../../src/games/promotion/PromotionScreen.tsx')>()
+  const actual = await importOriginal<typeof import('../../src/games/promotion/PromotionScreen.tsx')>()
   return {
     ...actual,
     default: function CountedScreen(props: Parameters<typeof actual.default>[0]) {
@@ -523,8 +522,7 @@ describe('outside the waiting room', () => {
   describe('leaving a game in play', () => {
     const leaveDialog = () => screen.findByRole('dialog', { name: 'Leave this game?' })
     // Only what matters here: the card's summary may go out on its own meanwhile
-    const leaveSent = () =>
-      FakeWebSocket.last.sent.some((data) => JSON.parse(data as string).t === 'leave')
+    const leaveSent = () => FakeWebSocket.last.sent.some((data) => JSON.parse(data as string).t === 'leave')
 
     it('asks first; Stay keeps the room, with the focus on it', async () => {
       await inStatus('playing')
@@ -1037,10 +1035,7 @@ describe('chat', () => {
     expect(draws).toBeGreaterThan(0)
     for (let id = 1; id <= 3; id++) {
       serverSays(
-        JSON.stringify({
-          t: 'chat',
-          messages: [{ id, from: 'm2', name: 'Bo', text: `line ${id}`, at: id }],
-        }),
+        JSON.stringify({ t: 'chat', messages: [{ id, from: 'm2', name: 'Bo', text: `line ${id}`, at: id }] }),
       )
       expect(within(chatLog()).getByText(`line ${id}`)).toBeInTheDocument()
     }
@@ -1059,12 +1054,7 @@ describe('chat', () => {
     await act(async () => {})
     const draws = screenDraws.count
     for (const remainingMs of [5_000, 4_000, 3_000]) {
-      serverSays(
-        JSON.stringify({
-          t: 'timer',
-          timers: [{ id: `turn-${remainingMs}`, remainingMs, totalMs: 30_000 }],
-        }),
-      )
+      serverSays(JSON.stringify({ t: 'timer', timers: [{ id: `turn-${remainingMs}`, remainingMs, totalMs: 30_000 }] }))
       expect(screen.getByRole('timer')).toHaveTextContent(new RegExp(`^${remainingMs / 1000}s`))
     }
     serverSays(JSON.stringify({ t: 'timer', timers: [] }))
@@ -1129,14 +1119,9 @@ describe('chat', () => {
     expect(draws).toBeGreaterThan(0)
     for (let id = 1; id <= 3; id++) {
       serverSays(
-        JSON.stringify({
-          t: 'chat',
-          messages: [{ id, from: 'm2', name: 'Bo', text: `line ${id}`, at: id }],
-        }),
+        JSON.stringify({ t: 'chat', messages: [{ id, from: 'm2', name: 'Bo', text: `line ${id}`, at: id }] }),
       )
-      expect(chatButton).toHaveTextContent(
-        en['room.panel.chatUnread'].replace('{count}', String(id)),
-      )
+      expect(chatButton).toHaveTextContent(en['room.panel.chatUnread'].replace('{count}', String(id)))
     }
     expect(lobbyDraws.count).toBe(draws)
     fireEvent.click(chatButton)

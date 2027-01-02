@@ -198,8 +198,7 @@ const zhTW: Record<keyof typeof en, string> = {
   'room.extra.stats.metric.game_finished': '完局',
   'room.extra.password.is': '房間密碼：',
   'room.extra.password.locked': '這個房間有密碼。',
-  'room.extra.password.askHost':
-    '房間只存密碼打亂後的雜湊，房裡的人都看不到原文：要密碼請問設定的人。',
+  'room.extra.password.askHost': '房間只存密碼打亂後的雜湊，房裡的人都看不到原文：要密碼請問設定的人。',
   'room.extra.password.setLabel': '房間密碼（選填）',
   'room.extra.password.set': '設定密碼',
   'room.extra.password.remove': '拿掉密碼',
