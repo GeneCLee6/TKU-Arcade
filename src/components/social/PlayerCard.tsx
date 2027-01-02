@@ -24,9 +24,15 @@ registerMessages(ACHIEVEMENT_MESSAGES)
 registerMessages(KART_ROSTER_MESSAGES)
 registerMessages(kartMessages)
 
-// console/useConsoleScreen.ts's query, written again: imported, the room's chunk (which has it for the
-// waiting room) would export it to this one, and every game's first screen would carry the export
-const wideQuery = typeof matchMedia === 'function' ? matchMedia('(min-width: 1200px) and (min-height: 760px)') : null
+// console/consoleQuery.ts' CONSOLE_QUERY, written again: imported, the room's chunk (which has it for
+// the waiting room) would export it to this one, and every game's first screen would carry the export
+// (tests/components/consoleQueryCopies.test.ts holds the copies to it)
+const wideQuery =
+  typeof matchMedia === 'function'
+    ? matchMedia(
+        '(min-width: 1200px) and (min-height: 760px) and (hover: hover) and (pointer: fine)',
+      )
+    : null
 const isWide = () => wideQuery?.matches === true
 const onWide = (changed: () => void) => {
   wideQuery?.addEventListener('change', changed)
@@ -59,7 +65,8 @@ export default function PlayerCard({ member, name, isYou, onClose }: PlayerCardP
             {member.bot && <Chip>{t('room.extra.card.computer')}</Chip>}
             {profile && (
               <Title data-testid="player-card-title">
-                {(profile.title && named(`ach.rule.${profile.title}.name`)) ?? t('room.extra.card.noTitle')}
+                {(profile.title && named(`ach.rule.${profile.title}.name`)) ??
+                  t('room.extra.card.noTitle')}
               </Title>
             )}
           </div>
@@ -87,11 +94,16 @@ export default function PlayerCard({ member, name, isYou, onClose }: PlayerCardP
               <Stat label={t('room.extra.card.kartWins')} value={String(profile.kartWins)} />
               <Stat
                 label={t('room.extra.card.kart')}
-                value={(profile.kart && named(`kart.body.${profile.kart}`)) || t('room.extra.card.none')}
+                value={
+                  (profile.kart && named(`kart.body.${profile.kart}`)) || t('room.extra.card.none')
+                }
               />
               <Stat
                 label={t('room.extra.card.driver')}
-                value={(profile.driver && named(`kart.driver.${profile.driver}`)) || t('room.extra.card.none')}
+                value={
+                  (profile.driver && named(`kart.driver.${profile.driver}`)) ||
+                  t('room.extra.card.none')
+                }
               />
               <Stat
                 label={t('room.extra.card.bestLap')}
@@ -166,7 +178,11 @@ const Head = styled.div`
   align-items: center;
   gap: ${space.md}px;
   padding: ${space.md}px;
-  background: linear-gradient(120deg, color-mix(in srgb, ${color.accent} 22%, ${color.surface}), ${color.surface} 70%);
+  background: linear-gradient(
+    120deg,
+    color-mix(in srgb, ${color.accent} 22%, ${color.surface}),
+    ${color.surface} 70%
+  );
 
   & > div {
     display: grid;

@@ -68,14 +68,23 @@ export function Popups() {
         >
           {item.kind === 'rule' && rule ? (
             <>
-              <BadgeEmblem category={rule.category} tier={rule.tier} unlocked hidden={false} size={52} />
+              <BadgeEmblem
+                category={rule.category}
+                tier={rule.tier}
+                unlocked
+                hidden={false}
+                size={52}
+              />
               <Text>
                 <Kicker>
                   {t('ach.popup.kicker')} · {t(`ach.tier.${rule.tier}` as TextKey)}
                 </Kicker>
                 <Name>{t(`ach.rule.${rule.id}.name` as TextKey)}</Name>
                 <Line>
-                  {t(`ach.rule.${rule.id}.desc` as TextKey, rule.game ? { game: t(`games.${rule.game}.name`) } : undefined)}
+                  {t(
+                    `ach.rule.${rule.id}.desc` as TextKey,
+                    rule.game ? { game: t(`games.${rule.game}.name`) } : undefined,
+                  )}
                 </Line>
                 <Open href="/me" onClick={openProfile}>
                   <span>{t('ach.popup.open')}</span>
@@ -123,7 +132,8 @@ const Region = styled.div`
   pointer-events: none;
 `
 
-const cut = 'polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px))'
+const cut =
+  'polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px))'
 
 const Card = styled.div<{ $tier: string }>`
   ${({ $tier }) =>
@@ -148,7 +158,12 @@ const Card = styled.div<{ $tier: string }>`
     position: absolute;
     inset: 0 auto 0 0;
     width: 40%;
-    background: linear-gradient(100deg, transparent, color-mix(in srgb, ${({ $tier }) => $tier} 30%, transparent), transparent);
+    background: linear-gradient(
+      100deg,
+      transparent,
+      color-mix(in srgb, ${({ $tier }) => $tier} 30%, transparent),
+      transparent
+    );
     transform: translateX(-120%);
     animation: ${sweep} 900ms 260ms ease-out both;
     pointer-events: none;
@@ -196,10 +211,10 @@ const Open = styled.a`
   font-size: ${fontSize.sm}px;
   font-weight: 700;
 
-  /* 2027-01-01: on a wide screen (console/useConsoleScreen.ts's size) a thick slanted button, as the
+  /* 2027-01-01: on a wide screen with a mouse (console/consoleQuery.ts) a thick slanted button, as the
      console screens' (console/slab.ts's thick, written again here: this is its own React root's
      chunk, and slab.ts would bring the console's chunk with it). A phone keeps the link */
-  @media (min-width: 1200px) and (min-height: 760px) {
+  @media (min-width: 1200px) and (min-height: 760px) and (hover: hover) and (pointer: fine) {
     --edge: color-mix(in srgb, ${color.accent} 55%, #000);
     display: inline-flex;
     align-items: center;
@@ -221,7 +236,10 @@ const Open = styled.a`
     }
 
     &:hover {
-      background: color-mix(in srgb, ${color.accent} 85%, #fff);
+      /* 2027-01-02: toward the text's colour, away from onAccent's in either theme (darker under the
+       light theme's white words, lighter under the dark theme's dark ones): white made the light
+       theme's hover 4.4:1 */
+      background: color-mix(in srgb, ${color.accent} 85%, ${color.text});
     }
 
     &:active {
