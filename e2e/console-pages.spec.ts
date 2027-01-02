@@ -33,9 +33,21 @@ test('the result as a console screen: standings, thick buttons, keys, R for a re
   await expect(result).toBeVisible()
   await expect(panel).toBeVisible()
 
-  // The winner's row stands out and says so
-  await expect(result.locator('li[data-top]')).toHaveCount(1)
-  await expect(result.locator('li[data-top]')).toContainText('Winner')
+  // The winner's row stands out and says so. The dice may tie the two (equal seniority shares the
+  // first place, 2027-01-02): every #1 is a winner then, and only a #1 is
+  const rows = result.locator('li:has(> [data-place])')
+  await expect(rows).toHaveCount(2)
+  for (const row of await rows.all()) {
+    const first = (await row.locator('[data-place]').innerText()) === '#1'
+    if (first) {
+      await expect(row).toHaveAttribute('data-top', '')
+      await expect(row).toContainText('Winner')
+    } else {
+      await expect(row).not.toHaveAttribute('data-top')
+      await expect(row).not.toContainText('Winner')
+    }
+  }
+  await expect(result.locator('li[data-top]').first()).toBeVisible()
   // 2027-01-02: on the smallest console screen too, each name has room (it went a letter to a line
   // beside Promotion's office); what the game says of a standing takes at most 40% of the row
   await page.setViewportSize({ width: 1280, height: 760 })
