@@ -120,7 +120,7 @@ const en = {
   // 2027-01-02 (owner): leaving a table game in play, asked first (src/components/LeaveGame.tsx)
   'room.extra.leave.title': 'Leave this game?',
   'room.extra.leave.body':
-    'The game goes on without you. Your seat stays yours, marked as away: on your turns the host can skip them or play them for you, as this game allows. Open the room’s link again in this browser to take your seat back.',
+    'The game goes on without you. Your seat stays yours, marked as away: on your turns the host can skip them or play them for you, as this game allows. Until the game is over, open the room’s link again in this browser to take your seat back.',
   'room.extra.leave.host': 'You are the host: the room passes to someone else in it.',
   'room.extra.leave.stay': 'Stay',
   'room.extra.leave.go': 'Leave',
@@ -238,7 +238,7 @@ const zhTW: Record<keyof typeof en, string> = {
   'room.extra.replay.byRoom': '房間代為動作（時間到或跳過）',
   'room.extra.leave.title': '離開這局？',
   'room.extra.leave.body':
-    '遊戲會繼續進行。你的座位會保留，標成暫離；輪到你時，房主可以照這款遊戲的規則替你跳過或代打。之後用這個瀏覽器再打開房間連結，就能回到座位。',
+    '遊戲會繼續進行。你的座位會保留，標成暫離；輪到你時，房主可以照這款遊戲的規則替你跳過或代打。這局結束前，用這個瀏覽器再打開房間連結就能回到座位。',
   'room.extra.leave.host': '你是房主，離開後房主會交給房間裡的其他人。',
   'room.extra.leave.stay': '留下來',
   'room.extra.leave.go': '離開',
