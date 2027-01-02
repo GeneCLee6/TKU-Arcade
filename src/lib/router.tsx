@@ -14,6 +14,7 @@ import {
   isValidElement,
   startTransition,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useState,
@@ -40,12 +41,34 @@ const readWindow = (): Location => {
   return { pathname, search, hash }
 }
 
+// 2027-01-02: what the browser's Back (or Forward) asks first while a page holds it (usePopGuard): true
+// keeps the page where it is, its address put back, for the page to ask its person. Here and not in
+// the page: a page's own `popstate` listener comes after this router's, whose move to the address
+// before would already be on its way
+let popGuard: (() => boolean) | null = null
+let shown = ''
+
+/** While `guard` is given, the browser's Back and Forward ask it first; true keeps the page */
+export function usePopGuard(guard: (() => boolean) | null): void {
+  useEffect(() => {
+    if (!guard) return
+    popGuard = guard
+    return () => {
+      if (popGuard === guard) popGuard = null
+    }
+  }, [guard])
+}
+
 /** The address bar's router */
 export function BrowserRouter({ children }: { children?: ReactNode }) {
   const [location, setLocation] = useState(readWindow)
+  shown = createPath(location)
 
   useLayoutEffect(() => {
-    const onPop = () => startTransition(() => setLocation(readWindow()))
+    const onPop = () => {
+      if (popGuard?.()) return window.history.pushState(null, '', shown)
+      startTransition(() => setLocation(readWindow()))
+    }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
