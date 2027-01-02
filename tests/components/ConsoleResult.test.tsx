@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GameResult } from '../../shared/games/types.ts'
 import type { RoomMember, RoomView } from '../../shared/protocol.ts'
@@ -39,14 +39,14 @@ beforeAll(() => stubDialog())
 beforeEach(() => setLanguage('en'))
 afterEach(cleanup)
 
-function renderResult() {
+function renderResult(shown: GameResult = result) {
   const onLeave = vi.fn()
   render(
     <MemoryRouter initialEntries={['/r/room']}>
       <ConsoleResult
         view={view}
         you="Bo"
-        result={result}
+        result={shown}
         onRematch={() => {}}
         onReopen={() => {}}
         onDissolve={() => {}}
@@ -71,5 +71,33 @@ describe('the console result', () => {
     const { onLeave, back } = renderResult()
     fireEvent.click(back)
     expect(onLeave).toHaveBeenCalledTimes(1)
+  })
+
+  // 2027-01-02: equal places share the first (the games' standings rank 1, 1, 3): each is a winner
+  it('a tie for first: both rows stand out as winners, both #1', () => {
+    renderResult({
+      ...result,
+      standings: [
+        { seat: 0, rank: 1, score: 5, note: { key: 'games.promotion.note.student', params: { rolls: 9 } } },
+        { seat: 1, rank: 1, score: 5, note: { key: 'games.promotion.note.student', params: { rolls: 9 } } },
+      ],
+    })
+    const rows = screen.getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+    for (const row of rows) {
+      expect(row).toHaveAttribute('data-top')
+      expect(within(row).getByText('Winner')).toBeInTheDocument()
+      expect(within(row).getByText('#1')).toBeInTheDocument()
+    }
+  })
+
+  it('one winner: only the first row stands out', () => {
+    renderResult()
+    const [first, second] = screen.getAllByRole('listitem')
+    expect(first).toHaveAttribute('data-top')
+    expect(within(first).getByText('Winner')).toBeInTheDocument()
+    expect(second).not.toHaveAttribute('data-top')
+    expect(within(second).queryByText('Winner')).toBeNull()
+    expect(within(second).getByText('#2')).toBeInTheDocument()
   })
 })
