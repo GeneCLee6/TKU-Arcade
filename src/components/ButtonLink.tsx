@@ -6,16 +6,16 @@ import type { MouseEventHandler, ReactNode } from 'react'
 import styled from 'styled-components'
 import { isPlainClick, Link } from '../lib/router.tsx'
 import { space } from '../styles/tokens.ts'
-import { buttonLook, type ButtonStyleProps } from './Button.tsx'
+import { BUTTON_MARK, buttonLook, type ButtonStyleProps } from './Button.tsx'
 
 /** A link inside the site, looking like a `Button` ($variant, $size as there) */
-export const ButtonLink = styled(Link)<ButtonStyleProps>`
+export const ButtonLink = styled(Link).attrs(BUTTON_MARK as object)<ButtonStyleProps>`
   ${buttonLook}
   text-decoration: none;
 `
 
 /** A link that leaves the app (a full page load: signing in), looking like a `Button` */
-export const ButtonAnchor = styled.a<ButtonStyleProps>`
+export const ButtonAnchor = styled.a.attrs(BUTTON_MARK as object)<ButtonStyleProps>`
   ${buttonLook}
   text-decoration: none;
 `

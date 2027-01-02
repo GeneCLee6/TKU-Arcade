@@ -11,11 +11,14 @@ interface DialogProps {
   title: string
   children: ReactNode
   actions?: ReactNode
+  /** 2027-01-02: a dialog of a game under way opened from the room's bar (LeaveGame.tsx), dressed as the
+   * side column's and the bar under the board's are (console/ConsoleRoomStyle.tsx) */
+  inGame?: boolean
 }
 
 // A modal on the native <dialog>, which brings the focus trap, Esc, the top layer and returning
 // focus to the opener. The parent owns `open`: every way out only asks it through onClose.
-export function Dialog({ open, onClose, title, children, actions }: DialogProps) {
+export function Dialog({ open, onClose, title, children, actions, inGame = false }: DialogProps) {
   const t = useT()
   const titleId = useId()
   const ref = useRef<HTMLDialogElement>(null)
@@ -46,6 +49,7 @@ export function Dialog({ open, onClose, title, children, actions }: DialogProps)
     <Panel
       ref={ref}
       aria-labelledby={titleId}
+      data-in-game={inGame ? '' : undefined}
       onCancel={handleCancel}
       onClose={handleNativeClose}
       onClick={handleClick}

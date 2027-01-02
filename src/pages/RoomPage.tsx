@@ -673,12 +673,39 @@ function LobbyLink({
         {t('room.backToLobby')}
       </BackButton>
       {/* Mounted while asked for only: a question held when the game ends goes with it */}
-      {ask && (
-        <Suspense>
-          <LeaveGame host={ask.host} onLeave={onLeave} />
-        </Suspense>
-      )}
+      {ask && <HoldLeaving host={ask.host} onLeave={onLeave} />}
     </>
+  )
+}
+
+/**
+ * 2027-01-02: holds every way off the room (the router's guard) from the moment the game is under way,
+ * here in the room's chunk and not in the dialog's, which may still be on its way: a click then was
+ * neither asked nor left on purpose. Leave sends `leave`, then makes the move held
+ */
+function HoldLeaving({ host, onLeave }: { host: boolean; onLeave?: () => void }) {
+  const { pathname } = useLocation()
+  const [held, setHeld] = useState<{ proceed: () => void } | null>(null)
+  useLeaveGuard(
+    useCallback(
+      (to: string, proceed: () => void) => {
+        // A move inside the room (its own address again) is no leaving
+        if (parsePath(to).pathname === pathname) return false
+        setHeld({ proceed })
+        return true
+      },
+      [pathname],
+    ),
+  )
+  const leave = useCallback(() => {
+    setHeld(null)
+    onLeave?.()
+    held?.proceed()
+  }, [held, onLeave])
+  return (
+    <Suspense>
+      <LeaveGame open={held !== null} host={host} onStay={() => setHeld(null)} onLeave={leave} />
+    </Suspense>
   )
 }
 
@@ -688,17 +715,10 @@ const LeaveGame = lazy<(props: LeaveGameProps) => ReactNode>(() =>
   import('../components/LeaveGame.tsx').catch(() => ({ default: LeaveWithoutAsking })),
 )
 
-function LeaveWithoutAsking({ onLeave }: LeaveGameProps) {
-  const { pathname } = useLocation()
-  useLeaveGuard(
-    useCallback(
-      (to: string) => {
-        if (parsePath(to).pathname !== pathname) onLeave?.()
-        return false
-      },
-      [pathname, onLeave],
-    ),
-  )
+function LeaveWithoutAsking({ open, onLeave }: LeaveGameProps) {
+  useEffect(() => {
+    if (open) onLeave()
+  }, [open, onLeave])
   return null
 }
 

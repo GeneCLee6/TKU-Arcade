@@ -110,8 +110,10 @@ export default createGlobalStyle`
   }
 
   /* A panel of the player's own under the board (holdem's cards): what it holds on the left, its
-     buttons and notes on the right, not a wide panel empty on its right. The cards are as they were */
-  ${ROOM} [data-game-stage] [data-testid='your-hand'] {
+     buttons and notes on the right, not a wide panel empty on its right. The cards are as they were.
+     Holdem's only (2027-01-02): Wasabi's and Secret Scroll's hands have the same test id, and their
+     moves below the hand must stay where the game put them */
+  :root[data-game-hue='holdem'] [data-game-stage] [data-testid='your-hand'] {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     column-gap: ${space.xl}px;
@@ -120,8 +122,17 @@ export default createGlobalStyle`
       grid-column: 1 / -1;
     }
 
+    /* Down beside as many as there are on the right (one to three): no empty row under them */
     & > :nth-child(2) {
       grid-column: 1;
+      grid-row: 2;
+    }
+
+    &:has(> :nth-child(4)) > :nth-child(2) {
+      grid-row: 2 / span 2;
+    }
+
+    &:has(> :nth-child(5)) > :nth-child(2) {
       grid-row: 2 / span 3;
     }
 
@@ -178,14 +189,17 @@ export default createGlobalStyle`
   /* Buttons outside the board become thick keys: a darker band along the bottom of their slant, pressed
      down. The band is a layer of its own over the fill (::after, where the primary button's sweep was),
      so that each kind keeps its own edge on ::before: ghost's hairline, secondary's, danger's. Not the
-     members' rows (their names, kick and host buttons) */
-  ${ROOM} main > [data-game] a,
-  ${ROOM} main > [data-game] button:not([aria-controls='room-reactions']),
-  ${ROOM} [data-wide-room] [data-dock] button,
-  ${ROOM} [data-wide-room] [data-side-panel] button:not(li button),
-  ${ROOM} section[aria-labelledby='join-title'] button,
-  ${ROOM} form[aria-labelledby='room-password-title'] button {
-    &::after {
+     members' rows (their names, kick and host buttons). 2027-01-02: only the site's buttons
+     ([data-button], Button.tsx): a game's own (kite's hint pad) has no slant of its own to hold the
+     band, which spread to the whole bar; and not a disabled one, which is no key to press */
+  ${ROOM} main > [data-game] a[data-button],
+  ${ROOM} main > [data-game] button[data-button]:not([aria-controls='room-reactions']),
+  ${ROOM} [data-wide-room] [data-dock] button[data-button],
+  ${ROOM} [data-wide-room] [data-side-panel] button[data-button]:not(li button),
+  ${ROOM} dialog[data-in-game] button[data-button],
+  ${ROOM} section[aria-labelledby='join-title'] button[data-button],
+  ${ROOM} form[aria-labelledby='room-password-title'] button[data-button] {
+    &:not(:disabled)::after {
       content: '';
       position: absolute;
       inset: 0;
@@ -207,16 +221,18 @@ export default createGlobalStyle`
     }
   }
 
-  ${ROOM} [data-wide-room] [data-dock] button {
+  ${ROOM} [data-wide-room] [data-dock] button[data-button] {
     min-height: 56px;
     font-size: ${fontSize.lg}px;
   }
 
   /* The dialogs a game under way opens (end the game, dissolve the room): a console's panel, thick keys.
-     Only those of the side column and the bar under the board: not how to play (the room's bar), not
-     a waiting room's, not a board's own */
+     Only those of the side column and the bar under the board, and the one asking before leaving the
+     game (data-in-game, LeaveGame.tsx, from the room's bar): not how to play (the room's bar), not a
+     waiting room's, not a board's own */
   ${ROOM} [data-wide-room] [data-side-panel] dialog,
-  ${ROOM} [data-wide-room] [data-dock] dialog {
+  ${ROOM} [data-wide-room] [data-dock] dialog,
+  ${ROOM} dialog[data-in-game] {
     width: min(560px, calc(100vw - ${space.xxl}px));
     border: 0;
     background: ${color.surface};
