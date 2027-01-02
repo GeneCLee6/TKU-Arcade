@@ -1,19 +1,30 @@
-import { lazy, Suspense, useId, useState, type ChangeEvent, type FormEvent } from 'react'
+import {
+  lazy,
+  Suspense,
+  useId,
+  useState,
+  useSyncExternalStore,
+  type ChangeEvent,
+  type FormEvent,
+} from 'react'
 import { nameIssue, type NameIssue } from '../../shared/nickname.ts'
 import { MAX_NAME_CHARS, normalizeName } from '../../shared/names.ts'
 import { useT } from '../i18n/useT.ts'
 import { readNickname, writeNickname } from '../lib/nickname.ts'
 import { Button } from './Button.tsx'
+import { CONSOLE_QUERY } from './console/consoleQuery.ts'
 import { FieldError, FieldLabel, FieldRow, TextInput } from './Field.tsx'
 
 // 2027-01-01 [prototype]: the room as a console's screen on a wide screen (console/ConsoleRoomStyle.tsx),
-// its chunk fetched only there. The query is console/useConsoleScreen.ts' own, written out: shared,
-// it would be one more chunk on every game's first screen
+// its chunk fetched only there. The query's string only (console/consoleQuery.ts, in the entry already),
+// not useConsoleScreen.ts: that would be one more chunk on every game's first screen
 const ConsoleRoom = lazy(() => import('./console/ConsoleRoomStyle.tsx'))
-const consoleRoom =
-  typeof matchMedia === 'function'
-    ? matchMedia('(min-width: 1200px) and (min-height: 760px)')
-    : null
+const consoleRoom = typeof matchMedia === 'function' ? matchMedia(CONSOLE_QUERY) : null
+const subscribeConsoleRoom = (changed: () => void) => {
+  consoleRoom?.addEventListener('change', changed)
+  return () => consoleRoom?.removeEventListener('change', changed)
+}
+const isConsoleRoom = () => consoleRoom?.matches === true
 
 // A modal's showModal() runs after this mounts and moves focus to the dialog's first control (its
 // Close button) unless something has the attribute, which React's autoFocus prop does not set.
@@ -27,6 +38,7 @@ const focusOnMount = (input: HTMLInputElement | null) => {
 /** Asks for a nickname, stores it and hands it on; used by the lobby's dialog and the room page */
 export function NicknameForm({ onSubmit }: { onSubmit: (name: string) => void }) {
   const t = useT()
+  const wide = useSyncExternalStore(subscribeConsoleRoom, isConsoleRoom, () => false)
   const inputId = useId()
   const errorId = useId()
   const [value, setValue] = useState(() => readNickname() ?? '')
@@ -55,7 +67,7 @@ export function NicknameForm({ onSubmit }: { onSubmit: (name: string) => void })
   // No maxLength: it counts UTF-16 units, so it would cut off a valid name of 16 emoji
   return (
     <form onSubmit={handleSubmit} noValidate>
-      {consoleRoom?.matches === true && (
+      {wide && (
         <Suspense>
           <ConsoleRoom />
         </Suspense>

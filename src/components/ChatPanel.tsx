@@ -31,17 +31,21 @@ import {
 import { useVoiceAvailable } from '../lib/voice.ts'
 import { color, fontSize, space } from '../styles/tokens.ts'
 import { Button } from './Button.tsx'
+import { CONSOLE_QUERY } from './console/consoleQuery.ts'
 import { FieldError } from './Field.tsx'
 import { Heading, Muted, Section } from './roomParts.ts'
 
 // 2027-01-01 [prototype]: the room as a console's screen on a wide screen (console/ConsoleRoomStyle.tsx),
-// its chunk fetched only there. The query is console/useConsoleScreen.ts' own, written out: shared,
-// it would be one more chunk on every game's first screen
+// its chunk fetched only there. The query's string only (console/consoleQuery.ts, in the entry already),
+// not useConsoleScreen.ts: that would be one more chunk on every game's first screen
 const ConsoleRoom = lazy(() => import('./console/ConsoleRoomStyle.tsx'))
-const consoleRoom =
-  typeof matchMedia === 'function'
-    ? matchMedia('(min-width: 1200px) and (min-height: 760px)')
-    : null
+const consoleRoom = typeof matchMedia === 'function' ? matchMedia(CONSOLE_QUERY) : null
+// 2027-01-02: a window made wide after the room opened gets it then, not at the next room
+const subscribeConsoleRoom = (changed: () => void) => {
+  consoleRoom?.addEventListener('change', changed)
+  return () => consoleRoom?.removeEventListener('change', changed)
+}
+const isConsoleRoom = () => consoleRoom?.matches === true
 
 // e1-t14
 const VoiceButton = lazy(() => import('./VoiceButton.tsx'))
@@ -90,6 +94,7 @@ export function ChatPanel({ messages, you, locked, onSend, draftStore }: ChatPan
   const hintId = useId()
   const problemId = useId()
   const touch = useSyncExternalStore(subscribeTouchPrimary, isTouchPrimary)
+  const wide = useSyncExternalStore(subscribeConsoleRoom, isConsoleRoom, () => false)
 
   const setDraft = (next: string) => {
     draftStore.write(next)
@@ -172,7 +177,7 @@ export function ChatPanel({ messages, you, locked, onSend, draftStore }: ChatPan
 
   return (
     <Panel>
-      {consoleRoom?.matches === true && (
+      {wide && (
         <Suspense>
           <ConsoleRoom />
         </Suspense>
