@@ -7,7 +7,7 @@
 //
 // Its parts: resume, restart, the settings (SettingsPanel), back to /kart's menu, back to the lobby;
 // in a room only the settings and leaving the room. Whatever the page leaves out is not shown.
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode } from 'react'
 import styled, { css, keyframes } from 'styled-components'
 import type { KartMessageKey } from '../../../shared/kart/i18n.ts'
 import type { MessageParams } from '../../i18n/t.ts'
@@ -234,36 +234,37 @@ export function PauseLayer({
             )}
             {children}
             {showing === 'menu' && (
-              <Actions>
-                <Button ref={firstButton} type="button" onClick={close} data-testid="kart-pause-resume">
+              // 2026-12-31 ([prototype], the main menu's style): a row a choice, ↑ ↓ between them
+              <Actions onKeyDown={moveFocus}>
+                <MenuRow ref={firstButton} type="button" onClick={close} data-testid="kart-pause-resume">
                   {t(canPause ? 'kart.flow.pause.resume' : 'kart.flow.pause.back')}
-                </Button>
+                </MenuRow>
                 {canPause && onRestart && (
-                  <Button type="button" $variant="secondary" onClick={leaveWith(onRestart)} data-testid="kart-pause-restart">
+                  <MenuRow type="button" $variant="secondary" onClick={leaveWith(onRestart)} data-testid="kart-pause-restart">
                     {t('kart.flow.pause.restart')}
-                  </Button>
+                  </MenuRow>
                 )}
-                <Button type="button" $variant="secondary" onClick={() => show('settings')} data-testid="kart-pause-settings">
+                <MenuRow type="button" $variant="secondary" onClick={() => show('settings')} data-testid="kart-pause-settings">
                   {t('kart.flow.pause.settings')}
-                </Button>
+                </MenuRow>
                 {onKartMenu && (
-                  <Button type="button" $variant="secondary" onClick={leaveWith(onKartMenu)} data-testid="kart-pause-menu">
+                  <MenuRow type="button" $variant="secondary" onClick={leaveWith(onKartMenu)} data-testid="kart-pause-menu">
                     {t('kart.flow.pause.kartMenu')}
-                  </Button>
+                  </MenuRow>
                 )}
                 {onLeave ? (
-                  <Button type="button" $variant="danger" onClick={leaveWith(onLeave)} data-testid="kart-pause-leave">
+                  <MenuRow type="button" $variant="danger" onClick={leaveWith(onLeave)} data-testid="kart-pause-leave">
                     {t('kart.flow.pause.leave')}
-                  </Button>
+                  </MenuRow>
                 ) : (
-                  <Button type="button" $variant="secondary" onClick={leaveWith(lobby)} data-testid="kart-pause-lobby">
+                  <MenuRow type="button" $variant="secondary" onClick={leaveWith(lobby)} data-testid="kart-pause-lobby">
                     {t('kart.flow.pause.lobby')}
-                  </Button>
+                  </MenuRow>
                 )}
                 {fullscreen !== 'off' && (
-                  <Button type="button" $variant="ghost" onClick={exitFullscreen} data-testid="kart-pause-exit-fullscreen">
+                  <MenuRow type="button" $variant="ghost" onClick={exitFullscreen} data-testid="kart-pause-exit-fullscreen">
                     {t('kart.flow.pause.exitFullscreen')}
-                  </Button>
+                  </MenuRow>
                 )}
                 <Hint>{t('kart.flow.pause.hint')}</Hint>
               </Actions>
@@ -369,6 +370,8 @@ const rise = keyframes`
   to { opacity: 1; transform: none; }
 `
 
+// 2026-12-31 ([prototype]): no blur over the race (the integrated GPU's whole screen a frame), a
+// deeper veil in its place
 const Veil = styled.div`
   position: fixed;
   inset: 0;
@@ -377,9 +380,7 @@ const Veil = styled.div`
   place-items: center;
   padding: ${space.md}px;
   overflow-y: auto;
-  background: color-mix(in srgb, ${color.bg} 62%, transparent);
-  -webkit-backdrop-filter: blur(6px) saturate(0.7);
-  backdrop-filter: blur(6px) saturate(0.7);
+  background: color-mix(in srgb, ${color.bg} 80%, transparent);
   animation: ${fadeIn} 0.18s ease-out;
 
   @media (prefers-reduced-motion: reduce) {
@@ -391,9 +392,9 @@ const Card = styled.section`
   ${broadcastSolid}
   display: grid;
   gap: ${space.md}px;
-  width: min(440px, 100%);
+  width: min(640px, 100%);
   max-height: calc(100dvh - ${2 * space.md}px);
-  padding: ${space.lg}px;
+  padding: ${space.xl}px;
   animation: ${rise} 0.22s ease-out;
 
   @media (prefers-reduced-motion: reduce) {
@@ -405,8 +406,9 @@ const Title = styled.h2`
   ${displayType}
   margin: 0;
   color: ${color.text};
-  font-size: ${fontSize.xxl}px;
+  font-size: clamp(32px, 3vw, 56px);
   text-transform: uppercase;
+  text-shadow: 0 0 18px color-mix(in srgb, ${color.accent} 40%, transparent);
 `
 
 const Live = styled.p`
@@ -423,6 +425,37 @@ const Actions = styled.div`
   display: grid;
   gap: ${space.sm}px;
 `
+
+// A choice as the main menu's row: wide, its words big on the left, › on the right, the magenta
+// frame on the one with the focus
+const MenuRow = styled(Button)`
+  justify-content: space-between;
+  min-height: 60px;
+  padding: 0 ${space.xl}px;
+  font-size: clamp(20px, 1.6vw, 28px);
+
+  &::after {
+    content: '›';
+    margin-left: ${space.md}px;
+    font-size: 1.2em;
+  }
+
+  &:focus-visible {
+    outline: 3px solid ${color.magenta};
+    outline-offset: 2px;
+  }
+`
+
+/** ↑ and ↓ between the menu's rows */
+function moveFocus(event: KeyEvent<HTMLDivElement>) {
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+  const rows = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button')]
+  const at = rows.indexOf(document.activeElement as HTMLButtonElement)
+  const next = rows[(at + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length]
+  if (!next) return
+  event.preventDefault()
+  next.focus()
+}
 
 const Hint = styled.p`
   ${monoType}

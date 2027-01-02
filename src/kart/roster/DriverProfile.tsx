@@ -112,9 +112,9 @@ export default function DriverProfile({
 const Card = styled.section<{ $crest: string }>`
   ${({ $crest }) => clippedFill(cutClip(10), `color-mix(in srgb, ${$crest} 10%, ${color.surface})`)}
   display: grid;
-  gap: ${space.sm}px;
-  padding: ${space.md}px;
-  font-size: ${fontSize.sm}px;
+  gap: ${space.md}px;
+  padding: ${space.lg}px;
+  font-size: ${fontSize.md}px;
 `
 
 const Top = styled.div`
@@ -136,7 +136,7 @@ const Name = styled.strong`
   display: flex;
   align-items: baseline;
   gap: ${space.sm}px;
-  font-size: ${fontSize.lg}px;
+  font-size: clamp(24px, 2vw, 36px);
   text-transform: uppercase;
 `
 
@@ -162,8 +162,8 @@ const Outfit = styled.button`
   grid-template-columns: auto auto minmax(0, 1fr);
   align-items: center;
   column-gap: 4px;
-  min-height: 44px;
-  padding: ${space.xs}px;
+  min-height: 56px;
+  padding: ${space.xs}px ${space.sm}px;
   color: ${color.text};
   background: none;
   border: 0;
@@ -175,9 +175,15 @@ const Outfit = styled.button`
     background: ${color.raisedHover};
   }
 
+  /* 2026-12-31 ([prototype]): the main menu's magenta frame on the one worn */
   &[aria-checked='true']::before {
     background: color-mix(in srgb, ${color.accent} 18%, ${color.raised});
-    box-shadow: inset 0 0 0 2px ${color.accent};
+    box-shadow: inset 0 0 0 3px ${color.magenta};
+  }
+
+  &:focus-visible {
+    outline: 3px solid ${color.magenta};
+    outline-offset: 2px;
   }
 
   &:disabled {
@@ -194,7 +200,7 @@ const Swatch = styled.span`
 `
 
 const OutfitName = styled.span`
-  font-size: 12px;
+  font-size: ${fontSize.sm}px;
   font-weight: 700;
   overflow-wrap: anywhere;
 `
@@ -206,15 +212,17 @@ const Locked = styled.span`
   font-size: 11px;
 `
 
+// A thick slanted button, as the main menu's
 const PlayWin = styled.button`
   ${monoType}
   justify-self: start;
-  min-height: 36px;
-  padding: 0 ${space.md}px;
+  min-height: 52px;
+  padding: 0 ${space.xl}px;
   color: ${color.text};
   background: ${color.raised};
   border: 1px solid ${color.line};
-  font-size: 12px;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+  font-size: ${fontSize.md}px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
