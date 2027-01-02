@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useState, useSyncExternalStore } from 'react'
 import styled from 'styled-components'
 import { MAX_PASSWORD_CHARS, normalizePassword } from '../../shared/protocol.ts'
 import '../i18n/roomExtras.ts'
@@ -6,16 +6,19 @@ import { useT } from '../i18n/useT.ts'
 import { glass } from '../styles/esports.ts'
 import { color, fontSize, space } from '../styles/tokens.ts'
 import { Button } from './Button.tsx'
+import { CONSOLE_QUERY } from './console/consoleQuery.ts'
 import { FieldError, FieldLabel, FieldRow, TextInput } from './Field.tsx'
 
 // 2027-01-01 [prototype]: the room as a console's screen on a wide screen (console/ConsoleRoomStyle.tsx),
-// its chunk fetched only there. The query is console/useConsoleScreen.ts' own, written out: shared,
-// it would be one more chunk on every game's first screen
+// its chunk fetched only there. The query's string only (console/consoleQuery.ts, in the entry already),
+// not useConsoleScreen.ts: that would be one more chunk on every game's first screen
 const ConsoleRoom = lazy(() => import('./console/ConsoleRoomStyle.tsx'))
-const consoleRoom =
-  typeof matchMedia === 'function'
-    ? matchMedia('(min-width: 1200px) and (min-height: 760px)')
-    : null
+const consoleRoom = typeof matchMedia === 'function' ? matchMedia(CONSOLE_QUERY) : null
+const subscribeConsoleRoom = (changed: () => void) => {
+  consoleRoom?.addEventListener('change', changed)
+  return () => consoleRoom?.removeEventListener('change', changed)
+}
+const isConsoleRoom = () => consoleRoom?.matches === true
 
 /** A room with a password (e1-t16): asked of someone new, once; the seat token does the rest */
 export default function PasswordForm({
@@ -29,6 +32,7 @@ export default function PasswordForm({
   onSubmit(password: string): void
 }) {
   const t = useT()
+  const wide = useSyncExternalStore(subscribeConsoleRoom, isConsoleRoom, () => false)
   const [value, setValue] = useState('')
   const password = normalizePassword(value)
   return (
@@ -39,7 +43,7 @@ export default function PasswordForm({
         if (password !== null) onSubmit(password)
       }}
     >
-      {consoleRoom?.matches === true && (
+      {wide && (
         <Suspense>
           <ConsoleRoom />
         </Suspense>
