@@ -1,4 +1,13 @@
-import { createElement, lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
+import {
+  createElement,
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react'
 import '../i18n/roomExtras.ts'
 import styled from 'styled-components'
 import type { ReplayResponse } from '../../shared/games/replay.ts'
@@ -205,9 +214,16 @@ function Player({ id, replay }: { id: string; replay: ReplayResponse }) {
           <Suspense>
             <StepRow
               label={t('room.extra.replay.step')}
-              aria-label={`${t('room.extra.replay.step')}: ${t('room.extra.replay.stepOf', { step, total: last })}`}
+              aria-label={t('room.extra.replay.step')}
               value={`${step} / ${last}`}
               onStep={(by) => setStep(Math.min(last, Math.max(0, step + by)))}
+              range={{
+                min: 0,
+                max: last,
+                now: step,
+                text: t('room.extra.replay.stepOf', { step, total: last }),
+                onJump: setStep,
+              }}
             />
           </Suspense>
         ) : (
@@ -260,9 +276,15 @@ const Controls = styled.section`
   background: ${color.sunken};
 `
 
-// console/useConsoleScreen.ts's query, written again (as ResultPanel's): imported, the room's chunk
-// would export it, and every game's first screen would carry the export
-const wideQuery = typeof matchMedia === 'function' ? matchMedia('(min-width: 1200px) and (min-height: 760px)') : null
+// console/consoleQuery.ts' CONSOLE_QUERY, written again: imported, the room's chunk would export it,
+// and every game's first screen would carry the export (tests/components/consoleQueryCopies.test.ts
+// holds the copies to it). A touch screen, however wide, keeps the slider it can drag
+const wideQuery =
+  typeof matchMedia === 'function'
+    ? matchMedia(
+        '(min-width: 1200px) and (min-height: 760px) and (hover: hover) and (pointer: fine)',
+      )
+    : null
 const isWide = () => wideQuery?.matches === true
 const onWide = (changed: () => void) => {
   wideQuery?.addEventListener('change', changed)
@@ -288,4 +310,3 @@ const StepText = styled.p`
   color: ${color.muted};
   font-size: ${fontSize.sm}px;
 `
-
