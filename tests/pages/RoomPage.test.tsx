@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CloseCode, type RoomSummary } from '../../shared/protocol.ts'
@@ -548,6 +548,36 @@ describe('outside the waiting room', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Leave' }))
       expect(lastSent()).toEqual({ t: 'leave' })
       expect(await screen.findByText('the lobby')).toBeInTheDocument()
+    })
+
+    // 2027-01-02 (#341's review): every way off the room asks, not the room's way back only
+    it("the top bar's logo asks too; Leave sends leave, then the lobby", async () => {
+      await inStatus('playing', { host: false })
+      fireEvent.click(screen.getByRole('link', { name: 'TKU Arcade' }))
+      const dialog = await leaveDialog()
+      expect(leaveSent()).toBe(false)
+      expect(screen.queryByText('the lobby')).toBeNull()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Leave' }))
+      expect(lastSent()).toEqual({ t: 'leave' })
+      expect(await screen.findByText('the lobby')).toBeInTheDocument()
+    })
+
+    it('a question open when the game ends goes with it, and the next game does not ask by itself', async () => {
+      let rev = await inStatus('playing')
+      fireEvent.click(backLink())
+      await leaveDialog()
+      serverSays(patch(rev++, ['room', 'status'], 'ended'))
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: 'Leave this game?' })).toBeNull(),
+      )
+      serverSays(patch(rev++, ['room', 'status'], 'playing'))
+      // Its chunk is in already: anything it would show, it shows now
+      await act(async () => {})
+      expect(screen.queryByRole('dialog', { name: 'Leave this game?' })).toBeNull()
+      expect(leaveSent()).toBe(false)
+      // Asked again only when asked
+      fireEvent.click(backLink())
+      await leaveDialog()
     })
 
     it('a Ctrl click opens the lobby elsewhere: no question, no leaving', async () => {

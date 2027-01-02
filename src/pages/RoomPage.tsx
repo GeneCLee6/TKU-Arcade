@@ -1,4 +1,4 @@
-import { createElement, lazy, memo, Suspense, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
+import { createElement, lazy, memo, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import styled, { keyframes } from 'styled-components'
 import type { RoomStatus } from '../../shared/protocol.ts'
 import { isRoomId } from '../../shared/room-id.ts'
@@ -31,7 +31,8 @@ import { useCompact } from '../lib/useMediaQuery.ts'
 import { useRoom } from '../lib/useRoom.ts'
 import { withBotNames } from '../lib/memberName.ts'
 import type { LeaveGameProps } from '../components/LeaveGame.tsx'
-import { useParams } from '../lib/useRouter.ts'
+import { useLeaveGuard } from '../lib/router.tsx'
+import { parsePath, useLocation, useParams } from '../lib/useRouter.ts'
 import { mainFlags, MainFlagsProvider, useGameHue, useMainFlag } from '../lib/pageFlags.ts'
 import { useTableQuiet } from '../components/table/useTableQuiet.ts'
 import { clippedFill, displayType, monoType, SLANT, slantClip } from '../styles/esports.ts'
@@ -652,45 +653,52 @@ function RetryButton({ onClick }: { onClick: () => void }) {
 
 /**
  * `onLeave`: from inside a room, which is left on purpose on the way (shared/protocol.ts 17.).
- * `ask` (2027-01-02): a table game in play, where a plain click and the browser's Back ask first
- * (LeaveGame.tsx); Ctrl, Cmd, Shift or a middle click still open the lobby in another tab
+ * `ask` (2027-01-02): a table game in play, where every way off the room asks first (LeaveGame.tsx,
+ * through the router's guard) and Leave sends `leave`; Ctrl, Cmd, Shift or a middle click still open
+ * the lobby in another tab, with no question and no leaving
  */
-function LobbyLink({ onLeave, compact, ask }: { onLeave?: () => void; compact?: boolean; ask?: { host: boolean } }) {
+function LobbyLink({
+  onLeave,
+  compact,
+  ask,
+}: {
+  onLeave?: () => void
+  compact?: boolean
+  ask?: { host: boolean }
+}) {
   const t = useT()
-  const [asked, setAsked] = useState(false)
   return (
     <>
-      <BackButton
-        to="/"
-        onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-          if (!ask) return onLeave?.()
-          event.preventDefault()
-          setAsked(true)
-        }}
-        compact={compact}
-      >
+      <BackButton to="/" onClick={ask ? undefined : onLeave} compact={compact}>
         {t('room.backToLobby')}
       </BackButton>
+      {/* Mounted while asked for only: a question held when the game ends goes with it */}
       {ask && (
         <Suspense>
-          <LeaveGame asked={asked} host={ask.host} onStay={() => setAsked(false)} onLeave={onLeave} />
+          <LeaveGame host={ask.host} onLeave={onLeave} />
         </Suspense>
       )}
     </>
   )
 }
 
-// Its chunk not fetched (offline, a deploy in between): the way back goes back, as before it asked
+// Its chunk not fetched (offline, a deploy in between): nothing asked, as before, but a way off the
+// room still leaves it on purpose
 const LeaveGame = lazy<(props: LeaveGameProps) => ReactNode>(() =>
   import('../components/LeaveGame.tsx').catch(() => ({ default: LeaveWithoutAsking })),
 )
 
-function LeaveWithoutAsking({ asked, onLeave }: LeaveGameProps) {
-  useEffect(() => {
-    if (!asked) return
-    onLeave?.()
-    window.location.assign('/')
-  }, [asked, onLeave])
+function LeaveWithoutAsking({ onLeave }: LeaveGameProps) {
+  const { pathname } = useLocation()
+  useLeaveGuard(
+    useCallback(
+      (to: string) => {
+        if (parsePath(to).pathname !== pathname) onLeave?.()
+        return false
+      },
+      [pathname, onLeave],
+    ),
+  )
   return null
 }
 
