@@ -34,6 +34,15 @@ import { Button } from './Button.tsx'
 import { FieldError } from './Field.tsx'
 import { Heading, Muted, Section } from './roomParts.ts'
 
+// 2027-01-01 [prototype]: the room as a console's screen on a wide screen (console/ConsoleRoomStyle.tsx),
+// its chunk fetched only there. The query is console/useConsoleScreen.ts' own, written out: shared,
+// it would be one more chunk on every game's first screen
+const ConsoleRoom = lazy(() => import('./console/ConsoleRoomStyle.tsx'))
+const consoleRoom =
+  typeof matchMedia === 'function'
+    ? matchMedia('(min-width: 1200px) and (min-height: 760px)')
+    : null
+
 // e1-t14
 const VoiceButton = lazy(() => import('./VoiceButton.tsx'))
 
@@ -163,6 +172,11 @@ export function ChatPanel({ messages, you, locked, onSend, draftStore }: ChatPan
 
   return (
     <Panel>
+      {consoleRoom?.matches === true && (
+        <Suspense>
+          <ConsoleRoom />
+        </Suspense>
+      )}
       <Top>
         <Heading>{t('chat.heading')}</Heading>
         {voice && (

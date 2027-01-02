@@ -10,6 +10,7 @@ import { useReducedMotion } from '../lib/useMediaQuery.ts'
 import { clippedFill, cornerClip, displayType, glass, slantClip } from '../styles/esports.ts'
 import { color, fontSize, seatColor, space } from '../styles/tokens.ts'
 import { Avatar } from './Avatar.tsx'
+import { CONSOLE_QUERY } from './console/consoleQuery.ts'
 import { BackButton, ButtonLink } from './ButtonLink.tsx'
 import { HostEndedActions } from './HostControls.tsx'
 import { List, Muted, offlineSeated, seatedMembers } from './roomParts.ts'
@@ -33,9 +34,8 @@ export interface ResultPanelProps {
   onLeave?(): void
 }
 
-// console/useConsoleScreen.ts's query, written again: imported, the room's chunk (which has it for the
-// waiting room) would export it to this one, and every game's first screen would carry the export
-const wide = typeof matchMedia === 'function' ? matchMedia('(min-width: 1200px) and (min-height: 760px)') : null
+// The console layouts' screen (console/consoleQuery.ts): only its string, not useConsoleScreen.ts's hook
+const wide = typeof matchMedia === 'function' ? matchMedia(CONSOLE_QUERY) : null
 const isWide = () => wide?.matches === true
 const onWide = (changed: () => void) => {
   wide?.addEventListener('change', changed)

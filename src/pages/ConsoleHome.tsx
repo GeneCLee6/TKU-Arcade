@@ -20,7 +20,7 @@ import { MenuItem, Panel, slab, Thick, ThickLink } from '../components/console/s
 import { useConsoleKeys } from '../components/console/useConsoleKeys.ts'
 import { ValueRow } from '../components/console/ValueRow.tsx'
 import { GameCover } from '../components/GameArt.tsx'
-import { InstallApp } from '../components/InstallApp.tsx'
+import { ConsoleInstall } from '../components/console/ConsoleInstall.tsx'
 import { TopBar } from '../components/TopBar.tsx'
 import { JoinRoomForm } from '../components/JoinRoomForm.tsx'
 import { LoadingState } from '../components/States.tsx'
@@ -373,7 +373,7 @@ export default function ConsoleHome({
               {t('lobby.profile')}
             </ButtonLink>
             <AccountControl />
-            <InstallApp />
+            <ConsoleInstall />
           </Who>
         </Hints>
       </Screen>

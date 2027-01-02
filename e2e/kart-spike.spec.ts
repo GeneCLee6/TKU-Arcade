@@ -1,7 +1,7 @@
 import { OUTFIT_IDS } from '../shared/kart/outfits.ts'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { kartGarage, kartGo, kartMode, kartSettings, kartPick, kartChoices, toKartMenu } from './kartMenu.ts'
+import { kartGarage, kartGo, kartMenu, kartMode, kartSettings, kartPick, kartChoices, toKartMenu } from './kartMenu.ts'
 import { manualClock, step, stepUntil } from './kartClock.ts'
 import { pinTheme } from './helpers.ts'
 
@@ -915,12 +915,37 @@ test('the harbour track opens from the kart page picker and races', async ({ pag
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
   await kartSettings(page)
   await kartPick(page, 'kart-course', 'harbour')
-  await expect(page).toHaveURL(/track=harbour/)
+  // 2027-01-01: the menu's choice is not in the address (src/kart/menu/courseMemory.ts)
+  await expect(page).not.toHaveURL(/track=/)
   await kartGo(page)
   await expect(page.getByRole('img', { name: 'Track map' })).toBeVisible()
   // The countdown may be over before a slow renderer shows it: the race clock is there either way
   await expect(page.getByTestId('kart-race-clock')).toBeVisible({ timeout: 15_000 })
   await expect.poll(() => framesOf(page), { timeout: 30_000 }).toBeGreaterThan(10)
+  expect(errors).toEqual([])
+})
+
+// 2027-01-01: a track chosen on the menu is kept for the session, not as `?track=` in the address; a
+// reload comes back to the menu with it chosen. A link's `?track=` still drives at once
+test('a track chosen on the menu: a reload keeps it on the menu; a link with ?track= drives', async ({
+  page,
+}) => {
+  test.setTimeout(90_000)
+  const errors = watchConsole(page)
+  await page.goto('/kart')
+  await expect(page.locator('canvas[data-engine]')).toBeVisible()
+  await kartSettings(page)
+  await kartPick(page, 'kart-course', 'harbour')
+  await expect(page).not.toHaveURL(/track=/)
+  await page.reload()
+  await expect(kartMenu(page)).toBeVisible({ timeout: 60_000 })
+  await kartSettings(page)
+  await expect(page.getByTestId('kart-course')).toHaveAttribute('data-value', 'harbour')
+
+  await page.goto('/kart?track=riverside')
+  await expect(page.locator('canvas[data-engine]')).toBeVisible()
+  await expect(page.getByTestId('kart-race-clock')).toBeVisible({ timeout: 30_000 })
+  await expect(kartMenu(page)).toHaveCount(0)
   expect(errors).toEqual([])
 })
 
@@ -970,7 +995,8 @@ test('the Tamkang campus opens from the picker and races in the kart picked', as
   await kartSettings(page)
   await kartPick(page, 'kart-body', 'ray')
   await kartPick(page, 'kart-course', 'tamkang')
-  await expect(page).toHaveURL(/track=tamkang/)
+  // 2027-01-01: the menu's choice is not in the address (src/kart/menu/courseMemory.ts)
+  await expect(page).not.toHaveURL(/track=/)
   await kartGo(page)
   await expect(page.getByRole('img', { name: 'Track map' })).toBeVisible()
   await expect(page.getByTestId('kart-race-clock')).toBeVisible({ timeout: 15_000 })
@@ -993,7 +1019,8 @@ test('the old street item track opens from the picker, its fork on the map', asy
   await expect(page.locator('canvas[data-engine]')).toBeVisible()
   await kartSettings(page)
   await kartPick(page, 'kart-course', 'oldstreet')
-  await expect(page).toHaveURL(/track=oldstreet/)
+  // 2027-01-01: the menu's choice is not in the address (src/kart/menu/courseMemory.ts)
+  await expect(page).not.toHaveURL(/track=/)
   await expect(page.getByTestId('kart-course-value')).toHaveText(
     'Lantern Old Street',
   )
@@ -1166,7 +1193,8 @@ for (const [width, height] of [
     // Every control in reach: a click lands on it, not on something drawn over it
     await page.getByTestId('kart-sound').click()
     await kartPick(page, 'kart-course', 'harbour')
-    await expect(page).toHaveURL(/track=harbour/)
+    // 2027-01-01: the menu's choice is not in the address (src/kart/menu/courseMemory.ts)
+    await expect(page).not.toHaveURL(/track=/)
     await kartPick(page, 'kart-quality', 'low')
     await kartPick(page, 'kart-body', 'comet')
     await page.getByTestId('kart-controls-open').click({ trial: true })

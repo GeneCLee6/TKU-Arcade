@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import styled from 'styled-components'
 import { MAX_PASSWORD_CHARS, normalizePassword } from '../../shared/protocol.ts'
 import '../i18n/roomExtras.ts'
@@ -7,6 +7,15 @@ import { glass } from '../styles/esports.ts'
 import { color, fontSize, space } from '../styles/tokens.ts'
 import { Button } from './Button.tsx'
 import { FieldError, FieldLabel, FieldRow, TextInput } from './Field.tsx'
+
+// 2027-01-01 [prototype]: the room as a console's screen on a wide screen (console/ConsoleRoomStyle.tsx),
+// its chunk fetched only there. The query is console/useConsoleScreen.ts' own, written out: shared,
+// it would be one more chunk on every game's first screen
+const ConsoleRoom = lazy(() => import('./console/ConsoleRoomStyle.tsx'))
+const consoleRoom =
+  typeof matchMedia === 'function'
+    ? matchMedia('(min-width: 1200px) and (min-height: 760px)')
+    : null
 
 /** A room with a password (e1-t16): asked of someone new, once; the seat token does the rest */
 export default function PasswordForm({
@@ -30,6 +39,11 @@ export default function PasswordForm({
         if (password !== null) onSubmit(password)
       }}
     >
+      {consoleRoom?.matches === true && (
+        <Suspense>
+          <ConsoleRoom />
+        </Suspense>
+      )}
       <PasswordTitle id="room-password-title">{t('room.extra.password.title')}</PasswordTitle>
       <p>{t('room.extra.password.hint')}</p>
       <FieldLabel htmlFor="room-password">{t('room.extra.password.label')}</FieldLabel>
