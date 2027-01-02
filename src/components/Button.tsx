@@ -157,9 +157,16 @@ export const buttonLook = css<ButtonStyleProps>`
   }
 `
 
+/**
+ * What wears `buttonLook` says so (`data-button`), for a style from outside to reach the site's
+ * buttons and not a game's own (console/ConsoleRoomStyle.tsx's thick band, 2027-01-02)
+ */
+export const BUTTON_MARK = { 'data-button': '' } as const
+
 /** type defaults to "button" so that a button inside a form never submits it by accident */
 export const Button = styled.button.attrs<ButtonStyleProps>((p) => ({
   type: p.type ?? 'button',
+  ...BUTTON_MARK,
 }))<ButtonStyleProps>`
   ${buttonLook}
 `
