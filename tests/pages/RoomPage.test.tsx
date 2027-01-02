@@ -518,6 +518,62 @@ describe('outside the waiting room', () => {
     })
   })
 
+  // 2027-01-02 (owner): leaving a table game in play is asked first (LeaveGameDialog.tsx)
+  describe('leaving a game in play', () => {
+    const leaveDialog = () => screen.findByRole('dialog', { name: 'Leave this game?' })
+    // Only what matters here: the card's summary may go out on its own meanwhile
+    const leaveSent = () => FakeWebSocket.last.sent.some((data) => JSON.parse(data as string).t === 'leave')
+
+    it('asks first; Stay keeps the room, with the focus on it', async () => {
+      await inStatus('playing')
+      fireEvent.click(backLink())
+      const dialog = await leaveDialog()
+      expect(leaveSent()).toBe(false)
+      expect(within(dialog).getByText(/Your seat stays yours, marked as away/)).toBeInTheDocument()
+      // The host is told the room passes on
+      expect(within(dialog).getByText(/You are the host/)).toBeInTheDocument()
+      const stay = within(dialog).getByRole('button', { name: 'Stay' })
+      expect(stay).toHaveFocus()
+      fireEvent.click(stay)
+      expect(leaveSent()).toBe(false)
+      expect(screen.queryByText('the lobby')).toBeNull()
+      expect(FakeWebSocket.last.closedByClient).toBe(false)
+    })
+
+    it('Leave leaves the room on purpose and goes to the lobby', async () => {
+      await inStatus('playing', { host: false })
+      fireEvent.click(backLink())
+      const dialog = await leaveDialog()
+      expect(within(dialog).queryByText(/You are the host/)).toBeNull()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Leave' }))
+      expect(lastSent()).toEqual({ t: 'leave' })
+      expect(await screen.findByText('the lobby')).toBeInTheDocument()
+    })
+
+    it('a Ctrl click opens the lobby elsewhere: no question, no leaving', async () => {
+      await inStatus('playing')
+      fireEvent.click(backLink(), { ctrlKey: true })
+      expect(screen.queryByRole('dialog', { name: 'Leave this game?' })).toBeNull()
+      expect(leaveSent()).toBe(false)
+    })
+
+    it('a spectator goes straight back', async () => {
+      await joined({ seat: null, host: false })
+      serverSays(patch(1, ['room', 'status'], 'playing'))
+      FakeWebSocket.last.sent.length = 0
+      fireEvent.click(backLink())
+      expect(lastSent()).toEqual({ t: 'leave' })
+      expect(await screen.findByText('the lobby')).toBeInTheDocument()
+    })
+
+    it('a finished game goes straight back', async () => {
+      await inStatus('ended')
+      fireEvent.click(backLink())
+      expect(lastSent()).toEqual({ t: 'leave' })
+      expect(await screen.findByText('the lobby')).toBeInTheDocument()
+    })
+  })
+
   describe('playing', () => {
     it('keeps the placeholder text, and the host ends the game after confirming', async () => {
       await inStatus('playing')

@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BrowserRouter, Link, MemoryRouter, Route, Routes } from '../../src/lib/router.tsx'
+import { BrowserRouter, Link, MemoryRouter, Route, Routes, usePopGuard } from '../../src/lib/router.tsx'
 import { matchPath, parsePath, useLocation, useNavigate, useParams } from '../../src/lib/useRouter.ts'
 
 afterEach(() => {
@@ -123,5 +123,56 @@ describe('Link and navigate', () => {
       fireEvent.click(screen.getByRole('link', { name: 'Home' }))
     })
     expect(window.history.length).toBe(length)
+  })
+})
+
+// 2027-01-02: a page can hold the browser's Back (a table game in play asks before leaving)
+describe('usePopGuard', () => {
+  function Guarded({ hold }: { hold: (() => boolean) | null }) {
+    usePopGuard(hold)
+    return <p>Guarded</p>
+  }
+
+  const page = (hold: (() => boolean) | null) => (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<p>Lobby</p>} />
+        <Route path="/r/:id" element={<Guarded hold={hold} />} />
+      </Routes>
+    </BrowserRouter>
+  )
+
+  // Back: the browser is at the address before when it says so
+  const back = () => {
+    window.history.replaceState(null, '', '/')
+    return act(async () => {
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+  }
+
+  it('keeps the page and puts its address back while the guard says true, lets go once it says false', async () => {
+    let asked = 0
+    let hold = true
+    const guard = () => {
+      asked++
+      return hold
+    }
+    window.history.replaceState(null, '', '/r/abc')
+    render(page(guard))
+    await back()
+    expect(asked).toBe(1)
+    expect(screen.getByText('Guarded')).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/r/abc')
+
+    hold = false
+    await back()
+    expect(await screen.findByText('Lobby')).toBeInTheDocument()
+  })
+
+  it('asks nothing without a guard', async () => {
+    window.history.replaceState(null, '', '/r/abc')
+    render(page(null))
+    await back()
+    expect(await screen.findByText('Lobby')).toBeInTheDocument()
   })
 })
