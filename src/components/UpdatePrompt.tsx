@@ -50,12 +50,12 @@ const Bar = styled.div`
   font-size: ${fontSize.sm}px;
   font-weight: 700;
 
-  /* 2027-01-01: on a wide screen (console/useConsoleScreen.ts's size) a console's panel: the brand's
+  /* 2027-01-01: on a wide screen with a mouse (console/consoleQuery.ts) a console's panel: the brand's
      solid edge down its left and a solid shadow under it, no blur. The console's look is written
      again here and not imported from console/slab.ts: this chunk is in the offline shell with
      everything it imports (scripts/pwa/serviceWorker.ts, BOARD-PERF §50), and its words stay in
      the site's catalog. A phone keeps the bar */
-  @media (min-width: 1200px) and (min-height: 760px) {
+  @media (min-width: 1200px) and (min-height: 760px) and (hover: hover) and (pointer: fine) {
     gap: ${space.md}px ${space.lg}px;
     width: min(640px, calc(100% - ${space.lg * 2}px));
     padding: ${space.md}px ${space.lg}px ${space.md}px ${space.xl}px;
@@ -73,7 +73,7 @@ const Actions = styled.div`
   display: flex;
   gap: ${space.xs}px;
 
-  @media (min-width: 1200px) and (min-height: 760px) {
+  @media (min-width: 1200px) and (min-height: 760px) and (hover: hover) and (pointer: fine) {
     gap: ${space.md}px;
     padding-bottom: ${space.xs}px;
   }
@@ -82,7 +82,7 @@ const Actions = styled.div`
 // A phone: the site's small buttons. A wide screen: the console's thick slanted ones (slab.ts's
 // thick), a solid edge under the face, pressed down when pressed; the primary without its sheen
 const Act = styled(Button)`
-  @media (min-width: 1200px) and (min-height: 760px) {
+  @media (min-width: 1200px) and (min-height: 760px) and (hover: hover) and (pointer: fine) {
     --face: ${color.sunken};
     --edge: color-mix(in srgb, var(--face) 55%, #000);
     min-height: 44px;
@@ -118,7 +118,10 @@ const Act = styled(Button)`
     }
 
     &[data-primary]:hover:not(:disabled) {
-      --face: color-mix(in srgb, ${color.brand} 85%, #fff);
+      /* 2027-01-02: toward the text's colour, away from onAccent's in either theme (darker under the
+       light theme's white words, lighter under the dark theme's dark ones): white made the light
+       theme's hover 4.4:1 */
+      --face: color-mix(in srgb, ${color.brand} 85%, ${color.text});
     }
 
     &:active:not(:disabled) {

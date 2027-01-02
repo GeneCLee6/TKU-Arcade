@@ -36,6 +36,14 @@ test('the result as a console screen: standings, thick buttons, keys, R for a re
   // The winner's row stands out and says so
   await expect(result.locator('li[data-top]')).toHaveCount(1)
   await expect(result.locator('li[data-top]')).toContainText('Winner')
+  // 2027-01-02: on the smallest console screen too, each name has room (it went a letter to a line
+  // beside Promotion's office); what the game says of a standing takes at most 40% of the row
+  await page.setViewportSize({ width: 1280, height: 760 })
+  await expect(result).toBeVisible()
+  for (const who of await result.locator('[data-who]').all()) {
+    expect((await who.boundingBox())!.width).toBeGreaterThan(200)
+  }
+  await page.setViewportSize(WIDE)
   // The host's thick buttons; the guest has the replay and the way back only
   await expect(result.getByRole('button', { name: 'Rematch' })).toBeEnabled()
   await expect(result.getByRole('button', { name: 'Back to waiting room' })).toBeVisible()

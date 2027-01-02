@@ -115,9 +115,9 @@ export default function ConsoleResult({
             detail?.(standing) ?? (standing.score !== null ? t('room.result.score', { score: standing.score }) : null)
           return (
             <Row key={standing.seat} data-top={top ? '' : undefined}>
-              {!unranked && <Place>{t('room.result.place', { rank: standing.rank })}</Place>}
+              {!unranked && <Place data-place="">{t('room.result.place', { rank: standing.rank })}</Place>}
               <Avatar name={name} tint={seatColor(standing.seat)} size={top ? 56 : 40} />
-              <Who>
+              <Who data-who="">
                 <Name>
                   {name}
                   {member?.id === you && <YouMark> · {t('room.waiting.badge.you')}</YouMark>}
@@ -125,7 +125,7 @@ export default function ConsoleResult({
                 </Name>
                 <Small>{t(standing.note.key as TextKey, standing.note.params)}</Small>
               </Who>
-              {said && <Said>{said}</Said>}
+              {said && <Said data-said="">{said}</Said>}
             </Row>
           )
         })}
@@ -256,6 +256,7 @@ const Summary = styled.p`
 `
 
 const Standings = styled.ol`
+  container: standings / inline-size;
   display: grid;
   gap: ${space.md}px;
   margin: 0;
@@ -265,10 +266,18 @@ const Standings = styled.ol`
 
 // A standing as a thick slab; the winner's in the game's hue and pushed out. Told by its place and
 // its tag too, not by the look alone
+// 2027-01-02: a grid, not the slab's row, so that what the game says of a standing (Promotion's office,
+// a whole sentence) takes at most 40% of it and the name keeps the rest: it used to take all it
+// wanted, and on a 1280 px screen the name went one letter to a line. Where the list is narrow, it
+// goes under the name instead
 const Row = styled.li`
   ${slab}
   --face: ${color.sunken};
-  gap: ${space.lg}px;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) fit-content(40%);
+  grid-template-areas: 'place avatar who said';
+  column-gap: ${space.lg}px;
+  row-gap: ${space.xs}px;
   min-height: 60px;
   padding: ${space.xs}px ${space.xl}px ${space.xs}px ${space.lg}px;
   cursor: default;
@@ -290,10 +299,34 @@ const Row = styled.li`
   &[data-top]:active {
     transform: skewX(${SLANT}) translateX(${space.lg}px);
   }
+
+  & > :not([data-place], [data-who], [data-said]) {
+    grid-area: avatar;
+  }
+
+  /* Unranked: no place, so the avatar starts the row */
+  &:not(:has(> [data-place])) {
+    grid-template-columns: auto minmax(0, 1fr) fit-content(40%);
+    grid-template-areas: 'avatar who said';
+  }
+
+  @container standings (max-width: 640px) {
+    grid-template-columns: auto auto minmax(0, 1fr);
+    grid-template-areas:
+      'place avatar who'
+      'place avatar said';
+
+    &:not(:has(> [data-place])) {
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-areas:
+        'avatar who'
+        'avatar said';
+    }
+  }
 `
 
 const Place = styled.span`
-  flex: none;
+  grid-area: place;
   min-width: 3.2em;
   ${displayType}
   font-size: ${fontSize.xl}px;
@@ -305,7 +338,7 @@ const Place = styled.span`
 `
 
 const Who = styled.div`
-  flex: 1;
+  grid-area: who;
   min-width: 0;
   overflow-wrap: anywhere;
 `
@@ -339,11 +372,19 @@ const Small = styled.div`
 `
 
 const Said = styled.span`
-  flex: none;
+  grid-area: said;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
   ${monoType}
   font-size: ${fontSize.lg}px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+
+  @container standings (max-width: 640px) {
+    text-align: left;
+    font-size: ${fontSize.md}px;
+  }
 `
 
 const Extra = styled(Panel)`

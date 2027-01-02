@@ -1,4 +1,4 @@
-import { createElement, lazy, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createElement, lazy, memo, Suspense, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
 import styled, { keyframes } from 'styled-components'
 import type { RoomStatus } from '../../shared/protocol.ts'
 import { isRoomId } from '../../shared/room-id.ts'
@@ -30,6 +30,7 @@ import { fetchRoomSummary, type RoomLookup } from '../lib/rooms.ts'
 import { useCompact } from '../lib/useMediaQuery.ts'
 import { useRoom } from '../lib/useRoom.ts'
 import { withBotNames } from '../lib/memberName.ts'
+import type { LeaveGameProps } from '../components/LeaveGame.tsx'
 import { useParams } from '../lib/useRouter.ts'
 import { mainFlags, MainFlagsProvider, useGameHue, useMainFlag } from '../lib/pageFlags.ts'
 import { useTableQuiet } from '../components/table/useTableQuiet.ts'
@@ -473,7 +474,22 @@ function RoomSession({ id, name, title, members, keepWaiting, keepGame, kart }: 
           <ConnectionBanner reconnecting={session.reconnecting} onTryNow={room.reconnectNow} />
         </ConnectionStatus>
         <RoomHeading
-          back={<LobbyLink onLeave={room.leave} compact />}
+          back={
+            <LobbyLink
+              onLeave={room.leave}
+              compact
+              ask={
+                // 2027-01-02 (owner): leaving a table game in play is asked first; a spectator, the
+                // waiting room, the result and the kart go straight back
+                view.room.status === 'playing' &&
+                view.room.gameId !== 'kart' &&
+                view.game?.over !== true &&
+                (view.members[you]?.seat ?? null) !== null
+                  ? { host: view.members[you]?.host === true }
+                  : undefined
+              }
+            />
+          }
           title={gameTitle(t, view.room.gameId)}
           members={Object.keys(view.members).length}
           gameId={view.room.gameId}
@@ -634,16 +650,49 @@ function RetryButton({ onClick }: { onClick: () => void }) {
   return <Button onClick={onClick}>{t('room.retry')}</Button>
 }
 
-/** `onLeave`: from inside a room, which is left on purpose on the way (shared/protocol.ts 17.) */
-function LobbyLink({ onLeave, compact }: { onLeave?: () => void; compact?: boolean }) {
+/**
+ * `onLeave`: from inside a room, which is left on purpose on the way (shared/protocol.ts 17.).
+ * `ask` (2027-01-02): a table game in play, where a plain click and the browser's Back ask first
+ * (LeaveGame.tsx); Ctrl, Cmd, Shift or a middle click still open the lobby in another tab
+ */
+function LobbyLink({ onLeave, compact, ask }: { onLeave?: () => void; compact?: boolean; ask?: { host: boolean } }) {
   const t = useT()
+  const [asked, setAsked] = useState(false)
   return (
-    <BackButton to="/" onClick={onLeave} compact={compact}>
-      {t('room.backToLobby')}
-    </BackButton>
+    <>
+      <BackButton
+        to="/"
+        onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+          if (!ask) return onLeave?.()
+          event.preventDefault()
+          setAsked(true)
+        }}
+        compact={compact}
+      >
+        {t('room.backToLobby')}
+      </BackButton>
+      {ask && (
+        <Suspense>
+          <LeaveGame asked={asked} host={ask.host} onStay={() => setAsked(false)} onLeave={onLeave} />
+        </Suspense>
+      )}
+    </>
   )
 }
 
+// Its chunk not fetched (offline, a deploy in between): the way back goes back, as before it asked
+const LeaveGame = lazy<(props: LeaveGameProps) => ReactNode>(() =>
+  import('../components/LeaveGame.tsx').catch(() => ({ default: LeaveWithoutAsking })),
+)
+
+function LeaveWithoutAsking({ asked, onLeave }: LeaveGameProps) {
+  useEffect(() => {
+    if (!asked) return
+    onLeave?.()
+    window.location.assign('/')
+  }, [asked, onLeave])
+  return null
+}
 
 // The app shell (AppShell.tsx): the rest of the screen under the top bar, a column. The room's body
 // (a game's layout, the waiting room) takes what the bars above it leave and shares it out to its own
